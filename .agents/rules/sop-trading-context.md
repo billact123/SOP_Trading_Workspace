@@ -8,16 +8,16 @@ description: "SOP TradingView strategy live state, layout safety boundaries, and
 当在当前工作区协助用户继续调整 TradingView SOP 策略或跑本地回测时，必须遵守以下规则：
 
 1. **先读背景不重问 & 全中文表格输出红线**：
-   - 全部背景、历史回测与实盘快照已记录在根目录 `GEMINI.md`、`SOP v4` 操作手册 `docs/sop_v4_binance_playbook_20261202.md`、`SOP v4` 实测报告 `docs/v4_binance_4h_backtest_report.md` / `docs/v4_upgrades_backtest_report.md`、`v3C` 手册 `docs/sop_live_trading_playbook_20261130.md`、`docs/v3_1year_backtest_report.md`、`docs/v4_pullback_backtest_report.md`、`docs/ashare_star_chinext_backtest_report.md` / `docs/forensics_002046_t3_analysis.md`，以及源码 `pine/SOP_v4_币安极简版.pine`、`pine/SOP_v3C_温和过滤.pine`、`pine/SOP_v3C_极简版.pine`、`pine/SRMTF_极速版.pine`、`pine/SOP_A股版本1.pine`、`pine/SOP_A股版本1B_死叉过滤.pine`。
+   - 全部背景、历史回测与实盘快照已记录在根目录 `GEMINI.md`、`SOP v5/v4` 68 标的实证报告 `docs/v4_scale_backtest_report_20261202.md`、`SOP v4` 操作手册 `docs/sop_v4_binance_playbook_20261202.md`、`SOP v4` 基线报告 `docs/v4_binance_4h_backtest_report.md` / `docs/v4_upgrades_backtest_report.md`、`v3C` 手册 `docs/sop_live_trading_playbook_20261130.md`、`docs/v3_1year_backtest_report.md`、`docs/v4_pullback_backtest_report.md`、`docs/ashare_star_chinext_backtest_report.md` / `docs/forensics_002046_t3_analysis.md`，以及源码 `pine/SOP_v5_币安智选版.pine`、`pine/SOP_v4_币安极简版.pine`、`pine/SOP_v3C_温和过滤.pine`、`pine/SOP_v3C_极简版.pine`、`pine/SRMTF_极速版.pine`、`pine/SOP_A股版本1.pine`、`pine/SOP_A股版本1B_死叉过滤.pine`。
    - **向用户汇报的所有表格内容（表头、方案名、参数描述、方向、原因、样本区间等）必须统一用中文呈现**（标的代码与原始文件名除外）。
 
 2. **TradingView 布局保护红线**：
-   - `SOP v4` 实验与看盘仅在独立单屏布局 **`测试版4` (`https://www.tradingview.com/chart/ckt1ey0k/`)** 进行；`v3C` 看盘与模板只在 **`测试版3` (`https://www.tradingview.com/chart/DCIeXyPA/`)** 进行；A股策略迭代与双版本对比只在 **`A股版本1` (`https://cn.tradingview.com/chart/M6w6lgSp/`)** 进行。
+   - `SOP v5 / v4` 实验与看盘仅在独立单屏布局 **`测试版4` (`https://www.tradingview.com/chart/ckt1ey0k/`)** 进行；`v3C` 看盘与模板只在 **`测试版3` (`https://www.tradingview.com/chart/DCIeXyPA/`)** 进行；A股策略迭代与双版本对比只在 **`A股版本1` (`https://cn.tradingview.com/chart/M6w6lgSp/`)** 进行。
    - **绝对禁止修改** `测试版1` (`CBlCWqMP`)、`测试版2` (`BqVPeGYG`)、`A股专用1` (`iLiJKsSb`)、`SOP_Resonance_Engine_v2` 源码与基准版 `SOP_A股版本1`（本地及云端），除非用户本次对话明确指令升级这些布局或脚本。
    - 仅更新服务器**预警**而不改布局时，必须先将 `测试版3` / `测试版4` 的 `Autosave` 设为 `OFF`，创建完预警后**不保存并刷新页面**复原；账号观察列表预警总上限为 5 条，禁止点任何付费升级弹窗。
 
 3. **现网配置基线（2026-12-02 双端合并统一核验）**：
-   - **`SOP v4` 独立测试台（`测试版4`, `ckt1ey0k`, 暂未接入服务器预警）**：单屏仅挂载 **`SOP v4 币安合约极简版`（`SOP v4 极简`）**，统一 **`4H`** 周期；默认「智能识别 (美股BB42 / 加密BB20)」+「智能分流 · 省心挂单 (美股2D分批 / 加密单一1.15)」+ 已收盘 UTC 日线与 4H ADX 震荡/单边自适应检测 + `TP1` 平半仓移保本二次预警 + 默认关淡色「⚡ 突破参考」开关。
+   - **`SOP v5` 智选测试台（`测试版4`, `ckt1ey0k`, 2026-12-03 核验）**：单屏显示 **`SOP v5 币安智选版`（`SOP v5 智选`）** 并**隐藏保留**原 **`SOP v4 极简`**（`Autosave = OFF`）；默认「智能单标的路由 (v5实证最优)」+「跟随v5单标的自动匹配」；已组建 **`SOP v5-美股主力`**（10 只）、**`SOP v5-加密主力`**（6 只）、**`SOP v5-美股基金`**（5 只）三大观察池，并为全部 21 只标的逐一创建了 `Active` 单标的 `4H` 服务器预警（`[v5美股]` 10 条 + `[v5基金]` 5 条 + `[v5加密]` 6 条，`Notify in app=ON`, `Webhook=OFF`）。
    - **加密/美股 `v3C` 3 个星标模板与 6 条生效预警（2026-12-02 凌晨已完成 `v28` 前后台统一，全部含 `SRMTF 极速` `Chart`、关闭 `Remember Symbol`/`Remember Interval`，预警 `Notify in app=ON`, `Webhook=OFF`，自选配额 `4/5`）**：
      - 加密 `4H`（做 `[T3]`）：模板 `SOP v3C 加密实盘` ↔ 预警 `出海游-加密USDT [4H] - SOP v3C预警`、`BTCUSDT 4H - SOP v3C预警 (加密)` 均采用 **`SOP v3C 温和`**（`加密 (4H/1D)`、`极简防雷`、`降级为 [T3]`、`允许空头=ON`）。
      - 加密 `1D`（做极简）：模板 **`SOP v3C 加密1D极简`** ↔ 预警 **`BTCUSDT 1D - SOP v3C极简预警 (加密宏观)`** 均采用 **`SOP v3C 极简` `v28` (v2.1)**（`加密 (4H/1D)`、`极简执行=ON`、`严格同向 (仅大小周期共振)`、`均线顺排=ON`、`屏蔽周末=OFF`、`极简防雷`、`允许空头=ON`）。
