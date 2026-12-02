@@ -1,0 +1,497 @@
+//@version=5
+indicator("SOP v4 币安合约极简版", shorttitle="SOP v4 极简", overlay=true, max_labels_count=500, max_lines_count=500, max_boxes_count=500)
+
+// ============================================================================
+// 1. 输入参数设置 (Inputs)
+// ============================================================================
+grp_mode = "1. 运行模式与智能识别"
+run_mode      = input.string("智能识别 (美股BB42 / 加密BB20)", "策略预设模式", options=["智能识别 (美股BB42 / 加密BB20)", "美股合约 · 通用稳健版 (BB42)", "加密合约 · 敏捷高胜率版 (BB20)", "严格趋势版 (BB42 + EMA200)", "自定义参数"], group=grp_mode, tooltip="默认「智能识别」：币安美股/ETF永续自动使用通用稳健版(BB42+周末与低波过滤)，币安加密永续自动使用加密敏捷版(BB20)。")
+us_match_mode = input.string("自动识别 (TRADIFI列表 + 美股市场)", "美股合约识别规则", options=["自动识别 (TRADIFI列表 + 美股市场)", "仅按内置币安美股列表识别", "强制按加密处理"], group=grp_mode)
+
+grp_tp = "2. 止盈管理模式（日线+4H 震荡/单边自适应）"
+tp_mode      = input.string("智能分流 · 省心挂单 (美股2D分批 / 加密单一1.15)", "止盈管理模式", options=["智能分流 · 省心挂单 (美股2D分批 / 加密单一1.15)", "智能分流 · 趋势增强 (美股2D分批 / 加密2E移动止损)", "全市场单一止盈 (1.15倍原版)"], group=grp_tp, tooltip="省心挂单(默认)：美股单边走固定TP1=1.15平半仓移保本+TP2=2.5，加密保持1.15单一高胜率落袋；趋势增强：加密单边启用1.15平半仓移保本+2倍ATR移动止损至3.0。")
+alert_on_tp1 = input.bool(true, "触及第一止盈时追发「平半仓并移保本」预警", group=grp_tp)
+d_adx_thr    = input.float(20.0, "单边检测：日线 ADX(14) 门槛", minval=10.0, maxval=40.0, step=1.0, group=grp_tp)
+d_gap_thr    = input.float(0.8, "单边检测：日线 EMA10/34 开口 (倍日线ATR)", minval=0.2, maxval=3.0, step=0.1, group=grp_tp)
+h_adx_thr    = input.float(20.0, "单边检测：4H ADX(14) 门槛", minval=10.0, maxval=40.0, step=1.0, group=grp_tp)
+
+grp_ui = "3. 图表显示与中文看板"
+show_bb      = input.bool(true, "显示布林带通道", group=grp_ui)
+show_ema200  = input.bool(true, "显示 4H EMA200 参考线", group=grp_ui)
+show_sl_tp   = input.bool(true, "绘制止损 / 止盈水平线", group=grp_ui)
+show_outcome = input.bool(true, "标注平仓与半仓保本节点", group=grp_ui)
+allow_short  = input.bool(true, "允许做空信号", group=grp_ui)
+show_brk_hint = input.bool(false, "显示淡色「⚡ 突破参考」辅助标记 (默认关·不发预警)", group=grp_ui, tooltip="缩口突破胜率偏低(~32%)，关闭以保持主盘面干净；开启仅做视觉辅助，绝不触发预警或影响主信号。")
+show_table   = input.bool(true, "显示中文指令看板", group=grp_ui)
+table_pos_in = input.string("右上角", "看板位置", options=["右上角", "右下角", "左上角", "左下角"], group=grp_ui)
+
+grp_custom = "4. 自定义参数 (仅选「自定义参数」时生效)"
+c_bb_len        = input.int(42, "布林带周期", minval=10, maxval=100, group=grp_custom)
+c_bb_mult       = input.float(1.8, "布林带标准差倍数", minval=1.0, maxval=3.5, step=0.1, group=grp_custom)
+c_rsi_cut       = input.float(35.0, "RSI(7) 多头触发门槛 (空头对称 100-X)", minval=15.0, maxval=48.0, step=1.0, group=grp_custom)
+c_use_ema200    = input.bool(false, "要求 4H 收盘顺 EMA200", group=grp_custom)
+c_daily_34_only = input.bool(false, "日线仅看收盘站上/跌破 EMA34 (关闭则需 EMA10/34 多空排列)", group=grp_custom)
+c_use_eff_atr   = input.bool(true, "使用有效波动率 max(ATR14, ATR42)", group=grp_custom)
+c_skip_wknd     = input.bool(true, "跳过 UTC 周六 / 周日信号", group=grp_custom)
+c_min_bar_rat   = input.float(0.35, "最小K线振幅倍数 (相对有效ATR)", minval=0.0, maxval=1.5, step=0.05, group=grp_custom)
+c_max_body_mult = input.float(2.4, "防追高最大K线实体倍数", minval=1.0, maxval=5.0, step=0.1, group=grp_custom)
+c_sl_mult       = input.float(2.5, "止损距离倍数 (ATR)", minval=1.0, maxval=5.0, step=0.1, group=grp_custom)
+c_tp_r          = input.float(1.15, "单一/第一止盈盈亏比 (倍风险)", minval=0.8, maxval=3.0, step=0.05, group=grp_custom)
+c_cooldown      = input.int(4, "同策略信号冷却 K 线数", minval=1, maxval=20, group=grp_custom)
+
+// ============================================================================
+// 2. 品种自动识别与引擎参数解析
+// ============================================================================
+f_match_prefix(string tk, string prefix) =>
+    tk == prefix or str.startswith(tk, prefix + "USDT") or str.startswith(tk, prefix + "USDC") or str.startswith(tk, prefix + "USD")
+
+f_is_tradifi_ticker(string tk) =>
+    f_match_prefix(tk, "QQQ") or f_match_prefix(tk, "SPY") or f_match_prefix(tk, "IWM") or f_match_prefix(tk, "DIA") or
+      f_match_prefix(tk, "SOXL") or f_match_prefix(tk, "TQQQ") or f_match_prefix(tk, "SQQQ") or
+      f_match_prefix(tk, "NVDA") or f_match_prefix(tk, "TSLA") or f_match_prefix(tk, "AAPL") or
+      f_match_prefix(tk, "MSFT") or f_match_prefix(tk, "META") or f_match_prefix(tk, "GOOGL") or
+      f_match_prefix(tk, "GOOG") or f_match_prefix(tk, "AMZN") or f_match_prefix(tk, "AMD") or
+      f_match_prefix(tk, "AVGO") or f_match_prefix(tk, "TSM") or f_match_prefix(tk, "INTC") or
+      f_match_prefix(tk, "ASML") or f_match_prefix(tk, "PLTR") or f_match_prefix(tk, "COIN") or
+      f_match_prefix(tk, "MSTR") or f_match_prefix(tk, "MU") or f_match_prefix(tk, "NFLX") or
+      f_match_prefix(tk, "ORCL") or f_match_prefix(tk, "ARM") or f_match_prefix(tk, "HOOD") or
+      f_match_prefix(tk, "CRCL") or f_match_prefix(tk, "SNDK") or f_match_prefix(tk, "CRWD") or
+      f_match_prefix(tk, "PANW") or f_match_prefix(tk, "SMCI") or f_match_prefix(tk, "BABA") or
+      f_match_prefix(tk, "JD") or f_match_prefix(tk, "PDD") or f_match_prefix(tk, "NIO") or
+      f_match_prefix(tk, "XPEV") or f_match_prefix(tk, "LI") or f_match_prefix(tk, "XAU") or f_match_prefix(tk, "XAG")
+
+string tk_up = str.upper(syminfo.ticker)
+bool is_us_type = syminfo.type == "stock" or syminfo.type == "fund" or syminfo.type == "index" or syminfo.type == "cfd"
+bool is_us_asset = switch us_match_mode
+    "强制按加密处理" => false
+    "仅按内置币安美股列表识别" => f_is_tradifi_ticker(tk_up)
+    => f_is_tradifi_ticker(tk_up) or is_us_type
+
+string active_engine = switch run_mode
+    "智能识别 (美股BB42 / 加密BB20)" => is_us_asset ? "通用稳健版 (BB42)" : "加密敏捷版 (BB20)"
+    "美股合约 · 通用稳健版 (BB42)"      => "通用稳健版 (BB42)"
+    "加密合约 · 敏捷高胜率版 (BB20)"    => "加密敏捷版 (BB20)"
+    "严格趋势版 (BB42 + EMA200)"        => "严格趋势版 (BB42+EMA200)"
+    => "自定义参数"
+
+bool is_bb42_mode  = active_engine == "通用稳健版 (BB42)" or active_engine == "严格趋势版 (BB42+EMA200)"
+bool is_strict     = active_engine == "严格趋势版 (BB42+EMA200)"
+bool is_agile      = active_engine == "加密敏捷版 (BB20)"
+
+float bb_mult      = active_engine == "自定义参数" ? c_bb_mult : 1.8
+float rsi_cut      = is_strict ? 32.0 : is_bb42_mode ? 35.0 : is_agile ? 30.0 : c_rsi_cut
+bool  use_e200     = is_strict ? true : active_engine == "自定义参数" ? c_use_ema200 : false
+bool  daily34_only = is_strict ? true : active_engine == "自定义参数" ? c_daily_34_only : false
+bool  use_eff_atr  = is_bb42_mode ? true : is_agile ? false : c_use_eff_atr
+bool  skip_wknd    = is_bb42_mode ? true : is_agile ? false : c_skip_wknd
+float min_bar_rat  = is_bb42_mode ? 0.35 : is_agile ? 0.0 : c_min_bar_rat
+float max_body_m   = is_bb42_mode ? 2.4  : is_agile ? 2.2 : c_max_body_mult
+float sl_mult      = is_bb42_mode ? 2.5  : is_agile ? 2.0 : c_sl_mult
+float tp1_r        = active_engine == "自定义参数" ? c_tp_r : 1.15
+int   cd_bars      = active_engine == "自定义参数" ? c_cooldown : 4
+bool  r1_cooldown  = is_agile
+
+// 止盈管理模式分流解析
+bool is_trend_enh = tp_mode == "智能分流 · 趋势增强 (美股2D分批 / 加密2E移动止损)"
+bool is_save_mode = tp_mode == "智能分流 · 省心挂单 (美股2D分批 / 加密单一1.15)"
+bool asset_split_enabled = is_trend_enh or (is_save_mode and is_us_asset)
+bool asset_trail_enabled = is_trend_enh and (not is_us_asset)
+float asset_tp2_r        = asset_trail_enabled ? 3.0 : 2.5
+
+// ============================================================================
+// 3. 指标计算、日线零未来函数与「震荡 / 单边」双周期检测
+// ============================================================================
+float bb20_mid = ta.sma(close, 20)
+float bb20_sd  = ta.stdev(close, 20)
+float bb42_mid = ta.sma(close, 42)
+float bb42_sd  = ta.stdev(close, 42)
+float bbC_mid  = ta.sma(close, c_bb_len)
+float bbC_sd   = ta.stdev(close, c_bb_len)
+
+float bb_mid = is_bb42_mode ? bb42_mid : is_agile ? bb20_mid : bbC_mid
+float bb_sd  = is_bb42_mode ? bb42_sd  : is_agile ? bb20_sd  : bbC_sd
+float bb_up  = bb_mid + bb_mult * bb_sd
+float bb_lo  = bb_mid - bb_mult * bb_sd
+float bb_w   = not na(bb_mid) and bb_mid > 0 and not na(bb_sd) ? (2.0 * bb_mult * bb_sd) / bb_mid : na
+float bb_w_sma30 = ta.sma(bb_w, 30)
+
+float atr14   = ta.atr(14)
+float atr42   = ta.atr(42)
+float eff_atr = use_eff_atr ? math.max(atr14, atr42) : atr14
+float rsi7    = ta.rsi(close, 7)
+float ema50   = ta.ema(close, 50)
+float ema200  = ta.ema(close, 200)
+[_, _, adx4h] = ta.dmi(14, 14)
+
+float hh10_prev = ta.highest(high, 10)[1]
+float ll10_prev = ta.lowest(low, 10)[1]
+
+// 仅读取已收盘完成的 UTC 自然日线（含日线 ADX 与 ATR），绝无未来函数或重绘
+f_daily_tuple() =>
+    float d_e10 = ta.ema(close, 10)
+    float d_e34 = ta.ema(close, 34)
+    float d_atr = ta.atr(14)
+    [_, _, d_adx] = ta.dmi(14, 14)
+    [close[1], d_e10[1], d_e34[1], d_atr[1], d_adx[1]]
+
+[d_c, d_e10, d_e34, d_atr14, d_adx14] = request.security(syminfo.tickerid, "D", f_daily_tuple(), gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on)
+bool d_ready     = not na(d_c) and not na(d_e10) and not na(d_e34)
+bool d_1034_bull = not d_ready or (d_c > d_e34 and d_e10 > d_e34)
+bool d_1034_bear = not d_ready or (d_c < d_e34 and d_e10 < d_e34)
+bool d_34_bull   = not d_ready or (d_c > d_e34)
+bool d_34_bear   = not d_ready or (d_c < d_e34)
+
+// 日线 + 4H 共振单边检测（对齐回测 方向2D / 2E）
+bool d_strong     = (not na(d_adx14) and d_adx14 >= d_adx_thr) or (not na(d_atr14) and d_atr14 > 0 and not na(d_e10) and not na(d_e34) and math.abs(d_e10 - d_e34) / d_atr14 >= d_gap_thr)
+bool h_adx_ok     = not na(adx4h) and adx4h >= h_adx_thr
+bool h_ema_l      = not na(ema50) and not na(ema200) and close > ema200 and ema50 > ema200
+bool h_ema_s      = not na(ema50) and not na(ema200) and close < ema200 and ema50 < ema200
+bool regime_uni_l = d_strong and h_adx_ok and h_ema_l
+bool regime_uni_s = d_strong and h_adx_ok and h_ema_s
+
+bool trend_ok_l = (daily34_only ? d_34_bull : d_1034_bull) and (not use_e200 or (not na(ema200) and close > ema200))
+bool trend_ok_s = (daily34_only ? d_34_bear : d_1034_bear) and (not use_e200 or (not na(ema200) and close < ema200))
+
+int  utc_dow   = dayofweek(time, "UTC")
+bool is_wknd   = utc_dow == dayofweek.saturday or utc_dow == dayofweek.sunday
+bool bar_ready = not na(ema200) and not na(atr14) and not na(rsi7) and not na(bb_mid) and not na(bb_sd) and (not use_eff_atr or not na(atr42)) and not na(eff_atr) and eff_atr > 0
+bool bar_flt   = (not skip_wknd or not is_wknd) and (min_bar_rat <= 0 or (high - low) >= min_bar_rat * eff_atr) and (math.abs(close - open) <= max_body_m * eff_atr)
+
+float r_min2 = math.min(rsi7, rsi7[1])
+float r_max2 = math.max(rsi7, rsi7[1])
+bool  ext_l  = (low <= bb_lo or low[1] <= bb_lo[1]) and r_min2 <= rsi_cut
+bool  ext_s  = (high >= bb_up or high[1] >= bb_up[1]) and r_max2 >= (100.0 - rsi_cut)
+
+bool raw_long_cond  = bar_ready and bar_flt and trend_ok_l and ext_l and close > bb_lo and close > open and rsi7 > rsi7[1]
+bool raw_short_cond = allow_short and bar_ready and bar_flt and trend_ok_s and ext_s and close < bb_up and close < open and rsi7 < rsi7[1]
+int  raw_dir        = raw_long_cond ? 1 : raw_short_cond ? -1 : 0
+
+// 独立默认关闭的辅助突破参考（绝不触发预警、绝不进主仓状态机）
+bool recent_sqz = false
+for k = 0 to 6
+    if not na(bb_w[k]) and not na(bb_w_sma30[k]) and bb_w[k] < 0.85 * bb_w_sma30[k]
+        recent_sqz := true
+bool raw_brk_l = bar_ready and bar_flt and recent_sqz and d_1034_bull and not na(hh10_prev) and close > bb_up and close > hh10_prev and close > open
+bool raw_brk_s = allow_short and bar_ready and bar_flt and recent_sqz and d_1034_bear and not na(ll10_prev) and close < bb_lo and close < ll10_prev and close < open
+
+// ============================================================================
+// 4. 仓位、震荡/单边自适应分批止盈与移动止损状态机（零重绘）
+// ============================================================================
+var bool  has_pos       = false
+var int   pos_dir       = 0
+var int   pos_entry_bar = -1
+var float pos_entry     = na
+var float pos_sl        = na
+var float pos_be        = na
+var float pos_tp1       = na
+var float pos_tp2       = na
+var float peak_fav      = na
+var bool  pos_split     = false
+var bool  pos_trail     = false
+var bool  tp1_hit       = false
+
+var bool  pending_entry = false
+var int   pend_dir      = 0
+var float pend_sl       = na
+var float pend_eff_atr  = na
+var bool  pend_split    = false
+var bool  pend_trail    = false
+var float pend_tp2_r    = 2.5
+
+var int   last_sig_bar  = -999
+var int   last_brk_bar  = -999
+var line  active_sl_ln  = na
+var line  active_tp1_ln = na
+var line  active_tp2_ln = na
+var int   line_start_b  = na
+
+bool  sig_long     = false
+bool  sig_short    = false
+bool  sig_is_split = false
+bool  evt_tp1_hit  = false
+int   evt_tp1_dir  = 0
+float evt_tp1_px   = na
+float evt_be_px    = na
+bool  evt_close    = false
+int   evt_close_dir = 0
+string evt_close_tag = ""
+bool  evt_close_win = true
+
+bool  brk_hint_l   = false
+bool  brk_hint_s   = false
+
+if barstate.isconfirmed
+    // A) 上一根触发的信号，本根开盘锁定精确成交价、止损与止盈目标
+    if pending_entry
+        float sd = pend_dir == 1 ? (open - pend_sl) : (pend_sl - open)
+        if sd > 0 and sd <= 4.0 * pend_eff_atr
+            has_pos       := true
+            pos_dir       := pend_dir
+            pos_entry_bar := bar_index
+            pos_entry     := open
+            pos_sl        := pend_sl
+            pos_be        := pend_dir == 1 ? (open * 1.0012) : (open * 0.9988)
+            pos_tp1       := pend_dir == 1 ? (open + tp1_r * sd) : (open - tp1_r * sd)
+            pos_tp2       := pend_dir == 1 ? (open + pend_tp2_r * sd) : (open - pend_tp2_r * sd)
+            pos_split     := pend_split
+            pos_trail     := pend_trail
+            tp1_hit       := false
+            peak_fav      := open
+            if show_sl_tp
+                if not na(active_tp1_ln)
+                    line.set_y1(active_tp1_ln, pos_tp1)
+                    line.set_y2(active_tp1_ln, pos_tp1)
+                if pos_split and not na(active_tp2_ln)
+                    line.set_y1(active_tp2_ln, pos_tp2)
+                    line.set_y2(active_tp2_ln, pos_tp2)
+        pending_entry := false
+
+    // B) 持仓管理（严格从进场次根起检查，同根 K 线优先判止损）
+    if has_pos and bar_index > pos_entry_bar
+        if not pos_split
+            bool hit_sl = pos_dir == 1 ? (open <= pos_sl or low <= pos_sl) : (open >= pos_sl or high >= pos_sl)
+            bool hit_tp = pos_dir == 1 ? (open >= pos_tp1 or high >= pos_tp1) : (open <= pos_tp1 or low <= pos_tp1)
+            if hit_sl
+                evt_close     := true
+                evt_close_dir := pos_dir
+                evt_close_tag := "❌ 止损"
+                evt_close_win := false
+                has_pos       := false
+            else if hit_tp
+                evt_close     := true
+                evt_close_dir := pos_dir
+                evt_close_tag := "✅ 止盈"
+                evt_close_win := true
+                has_pos       := false
+        else
+            if not tp1_hit
+                bool hit_sl = pos_dir == 1 ? (open <= pos_sl or low <= pos_sl) : (open >= pos_sl or high >= pos_sl)
+                if hit_sl
+                    evt_close     := true
+                    evt_close_dir := pos_dir
+                    evt_close_tag := "❌ 止损"
+                    evt_close_win := false
+                    has_pos       := false
+                else
+                    bool hit_tp1 = pos_dir == 1 ? (open >= pos_tp1 or high >= pos_tp1) : (open <= pos_tp1 or low <= pos_tp1)
+                    if hit_tp1
+                        tp1_hit     := true
+                        pos_sl      := pos_be
+                        peak_fav    := pos_dir == 1 ? high : low
+                        evt_tp1_hit := true
+                        evt_tp1_dir := pos_dir
+                        evt_tp1_px  := pos_dir == 1 ? (open >= pos_tp1 ? open : pos_tp1) : (open <= pos_tp1 ? open : pos_tp1)
+                        evt_be_px   := pos_be
+                        if show_sl_tp
+                            if not na(active_sl_ln)
+                                line.set_y1(active_sl_ln, pos_be)
+                                line.set_y2(active_sl_ln, pos_be)
+                                line.set_color(active_sl_ln, color.new(#ff9800, 10))
+                            if not na(active_tp1_ln)
+                                line.set_x2(active_tp1_ln, bar_index)
+                        bool gap_tp2 = pos_dir == 1 ? (open >= pos_tp2) : (open <= pos_tp2)
+                        if gap_tp2
+                            evt_close     := true
+                            evt_close_dir := pos_dir
+                            evt_close_tag := "🏆 跳空双止盈"
+                            evt_close_win := true
+                            has_pos       := false
+            else
+                bool hit_sl2 = pos_dir == 1 ? (open <= pos_sl or low <= pos_sl) : (open >= pos_sl or high >= pos_sl)
+                if hit_sl2
+                    bool is_trail_gain = pos_dir == 1 ? (pos_sl > pos_be + 1e-9) : (pos_sl < pos_be - 1e-9)
+                    evt_close     := true
+                    evt_close_dir := pos_dir
+                    evt_close_tag := is_trail_gain ? "✅ 移动止盈" : "🛡️ 尾仓保本"
+                    evt_close_win := true
+                    has_pos       := false
+                else
+                    bool hit_tp2 = pos_dir == 1 ? (open >= pos_tp2 or high >= pos_tp2) : (open <= pos_tp2 or low <= pos_tp2)
+                    if hit_tp2
+                        evt_close     := true
+                        evt_close_dir := pos_dir
+                        evt_close_tag := "🏆 双止盈(TP2)"
+                        evt_close_win := true
+                        has_pos       := false
+
+            // 尾仓移动止损（仅 2E 趋势增强模式且已过 TP1 时静默上移/下移）
+            if has_pos and tp1_hit and pos_trail and not na(atr14)
+                if pos_dir == 1
+                    peak_fav := math.max(peak_fav, high)
+                    pos_sl   := math.max(pos_sl, peak_fav - 2.0 * atr14)
+                else
+                    peak_fav := math.min(peak_fav, low)
+                    pos_sl   := math.min(pos_sl, peak_fav + 2.0 * atr14)
+                if show_sl_tp and not na(active_sl_ln)
+                    line.set_y1(active_sl_ln, pos_sl)
+                    line.set_y2(active_sl_ln, pos_sl)
+
+        if evt_close
+            if not na(active_sl_ln)
+                line.set_x2(active_sl_ln, bar_index)
+            if not na(active_tp1_ln)
+                line.set_x2(active_tp1_ln, bar_index)
+            if not na(active_tp2_ln)
+                line.set_x2(active_tp2_ln, bar_index)
+
+    // C) 信号评估与冷却检查
+    bool cd_ok = r1_cooldown ? ((bar_index - last_sig_bar) >= cd_bars) : ((not has_pos) and ((bar_index - last_sig_bar) >= cd_bars))
+    if cd_ok and raw_dir != 0
+        last_sig_bar := bar_index
+        if not has_pos
+            bool sig_uni  = (raw_dir == 1 ? regime_uni_l : regime_uni_s) and asset_split_enabled
+            pending_entry := true
+            pend_dir      := raw_dir
+            pend_sl       := raw_dir == 1 ? (close - sl_mult * eff_atr) : (close + sl_mult * eff_atr)
+            pend_eff_atr  := eff_atr
+            pend_split    := sig_uni
+            pend_trail    := asset_trail_enabled
+            pend_tp2_r    := asset_tp2_r
+            sig_long      := raw_dir == 1
+            sig_short     := raw_dir == -1
+            sig_is_split  := sig_uni
+
+    // D) 独立突破辅助标记冷却
+    if (bar_index - last_brk_bar) >= 6 and (raw_brk_l or raw_brk_s)
+        last_brk_bar := bar_index
+        brk_hint_l   := raw_brk_l
+        brk_hint_s   := raw_brk_s
+
+// ============================================================================
+// 5. 主图绘制与预警输出
+// ============================================================================
+plot(show_bb ? bb_up  : na, "布林上轨", color=color.new(#ef5350, 55), linewidth=1)
+plot(show_bb ? bb_mid : na, "布林中轨", color=color.new(#90a4ae, 55), linewidth=1)
+plot(show_bb ? bb_lo  : na, "布林下轨", color=color.new(#26a69a, 55), linewidth=1)
+plot(show_ema200 ? ema200 : na, "4H EMA200", color=color.new(#ffb300, 30), linewidth=2)
+
+string alert_msg = ""
+
+if sig_long
+    float est_risk = sl_mult * eff_atr
+    float est_sl   = close - est_risk
+    float est_tp1  = close + tp1_r * est_risk
+    float est_tp2  = close + asset_tp2_r * est_risk
+    float sl_pct   = close > 0 ? (close - est_sl) / close * 100.0 : 0.0
+    float tp1_pct  = close > 0 ? (est_tp1 - close) / close * 100.0 : 0.0
+    float tp2_pct  = close > 0 ? (est_tp2 - close) / close * 100.0 : 0.0
+    string tag_l   = sig_is_split ? " [单边·分批]" : " [单一止盈]"
+    string tp_txt  = sig_is_split ? ("\n止盈1 " + str.tostring(est_tp1, format.mintick) + " (+" + str.tostring(tp1_pct, "#.##") + "%) 平半移保本\n止盈2 " + str.tostring(est_tp2, format.mintick) + " (+" + str.tostring(tp2_pct, "#.##") + "%)" + (asset_trail_enabled ? " 跟踪" : "")) : ("\n止盈 " + str.tostring(est_tp1, format.mintick) + " (+" + str.tostring(tp1_pct, "#.##") + "%)")
+    string l_txt   = "🟢 做多" + tag_l + "\n参考 " + str.tostring(close, format.mintick) + "\n止损 " + str.tostring(est_sl, format.mintick) + " (-" + str.tostring(sl_pct, "#.##") + "%)" + tp_txt
+    label.new(bar_index, low - eff_atr * 0.35, l_txt, style=label.style_label_up, color=color.new(#00897b, 5), textcolor=color.white, size=size.normal)
+    if show_sl_tp
+        active_sl_ln  := line.new(bar_index, est_sl, bar_index + 8, est_sl, color=color.new(#e53935, 15), style=line.style_dashed, width=1)
+        active_tp1_ln := line.new(bar_index, est_tp1, bar_index + 8, est_tp1, color=color.new(#00acc1, 15), style=line.style_dashed, width=1)
+        active_tp2_ln := sig_is_split ? line.new(bar_index, est_tp2, bar_index + 8, est_tp2, color=color.new(#66bb6a, 10), style=line.style_dotted, width=2) : na
+        line_start_b  := bar_index
+    string al_tp_part = sig_is_split ? (" | TP1(半仓):" + str.tostring(est_tp1, format.mintick) + " | TP2:" + str.tostring(est_tp2, format.mintick)) : (" | 止盈:" + str.tostring(est_tp1, format.mintick))
+    alert_msg := syminfo.ticker + " [" + timeframe.period + "] SOP v4 🟢 做多" + tag_l + " | 引擎:" + active_engine + " | 参考价:" + str.tostring(close, format.mintick) + " | 止损:" + str.tostring(est_sl, format.mintick) + al_tp_part
+
+if sig_short
+    float est_risk = sl_mult * eff_atr
+    float est_sl   = close + est_risk
+    float est_tp1  = close - tp1_r * est_risk
+    float est_tp2  = close - asset_tp2_r * est_risk
+    float sl_pct   = close > 0 ? (est_sl - close) / close * 100.0 : 0.0
+    float tp1_pct  = close > 0 ? (close - est_tp1) / close * 100.0 : 0.0
+    float tp2_pct  = close > 0 ? (close - est_tp2) / close * 100.0 : 0.0
+    string tag_s   = sig_is_split ? " [单边·分批]" : " [单一止盈]"
+    string tp_txt  = sig_is_split ? ("\n止盈1 " + str.tostring(est_tp1, format.mintick) + " (+" + str.tostring(tp1_pct, "#.##") + "%) 平半移保本\n止盈2 " + str.tostring(est_tp2, format.mintick) + " (+" + str.tostring(tp2_pct, "#.##") + "%)" + (asset_trail_enabled ? " 跟踪" : "")) : ("\n止盈 " + str.tostring(est_tp1, format.mintick) + " (+" + str.tostring(tp1_pct, "#.##") + "%)")
+    string s_txt   = "🔴 做空" + tag_s + "\n参考 " + str.tostring(close, format.mintick) + "\n止损 " + str.tostring(est_sl, format.mintick) + " (-" + str.tostring(sl_pct, "#.##") + "%)" + tp_txt
+    label.new(bar_index, high + eff_atr * 0.35, s_txt, style=label.style_label_down, color=color.new(#d32f2f, 5), textcolor=color.white, size=size.normal)
+    if show_sl_tp
+        active_sl_ln  := line.new(bar_index, est_sl, bar_index + 8, est_sl, color=color.new(#e53935, 15), style=line.style_dashed, width=1)
+        active_tp1_ln := line.new(bar_index, est_tp1, bar_index + 8, est_tp1, color=color.new(#00acc1, 15), style=line.style_dashed, width=1)
+        active_tp2_ln := sig_is_split ? line.new(bar_index, est_tp2, bar_index + 8, est_tp2, color=color.new(#66bb6a, 10), style=line.style_dotted, width=2) : na
+        line_start_b  := bar_index
+    string al_tp_part = sig_is_split ? (" | TP1(半仓):" + str.tostring(est_tp1, format.mintick) + " | TP2:" + str.tostring(est_tp2, format.mintick)) : (" | 止盈:" + str.tostring(est_tp1, format.mintick))
+    alert_msg := syminfo.ticker + " [" + timeframe.period + "] SOP v4 🔴 做空" + tag_s + " | 引擎:" + active_engine + " | 参考价:" + str.tostring(close, format.mintick) + " | 止损:" + str.tostring(est_sl, format.mintick) + al_tp_part
+
+if evt_tp1_hit
+    if show_outcome
+        bool was_l = evt_tp1_dir == 1
+        label.new(bar_index, was_l ? high + eff_atr * 0.25 : low - eff_atr * 0.25, "✅ 平半仓·移保本", style=was_l ? label.style_label_down : label.style_label_up, color=color.new(#0288d1, 20), textcolor=color.white, size=size.tiny)
+    if alert_on_tp1
+        string tp1_msg = syminfo.ticker + " [" + timeframe.period + "] ✅ 已达第一止盈(" + str.tostring(evt_tp1_px, format.mintick) + ")：请平半仓50%，剩余尾仓止损移至保本位 " + str.tostring(evt_be_px, format.mintick)
+        alert_msg := alert_msg == "" ? tp1_msg : (alert_msg + " || " + tp1_msg)
+
+if show_outcome and evt_close
+    bool was_l = evt_close_dir == 1
+    float y_pos = evt_close_win ? (was_l ? high + eff_atr * 0.35 : low - eff_atr * 0.35) : (was_l ? low - eff_atr * 0.25 : high + eff_atr * 0.25)
+    string lbl_st = evt_close_win ? (was_l ? label.style_label_down : label.style_label_up) : (was_l ? label.style_label_up : label.style_label_down)
+    color c_col = evt_close_win ? color.new(#00897b, 20) : color.new(#c62828, 20)
+    label.new(bar_index, y_pos, evt_close_tag, style=lbl_st, color=c_col, textcolor=color.white, size=size.tiny)
+
+if show_brk_hint and brk_hint_l
+    label.new(bar_index, low - eff_atr * 0.15, "⚡ 突破参考", style=label.style_label_up, color=color.new(#546e7a, 45), textcolor=color.new(color.white, 15), size=size.tiny)
+
+if show_brk_hint and brk_hint_s
+    label.new(bar_index, high + eff_atr * 0.15, "⚡ 破位参考", style=label.style_label_down, color=color.new(#546e7a, 45), textcolor=color.new(color.white, 15), size=size.tiny)
+
+if show_sl_tp and has_pos and not na(line_start_b) and (bar_index - line_start_b <= 60)
+    if not na(active_sl_ln)
+        line.set_x2(active_sl_ln, bar_index + 4)
+    if not tp1_hit and not na(active_tp1_ln)
+        line.set_x2(active_tp1_ln, bar_index + 4)
+    if pos_split and not na(active_tp2_ln)
+        line.set_x2(active_tp2_ln, bar_index + 4)
+
+if alert_msg != ""
+    alert(alert_msg, alert.freq_once_per_bar_close)
+
+alertcondition(sig_long,               "SOP v4 做多确认",          "SOP v4：4H 确认做多信号")
+alertcondition(sig_short,              "SOP v4 做空确认",          "SOP v4：4H 确认做空信号")
+alertcondition(sig_long or sig_short,  "SOP v4 多空任意开仓信号",   "SOP v4：4H 触发交易信号")
+alertcondition(evt_tp1_hit,            "SOP v4 第一止盈平半移保本", "SOP v4：已达第一止盈，请平半仓并移止损至保本位")
+
+// ============================================================================
+// 6. 右上角全中文极简行动看板（含「当前市况」实时检测）
+// ============================================================================
+string tbl_pos = switch table_pos_in
+    "右上角" => position.top_right
+    "右下角" => position.bottom_right
+    "左上角" => position.top_left
+    => position.bottom_left
+
+var table sop_tbl = table.new(tbl_pos, 2, 7, border_width=1, border_color=color.new(color.gray, 55))
+
+if show_table and barstate.islast
+    table.cell(sop_tbl, 0, 0, "SOP v4 币安极简", bgcolor=color.new(#1c2833, 5), text_color=color.white, text_size=size.small)
+    table.cell(sop_tbl, 1, 0, syminfo.ticker + " · " + timeframe.period, bgcolor=color.new(#1c2833, 5), text_color=color.aqua, text_size=size.small)
+
+    string auto_tag = run_mode == "智能识别 (美股BB42 / 加密BB20)" ? (is_us_asset ? " [自动判为美股]" : " [自动判为加密]") : " [手动锁定]"
+    color  eng_col  = is_bb42_mode ? color.new(#1565c0, 35) : is_agile ? color.new(#00796b, 35) : color.new(#455a64, 35)
+    table.cell(sop_tbl, 0, 1, "当前引擎", bgcolor=color.new(#37474f, 35), text_color=color.white, text_size=size.small)
+    table.cell(sop_tbl, 1, 1, active_engine + auto_tag, bgcolor=eng_col, text_color=color.white, text_size=size.small)
+
+    bool d_bull_dir = daily34_only ? (d_c > d_e34) : (d_c > d_e34 and d_e10 > d_e34)
+    bool d_bear_dir = daily34_only ? (d_c < d_e34) : (d_c < d_e34 and d_e10 < d_e34)
+    string d_txt = not d_ready ? "样本预热中 (全向开放)" : d_bull_dir ? "多头主调 (日线允许做多)" : d_bear_dir ? "空头主调 (日线允许做空)" : "日线震荡过渡 (暂停开仓)"
+    color  d_col = not d_ready ? color.new(color.gray, 65) : d_bull_dir ? color.new(color.green, 60) : d_bear_dir ? color.new(color.red, 60) : color.new(color.gray, 65)
+    table.cell(sop_tbl, 0, 2, "日线大方向", bgcolor=color.new(#37474f, 35), text_color=color.white, text_size=size.small)
+    table.cell(sop_tbl, 1, 2, d_txt, bgcolor=d_col, text_color=color.white, text_size=size.small)
+
+    bool is_uni_now = d_bull_dir ? regime_uni_l : d_bear_dir ? regime_uni_s : (regime_uni_l or regime_uni_s)
+    string adx_tag  = "4H ADX=" + str.tostring(adx4h, "#.0")
+    string reg_txt  = is_uni_now ? (asset_split_enabled ? (asset_trail_enabled ? "🔥 单边趋势 (分批+移动止损) · " + adx_tag : "🔥 单边趋势 (固定分批止盈) · " + adx_tag) : "🔥 单边趋势 (当前省心单一) · " + adx_tag) : ("🌊 震荡区间 (单一1.15倍止盈) · " + adx_tag)
+    color  reg_col  = is_uni_now ? (asset_split_enabled ? color.new(#00695c, 35) : color.new(#2e7d32, 50)) : color.new(#455a64, 55)
+    table.cell(sop_tbl, 0, 3, "当前市况", bgcolor=color.new(#37474f, 35), text_color=color.white, text_size=size.small)
+    table.cell(sop_tbl, 1, 3, reg_txt, bgcolor=reg_col, text_color=color.white, text_size=size.small)
+
+    string bb_pos_txt = na(bb_up) or na(bb_lo) ? "计算中" : close > bb_up ? "穿出布林上轨" : close < bb_lo ? "穿出布林下轨" : close >= bb_mid ? "中轨上方" : "中轨下方"
+    string mom_txt    = "RSI7=" + str.tostring(rsi7, "#.1") + " · " + bb_pos_txt
+    color  mom_col    = rsi7 <= rsi_cut ? color.new(#00897b, 45) : rsi7 >= (100.0 - rsi_cut) ? color.new(#c62828, 45) : color.new(color.gray, 70)
+    table.cell(sop_tbl, 0, 4, "4H 位置动能", bgcolor=color.new(#37474f, 35), text_color=color.white, text_size=size.small)
+    table.cell(sop_tbl, 1, 4, mom_txt, bgcolor=mom_col, text_color=color.white, text_size=size.small)
+
+    string sl_label  = tp1_hit ? (pos_trail ? "移动止损 " : "保本止损 ") : "止损 "
+    string pos_txt   = has_pos ? (pos_split ? ((pos_dir == 1 ? "持多" : "持空") + (tp1_hit ? "(剩半仓) · " : "(单边分批) · ") + sl_label + str.tostring(pos_sl, format.mintick) + (tp1_hit ? " / TP2 " + str.tostring(pos_tp2, format.mintick) : " / TP1 " + str.tostring(pos_tp1, format.mintick))) : ((pos_dir == 1 ? "持多中 · " : "持空中 · ") + "止损 " + str.tostring(pos_sl, format.mintick) + " / 止盈 " + str.tostring(pos_tp1, format.mintick))) : pending_entry ? "待下根开盘市价进场" : "空仓待机"
+    color  pos_col   = has_pos ? (pos_dir == 1 ? color.new(#00695c, 45) : color.new(#ad1457, 45)) : color.new(color.gray, 75)
+    table.cell(sop_tbl, 0, 5, "持仓跟踪", bgcolor=color.new(#37474f, 35), text_color=color.white, text_size=size.small)
+    table.cell(sop_tbl, 1, 5, pos_txt, bgcolor=pos_col, text_color=color.white, text_size=size.small)
+
+    bool   live_forming = not barstate.isconfirmed and not has_pos and raw_dir != 0
+    string act_txt = sig_long ? "🟢 确认做多 · 本根收盘执行" : sig_short ? "🔴 确认做空 · 本根收盘执行" : evt_tp1_hit ? "✅ 已平半仓 · 剩仓止损移保本" : live_forming ? (raw_dir == 1 ? "⚡ 做多信号酝酿中 · 等收盘确认" : "⚡ 做空信号酝酿中 · 等收盘确认") : has_pos ? (tp1_hit ? (pos_trail ? "🚀 尾仓跟踪中 · 止损随4H上/下移" : "🛡️ 尾仓保本持有 · 等第二止盈") : (pos_dir == 1 ? "📈 持多观察 · 等止盈或止损" : "📉 持空观察 · 等止盈或止损")) : (skip_wknd and is_wknd) ? "⏸️ 周末低波过滤 · 休息观望" : "⚪ 暂无信号 · 耐心等待"
+    color  act_col = sig_long ? color.new(#00897b, 10) : sig_short ? color.new(#d32f2f, 10) : evt_tp1_hit ? color.new(#0288d1, 15) : live_forming ? color.new(#f9a825, 20) : has_pos ? color.new(#37474f, 20) : color.new(#455a64, 45)
+    table.cell(sop_tbl, 0, 6, "行动指令", bgcolor=color.new(#37474f, 35), text_color=color.white, text_size=size.small)
+    table.cell(sop_tbl, 1, 6, act_txt, bgcolor=act_col, text_color=color.white, text_size=size.small)

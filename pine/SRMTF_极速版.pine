@@ -1,0 +1,287 @@
+// This source code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
+// Optimized from SRMTF (© LonesomeTheBlue) for zero pan-recalc & zero tick-churn lag.
+
+//@version=5
+indicator("SRMTF 极速版 [零重算优化]", shorttitle="SRMTF 极速", overlay=true, max_boxes_count=50, max_bars_back=505)
+
+// ============================================================================
+// 1. 输入参数设置 (保持与原版 SRMTF 算法和默认参数一致)
+// ============================================================================
+TF              = input.timeframe(defval="", title="Higher Time Frame", tooltip="留空(Chart)则零跨周期开销直接复用当前图表K线；填写如 D/240 则按目标周期拉取一次。")
+prd             = input.int(defval=5, title="Pivot Period", minval=1, maxval=30, tooltip="Used while calculating Pivot Points, checks left&right bars")
+loopback        = input.int(defval=250, title="Loopback Period", minval=50, maxval=400, tooltip="While calculating S/R levels it checks Pivots in Loopback Period")
+ChannelW        = input.float(defval=6.0, title="Maximum Channel Width %", minval=1.0, maxval=15.0, tooltip="Calculated using Highest/Lowest Pivot levels")
+minstrength     = input.int(defval=2, title="Minimum Strength", minval=1, tooltip="Channel must contain at least X Pivot Points")
+maxnumsr        = input.int(defval=6, title="Maximum Number of S/R", minval=1, maxval=10, tooltip="Maximum number of Support/Resistance Channels to Show") - 1
+touch_bars      = input.int(defval=500, title="触碰打分回溯 K 线数", minval=100, maxval=500, step=50, tooltip="统计当前周期最近多少根K线触碰区间来累加强度（原版固定500；无新K线时缓存结果不重复扫描）")
+use_dist_filter = input.bool(defval=false, title="仅显示现价附近区间 (零卡顿替代原视口过滤)", tooltip="彻底移除会触发拖图全量重算的 chart.left/right_visible_bar_time；如需减少远端画线可开启此项按现价百分比过滤。")
+max_dist_pct    = input.float(defval=30.0, title="最大偏离现价幅度 (%)", minval=5.0, maxval=200.0, step=5.0)
+showtable       = input.bool(defval=false, title="Show S/R channels in a table")
+tableposy       = input.string(defval='bottom', title='Chart Location', options=['bottom', 'middle', 'top'], inline='chartpos')
+tableposx       = input.string(defval='left', title='', options=['left', 'center', 'right'], inline='chartpos')
+res_col         = input.color(defval=color.new(color.red, 75), title="Resistance Color")
+sup_col         = input.color(defval=color.new(color.lime, 75), title="Support Color")
+inch_col        = input.color(defval=color.new(color.gray, 75), title="Color When Price in Channel")
+
+// ============================================================================
+// 2. 智能大周期抓取（本周期不走无效跨周期循环；无新K线不重写矩阵）
+// ============================================================================
+bool use_mtf = (TF != "") and (TF != timeframe.period)
+
+get_highlow(bool active) =>
+    var hlmatrix = matrix.new<float>(loopback + 1, 2, na)
+    var int last_hl_bar = -1
+    if active and barstate.islast
+        int cnt = math.min(loopback, bar_index + 1)
+        if bar_index != last_hl_bar or barstate.isconfirmed
+            for x = 0 to cnt - 1
+                matrix.set(hlmatrix, x, 0, high[x])
+                matrix.set(hlmatrix, x, 1, low[x])
+            matrix.set(hlmatrix, loopback, 0, float(cnt))
+            matrix.set(hlmatrix, loopback, 1, float(time))
+            last_hl_bar := bar_index
+    hlmatrix
+
+hl_mtf = request.security(syminfo.tickerid, use_mtf ? TF : timeframe.period, get_highlow(use_mtf), lookahead=barmerge.lookahead_on)
+
+// ============================================================================
+// 3. 核心算法函数（零 slice 拷贝 Pivot 扫描 + 原版聚类与排序）
+// ============================================================================
+f_extract_pivots(array<float> highs, array<float> lows, int cnt) =>
+    pivotvals = array.new_float(0)
+    int end_idx = cnt - prd - 1
+    if end_idx >= prd
+        for x = prd to end_idx
+            float hv = array.get(highs, x)
+            bool is_ph = true
+            for k = x - prd to x + prd
+                if array.get(highs, k) > hv
+                    is_ph := false
+                    break
+            if is_ph
+                array.push(pivotvals, hv)
+
+            float lv = array.get(lows, x)
+            bool is_pl = true
+            for k = x - prd to x + prd
+                if array.get(lows, k) < lv
+                    is_pl := false
+                    break
+            if is_pl
+                array.push(pivotvals, lv)
+    pivotvals
+
+get_sr_vals(array<float> pivotvals, float cwidth, int ind) =>
+    float lo = array.get(pivotvals, ind)
+    float hi = lo
+    int numpp = 0
+    int psz = array.size(pivotvals)
+    for y = 0 to psz - 1
+        float cpp = array.get(pivotvals, y)
+        float wdth = cpp <= hi ? hi - cpp : cpp - lo
+        if wdth <= cwidth
+            if cpp <= hi
+                lo := math.min(lo, cpp)
+            else
+                hi := math.max(hi, cpp)
+            numpp += 20
+    [hi, lo, numpp]
+
+changeit(array<float> sr_arr, int x, int y) =>
+    float tmp = array.get(sr_arr, y * 2)
+    array.set(sr_arr, y * 2, array.get(sr_arr, x * 2))
+    array.set(sr_arr, x * 2, tmp)
+    tmp := array.get(sr_arr, y * 2 + 1)
+    array.set(sr_arr, y * 2 + 1, array.get(sr_arr, x * 2 + 1))
+    array.set(sr_arr, x * 2 + 1, tmp)
+
+get_level(array<float> sr_arr, int ind) =>
+    float ret = na
+    if ind < array.size(sr_arr)
+        float v = array.get(sr_arr, ind)
+        if v != 0.0
+            ret := v
+    ret
+
+get_color(array<float> sr_arr, int ind) =>
+    color ret = na
+    if ind + 1 < array.size(sr_arr)
+        float v0 = array.get(sr_arr, ind)
+        float v1 = array.get(sr_arr, ind + 1)
+        if v0 != 0.0 and v1 != 0.0
+            ret := v0 > close and v1 > close ? res_col : v0 < close and v1 < close ? sup_col : inch_col
+    ret
+
+// ============================================================================
+// 4. 仅在 Bar 切换 / 收盘 / 大周期更新时计算一次（无视口函数，拖图零重算）
+// ============================================================================
+var array<float> suportresistance = array.new_float(20, 0.0)
+var array<box>   srchannels       = array.new_box(10)
+var array<color> sr_last_col      = array.new_color(10, color(na))
+var int          last_calc_bar    = -1
+var float        last_htf_time    = na
+var table        srtable          = na
+
+bool resistancebroken = false
+bool supportbroken    = false
+
+if barstate.islast
+    int cur_cnt = use_mtf ? (not na(hl_mtf) ? int(nz(matrix.get(hl_mtf, loopback, 0), 0.0)) : 0) : math.min(loopback, bar_index + 1)
+    float cur_htf_t = use_mtf and not na(hl_mtf) ? matrix.get(hl_mtf, loopback, 1) : float(time)
+    bool need_recalc = (bar_index != last_calc_bar) or barstate.isconfirmed or (use_mtf and (na(last_htf_time) ? not na(cur_htf_t) : cur_htf_t != last_htf_time))
+
+    int max_draw = math.min(9, maxnumsr)
+
+    if need_recalc
+        last_calc_bar := bar_index
+        last_htf_time := cur_htf_t
+        array.fill(suportresistance, 0.0)
+
+        if cur_cnt >= prd * 2 + 1
+            array<float> highs = array.new_float(cur_cnt)
+            array<float> lows  = array.new_float(cur_cnt)
+            if use_mtf
+                for x = 0 to cur_cnt - 1
+                    array.set(highs, x, matrix.get(hl_mtf, x, 0))
+                    array.set(lows,  x, matrix.get(hl_mtf, x, 1))
+            else
+                for x = 0 to cur_cnt - 1
+                    array.set(highs, x, high[x])
+                    array.set(lows,  x, low[x])
+
+            array<float> pivotvals = f_extract_pivots(highs, lows, cur_cnt)
+            int psz = array.size(pivotvals)
+            if psz > 0
+                float prdhighest = array.max(pivotvals)
+                float prdlowest  = array.min(pivotvals)
+                float cwidth     = (prdhighest - prdlowest) * ChannelW / 100.0
+
+                array<float> supres = array.new_float(psz * 3)
+                array<float> stren  = array.new_float(10, 0.0)
+                int scan_end = math.min(touch_bars - 1, bar_index)
+
+                for x = 0 to psz - 1
+                    [hi, lo, strength] = get_sr_vals(pivotvals, cwidth, x)
+                    int s = 0
+                    for y = 0 to scan_end
+                        float hy = high[y]
+                        float ly = low[y]
+                        float oy = open[y]
+                        float cy = close[y]
+                        if (hy <= hi and hy >= lo) or (ly <= hi and ly >= lo) or (oy <= hi and oy >= lo) or (cy <= hi and cy >= lo)
+                            s += 1
+                    array.set(supres, x * 3,     float(strength + s))
+                    array.set(supres, x * 3 + 1, hi)
+                    array.set(supres, x * 3 + 2, lo)
+
+                int src = 0
+                float min_req = float(minstrength * 20)
+                for x = 0 to psz - 1
+                    float stv = -1.0
+                    int   stl = -1
+                    for y = 0 to psz - 1
+                        float cur_s = array.get(supres, y * 3)
+                        if cur_s > stv and cur_s >= min_req
+                            stv := cur_s
+                            stl := y
+                    if stl >= 0
+                        float hh = array.get(supres, stl * 3 + 1)
+                        float ll = array.get(supres, stl * 3 + 2)
+                        array.set(suportresistance, src * 2,     hh)
+                        array.set(suportresistance, src * 2 + 1, ll)
+                        array.set(stren, src, array.get(supres, stl * 3))
+                        for y = 0 to psz - 1
+                            float yhi = array.get(supres, y * 3 + 1)
+                            float ylo = array.get(supres, y * 3 + 2)
+                            if (yhi <= hh and yhi >= ll) or (ylo <= hh and ylo >= ll)
+                                array.set(supres, y * 3, -1.0)
+                        src += 1
+                        if src >= 10
+                            break
+
+                for x = 0 to 8
+                    for y = x + 1 to 9
+                        if array.get(stren, y) > array.get(stren, x)
+                            float tmp = array.get(stren, y)
+                            array.set(stren, y, array.get(stren, x))
+                            array.set(stren, x, tmp)
+                            changeit(suportresistance, x, y)
+
+        // 复用 Box 对象池，只修改坐标/颜色，消除反复删建重绘抖动
+        int left_x = math.max(0, bar_index - 300)
+        int right_x = bar_index + 1
+        for x = 0 to max_draw
+            float lv_hi = get_level(suportresistance, x * 2)
+            float lv_lo = get_level(suportresistance, x * 2 + 1)
+            color srcol = get_color(suportresistance, x * 2)
+            bool dist_ok = not use_dist_filter or na(lv_hi) or na(lv_lo) or (lv_lo <= close * (1.0 + max_dist_pct / 100.0) and lv_hi >= close * (1.0 - max_dist_pct / 100.0))
+            box cur_b = array.get(srchannels, x)
+            if not na(srcol) and dist_ok
+                if na(cur_b)
+                    array.set(srchannels, x, box.new(left=left_x, top=lv_hi, right=right_x, bottom=lv_lo, border_color=srcol, border_width=1, extend=extend.both, bgcolor=srcol))
+                    array.set(sr_last_col, x, srcol)
+                else
+                    box.set_lefttop(cur_b, left_x, lv_hi)
+                    box.set_rightbottom(cur_b, right_x, lv_lo)
+                    if array.get(sr_last_col, x) != srcol
+                        box.set_bgcolor(cur_b, srcol)
+                        box.set_border_color(cur_b, srcol)
+                        array.set(sr_last_col, x, srcol)
+            else
+                if not na(cur_b)
+                    box.delete(cur_b)
+                    array.set(srchannels, x, na)
+                    array.set(sr_last_col, x, color(na))
+
+        if showtable
+            if na(srtable)
+                srtable := table.new(position=tableposy + '_' + tableposx, columns=4, rows=11, frame_width=1, frame_color=color.gray, border_width=1, border_color=color.gray)
+            table.clear(srtable, 0, 0, 3, 10)
+            string tf_lbl = TF == "" ? timeframe.period : TF
+            table.cell(srtable, 0, 0, text="TF:" + tf_lbl + " Sorted by Strength", text_color=color.rgb(0, 0, 250), bgcolor=color.yellow)
+            table.merge_cells(srtable, 0, 0, 3, 0)
+            int rowindex = 1
+            for x = 0 to max_draw
+                color srcol = get_color(suportresistance, x * 2)
+                if not na(srcol)
+                    float lv_hi = get_level(suportresistance, x * 2)
+                    float lv_lo = get_level(suportresistance, x * 2 + 1)
+                    string srtext = srcol == res_col ? "Resistance" : srcol == sup_col ? "Support" : "In Channel"
+                    color bgcol   = srcol == res_col ? color.rgb(200, 0, 0) : srcol == sup_col ? color.rgb(0, 200, 0) : color.gray
+                    color txtcol  = srcol == res_col ? color.white : color.black
+                    table.cell(srtable, 0, rowindex, text=str.tostring(rowindex), text_color=txtcol, bgcolor=bgcol)
+                    table.cell(srtable, 1, rowindex, text=srtext, text_color=txtcol, bgcolor=bgcol)
+                    table.cell(srtable, 2, rowindex, text=str.tostring(math.round_to_mintick(lv_lo)), text_color=txtcol, bgcolor=bgcol)
+                    table.cell(srtable, 3, rowindex, text=str.tostring(math.round_to_mintick(lv_hi)), text_color=txtcol, bgcolor=bgcol)
+                    rowindex += 1
+    else
+        // 实盘 Tick 仅在价格进出通道导致红/绿/灰切换时微调颜色，其余零工作
+        for x = 0 to max_draw
+            box cur_b = array.get(srchannels, x)
+            if not na(cur_b)
+                color srcol = get_color(suportresistance, x * 2)
+                if not na(srcol) and array.get(sr_last_col, x) != srcol
+                    box.set_bgcolor(cur_b, srcol)
+                    box.set_border_color(cur_b, srcol)
+                    array.set(sr_last_col, x, srcol)
+
+    // 保留原版突破预警判定
+    bool not_in_a_channel = true
+    for x = 0 to max_draw
+        float hi = array.get(suportresistance, x * 2)
+        float lo = array.get(suportresistance, x * 2 + 1)
+        if hi != 0.0 and close <= hi and close >= lo
+            not_in_a_channel := false
+            break
+    if not_in_a_channel
+        for x = 0 to max_draw
+            float hi = array.get(suportresistance, x * 2)
+            float lo = array.get(suportresistance, x * 2 + 1)
+            if hi != 0.0 and lo != 0.0
+                if close[1] <= hi and close > hi
+                    resistancebroken := true
+                if close[1] >= lo and close < lo
+                    supportbroken := true
+
+alertcondition(resistancebroken, title="Resistance Broken", message="Resistance Broken")
+alertcondition(supportbroken,    title="Support Broken",    message="Support Broken")

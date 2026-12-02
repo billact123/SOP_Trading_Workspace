@@ -1,0 +1,8 @@
+# Backups & cloud conflict copies
+backups/
+*.zip
+*-副本*
+.DS_Store
+Thumbs.db
+*.tmp
+*.log

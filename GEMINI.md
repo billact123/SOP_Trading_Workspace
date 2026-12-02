@@ -1,0 +1,117 @@
+# SOP Trading Strategy Workspace (`SOP_Trading_Workspace`)
+
+本工作区包含 TradingView **SOP 多指标共振交易系统** 的全部本地源码、回测引擎、历史数据集及实盘操作规范。在新电脑上通过 Git 私有仓库拉取（或打开本文件夹作为 Antigravity Workspace）后，请优先依据本文档与 `.agents/rules/sop-trading-context.md` 继续迭代。
+
+---
+
+## 1. 目录结构
+
+- `pine/` — Pine Script v5 源码备份（云端主版本也在 TradingView Personal Scripts）
+  - **`SOP_v4_币安极简版.pine`**：2026-12-02 币安合约统一 `4H` 新代版本（497 行，简称 `SOP v4 极简`，已部署至独立布局 **`测试版4`**）：自动识别币安美股永续 (`通用稳健版 BB42 + 周末与低波过滤`) 与加密永续 (`加密敏捷版 BB20`)；内置已收盘 UTC 日线总开关与「日线+4H 震荡/单边双周期检测」；支持 3 档止盈管理模式（默认`省心挂单`：美股单边 `TP1=1.15` 平半仓移保本 + `TP2=2.5` 挂死 / 加密单一 `1.15`；可选`趋势增强`：加密单边加 `2倍ATR` 移动止损至 `3.0`；可选`全市场单一止盈`）；支持 `TP1` 平半仓移保本二次 `alert()` 预警与默认关闭的淡色「⚡ 突破参考」开关
+  - `SOP_v3C_温和过滤.pine`：加密 `4H` 实盘与预警主力版本（555 行，简称 `SOP v3C 温和`）
+  - **`SOP_v3C_极简版.pine`**：独立极简执行对比版 **v2.1 / TV `v28`**（621 行，简称 `SOP v3C 极简`，默认屏蔽全部橙色 `[T3]`、保留多空双止盈、默认 **`严格同向 (仅大小周期共振)`**、新增 **`均线顺排过滤 (EMA50/200)`**、`美股永续 24x7 (4H/1D)` 预设与 **`屏蔽周末新开仓信号`** 开关，及细分大白话行动指令看板）
+  - `SRMTF_极速版.pine`：零拖图重算支撑阻力箱体优化版（285 行，简称 `SRMTF 极速`，移除触发全量重算的 `chart.left/right_visible_bar_time` 与 `array.unshift`，采用 Bar 级缓存 + 复用 Box 对象池 + 本周期免 `request.security` + 短历史防 `runtime.error` 报错）
+  - `SOP_A股版本1.pine`：A股科创/创业板纯多头基准版（637 行，简称 `SOP A股v1`，含 `[T3]` 三重防线、板块指数联动、20cm 超宽止损保护）
+  - `SOP_A股版本1B_死叉过滤.pine`：A股对比优化版（653 行，简称 `SOP A股v1B`，2026-11-30 **方案 B** 去垃圾桶化重构版；标签纵坐标错开至 `low - atr14 * 2.1`，仪表盘默认 `Bottom Right`）
+  - `SOP_Resonance_Engine_v2.pine`：`v2.1` 基准引擎（512 行，已修复 4 项问题）
+  - `SOP_v3_TestA_动量双门槛.pine`：严格动量双门槛测试版 A
+  - `SOP_v3_TestB_纯结构过滤.pine`：严格结构测试版 B
+  - `SOP_Resonance_Engine_v1.pine`：`v1` 历史归档
+- `docs/` — 分析报告与实盘验收记录
+  - **`sop_v4_binance_playbook_20261202.md`**：`SOP v4` 核心架构、币安合约 4 步实盘操作（平半仓+移保本 `0.12%` 缓冲、移动止损图解）与今日实证总览
+  - **`v4_binance_4h_backtest_report.md`**：19 只币安合约（美股永续 12 只 + 加密永续 7 只）统一 `4H` 基线全中文回测实证报告（含分标的明细与最近 10 笔逐笔可核对流水）
+  - **`v4_upgrades_backtest_report.md`**：`SOP v4` 三大优化方向与「日线+4H 震荡/单边自适应分批止盈」对比实证报告（全中文表格）
+  - `v4_pullback_backtest_report.md`：Phase B-1 `SOP v4` 顺势回踩原型在美股 `2H/4H/1D` 与加密 `4H` 的 IS/OOS 盲测报告（严格 Go/No-Go 未通过暂缓记录）
+  - `v3_1year_backtest_report.md`：近 1 年（加密 7 币 + 美股 10 标的）全量回测对比报告（含第五章 `v3C` 迭代与第六章 **2026-12-01 回测 1 根错位勘误及零未来函数基准**）
+  - `sop_live_trading_playbook_20261130.md`：SOP 系统 10 秒看盘三步法、多空止盈用法、`1.5R` 空间法则、双图同步回放指南及 `NVDA/TSM/SKHYNIX/TQQQ` 实盘复盘手册
+  - `ashare_star_chinext_backtest_report.md`：A股科创板/创业板（12 标的 `1D` T+1）`v2`/`v3A`/`v3B`/`v3C` 与 `SOP A股v1` 回测报告
+  - `forensics_002046_t3_analysis.md`：`002046` 国机精工 7–8 月连环 `[T3]` 接飞刀尸检与 `[T3]` 三重防线验证报告
+  - `tradingview_test1_analysis.md`：指标体系拆解、信号颜色与周期权重说明
+  - `walkthrough.md`：`v3` A/B 测试实盘对比与 2026-12-01~02 统一收尾记录
+  - `images/`：`test3_v3c_templates_overview.png`、`test3_v3c_alerts_verified.png`、`test3_v3c_clean_overview.png`、`test3_v3c_clean_polished.png`、`test3_20261201_alerts_verified.png`、`test3_20261201_v21_alerts_verified.png`、**`test3_20261202_unified_verified.png`**、**`test4_v4_btcusdt_verified_20261202.png`**
+- `backtest/` — 本地零第三方依赖回测引擎
+  - **币安合约 `4H` (`SOP v4`, Windows PowerShell 5.1 + 内联 C#，免 Node/Python)**：`fetch_binance_tradifi_4h.ps1`、`run_backtest_v4_binance.ps1`、`run_backtest_v4_report.ps1`、`run_backtest_v4_upgrades.ps1`
+  - **Node.js ESM 脚本（加密/美股，已修复 `events[0]` 1 根对齐且带严格零未来函数断言）**：`run_backtest_v3c.mjs`（基准 `v2` vs `v3C` vs `极简版`）、`run_backtest.mjs`（`v2` vs `v3A`/`v3B`）、`run_backtest_pullback.mjs`（回踩原型盲测）、`fetch_data.mjs`、`fetch_ashare_data.mjs`、`forensics_extra.mjs`、`inspect_results.mjs`、`results.json`、`results_v3c.json`、`results_pullback.json`
+  - **Windows PowerShell + 内联 C# 脚本（A股，免 Node/Python）**：`run_backtest_ashare.ps1`、`forensics_002046_t3.ps1`、`forensics_002466_t1.ps1`、`fetch_ashare_data.ps1`、`fetch_002046_data.ps1`、`results_ashare.json`
+  - `data/`：**68 份历史 OHLCV CSV**（币安真实 `4H` 19 份：`bn_us_*_4h.csv` 美股永续 12 份 + `bn_crypto_*_4h.csv` 加密永续 7 份；Yahoo/Binance 旧库 49 份：加密 7 币 `4h/1d` 14 份 + 美股 10 正股 `2h/1d` 20 份 + A股 15 份）
+
+---
+
+## 2. TradingView 云端布局与严格红线
+
+| 布局名称 | URL | 角色与操作红线 |
+| :--- | :--- | :--- |
+| **`测试版4`** | `https://www.tradingview.com/chart/ckt1ey0k/` | **2026-12-02 新建 `SOP v4 极简` 独立单屏看盘与验证工作台**（仅挂载唯一 1 个 `SOP v4 极简` 实例，移除冗余副图，当前保存于 `BINANCE:BTCUSDT.P` `4H`，已在 `BTCUSDT.P` 与 `NVDAUSDT.P` 双盘核验智能引擎切换、7 行中文看板、震荡/单边自适应分批止盈与 0 报错）。 |
+| **`测试版3`** | `https://www.tradingview.com/chart/DCIeXyPA/` | **加密/美股 `v3C` 看盘与预警工作台**（双屏：左 `4H` / 右 `1D`，2026-12-02 凌晨已完成 `SOP v3C 极简 v28` 前后台统一保存：`SRMTF 极速`, `EMA/MA`, `TLPv27.0`, **`SOP v3C 极简` (`v28`)** 与隐藏保留的 `SOP v3C 温和` + 3 副图）。 |
+| **`A股版本1`** | `https://cn.tradingview.com/chart/M6w6lgSp/` | **A股策略迭代与双版本对比工作台**（双屏：左 `2H` 执行 + 右 `1D` 宏观，当前保存于 `SZSE:002466`，两侧并列挂载 `SOP A股v1` + `SOP A股v1B` + `SRMTF`, `EMA/MA`, `TLPv27.0` + 3 副图，0 报错）。 |
+| **`测试版2`** | `https://www.tradingview.com/chart/BqVPeGYG/` | 生产稳定版 (`v2.1`)，**未经用户明确指令禁止打开或修改**。 |
+| **`测试版1`** | `https://www.tradingview.com/chart/CBlCWqMP/` | 只读基线参考，**严禁修改**。 |
+| **`A股专用1`** | `https://www.tradingview.com/chart/iLiJKsSb/` | A股旧版独立布局，**严禁修改**。 |
+
+**核心操作禁忌**：
+1. 仅新建或修改服务器**预警**而不改布局时：在 `测试版3` / `测试版4` 上必须先确认 **`Autosave = OFF` 且绝不点击 Save**，借用其切换品种/周期/参数创建预警后直接刷新页面复原。
+2. 账号观察列表预警总上限为 **5 条（含 `Stopped manually` 暂停记录）**：新建观察列表预警前需先盘点名额，绝不点击任何付费升级弹窗。
+3. 禁止覆盖或删除 `SOP_Resonance_Engine_v2` 源码、`SOP_A股版本1`（本地与云端对比基线）及 `测试版2` 上保留的 `Stopped manually` `SOP v2.1` 备份预警。
+
+---
+
+## 3. 当前实盘生效配置快照（2026-12-02 双机合并统一）
+
+### `SOP v4` 新一代测试台（`测试版4`, `ckt1ey0k`）
+- 单屏仅挂载 `SOP v4 极简` (`4H`)，暂未接入服务器预警，配置为默认 `智能识别 (美股BB42 / 加密BB20)` + `智能分流 · 省心挂单 (美股2D分批 / 加密单一1.15)` + `TP1` 平半仓移保本二次预警 + 淡色「⚡ 突破参考」默认关闭。
+
+### 加密 / 美股 `v3C` 现网模板与预警（2026-12-02 `v28` 统一核验）
+- **已保存并收藏星标的 3 个指标模板**（均含 `SRMTF 极速` `Chart`、关闭 `Remember Symbol` 与 `Remember Interval`）：
+  - **`SOP v3C 加密实盘`**（对应加密 **`4H`** 预警）：`SOP v3C 温和` (`加密 (4H/1D)`, `极简防雷`, `降级为 [T3]`, `允许空头=ON`)。
+  - **`SOP v3C 加密1D极简`**（对应加密 **`1D`** 预警）：`SOP v3C 极简` **`v28`** (`加密 (4H/1D)`, `极简执行=ON`, `严格同向`, `均线顺排=ON`, `屏蔽周末=OFF`, `极简防雷`, `允许空头=ON`)。
+  - **`SOP v3C 美股实盘`**（对应美股 **`4H/1D`** 预警与 `测试版3` 前台左右双屏）：`SOP v3C 极简` **`v28`** (`美股永续 24x7 (4H/1D)`, `极简执行=ON`, `严格同向`, `均线顺排=ON`, `屏蔽周末新开仓信号=ON`, `极简防雷`, `允许空头=ON`)。
+- **当前 6 条生效中 (`Active`) 服务器预警**（均开启 `Notify in app`、关闭 `Webhook URL`，自选观察列表配额 `4 / 5`）：
+  1. **`出海游-美股USDT [4H] - SOP v3C极简预警`** — `出海游-美股USDT` | `4h` | **`SOP v3C 极简` `v28`**（`美股永续 24x7` + `严格同向` + `均线顺排` + `屏蔽周末`）
+  2. **`QQQUSDT [4H] - SOP v3C极简预警（美股）`** — `BINANCE:QQQUSDT.P` | `4h` | **`SOP v3C 极简` `v28`**（同上）
+  3. **`QQQUSDT 1D - SOP v3C极简预警（美股宏观）`** — `BINANCE:QQQUSDT.P` | `1D` | **`SOP v3C 极简` `v28`**（同上）
+  4. **`BTCUSDT 1D - SOP v3C极简预警 (加密宏观)`** — `BINANCE:BTCUSDT` | `1D` | **`SOP v3C 极简` `v28`**（`加密 (4H/1D)` + `严格同向` + `均线顺排` + `屏蔽周末=OFF`）
+  5. **`出海游-加密USDT [4H] - SOP v3C预警`** — `出海游-加密USDT` | `4h` | **`SOP v3C 温和`** (`加密 (4H/1D)` · `降级为 [T3]`)
+  6. **`BTCUSDT 4H - SOP v3C预警 (加密)`** — `BINANCE:BTCUSDT` | `4h` | **`SOP v3C 温和`** (`加密 (4H/1D)` · `降级为 [T3]`)
+
+### A股对比实验配置（`A股版本1` 双屏，暂未建预警与模板）
+- **`SOP A股v1`**（`Top Right` 看板）与 **`SOP A股v1B`**（`Bottom Right` 看板，**方案 B**：`A股精简防雷`、超宽止损 `12%` 与 `MACD-V<-50` 深空死叉直接屏蔽、`R逆底 = OFF`、`C` 需金叉或底背离、标签下移至 `low - atr14 * 2.1`）。
+
+---
+
+## 4. 策略实证结论摘要
+
+### `SOP v4` 币安合约统一 `4H` 实证（详见 `docs/v4_binance_4h_backtest_report.md` & `docs/v4_upgrades_backtest_report.md`）
+- **19 只币安真实合约 `4H` 零未来函数回测**（次根开盘成交、`0.10%` 双边手续费、已收盘 UTC 日线）：
+  - **币安加密永续 7 币 (`加密敏捷版 BB20`)**：`327` 笔，胜率 **`59.0%`**，盈亏比因子 **`1.57`**，单币均收益 **`+11.55%`**，最差回撤 `6.2%`，**`7/7` 全盈**，样本外胜率 **`64.6%`** / 因子 **`1.98`**；开启方向 2E（`TP2=3.0 + 2倍ATR移动止损`）后保持 `59.0%` 胜率并升至 `PF 1.58`（`+11.70%`）。
+  - **币安美股永续 12 标的 (`通用稳健版 BB42 + 周末过滤 + 活跃K线`)**：`128` 笔，胜率 **`52.3%`**，因子 **`1.18`**，单币均收益 `+0.95%`，`8/12` 盈利（硬套加密 `BB20` 会降至 `WR 45.7% / PF 0.86`）；开启方向 2D（固定 `TP2=2.5` 单边分批）后增至 **`+1.45%`** (`9/12` 盈利, `PF 1.28`)。
+
+### `v3C` 勘误后零未来函数基准（详见 `docs/v3_1year_backtest_report.md` 第六节）
+- 2026-12-01 修复 `run_backtest.mjs` / `run_backtest_v3c.mjs` 漏插 `events[0]` 的 1 根 K 线错位 Bug 后：**美股 `1D` 极简纯多（严格同向）** 保持正期望 **`PF 1.50`（`+1.09%`, `WR 44.4%`, `T1 分批 PF 1.85`）**；**加密 `4H`** `v3C6_Clean_Smart` 为 `PF 1.16`、`Strict` 压低回撤至 `10.09%`；**美股 `2H`** 突破确认框架在真实次根开盘口径下为负期望（`PF 0.58~0.71`），这也是实盘放弃美股 `2H`、升级 `4H` 并研发 `SOP v4` 的核心实证依据。
+
+### A股（14 只标的 `1D` T+1）方案 B 重构对比（详见 `docs/ashare_star_chinext_backtest_report.md`）
+- **新版 `SOP A股v1B`（方案 B）**：1Y **`+1.99%` (`PF 3.37`, `AvgDD 1.66%`)** | 2Y **`+3.81%` (`PF 3.02`, `AvgDD 2.73%`)** | 2Y 占比 **`T1 49.1% / T2 12.7% / T3 38.2%`**（`T1` 自身 `PF` 1Y `7.65` / 2Y `3.65`），彻底解决老版 `82%–89%` 信号堆入 `[T3]` 的问题。
+
+---
+
+## 5. 本地回测常用命令
+
+### 币安合约统一 `4H` (`SOP v4`, Windows PowerShell 5.1 + 内联 C#)
+```powershell
+powershell -ExecutionPolicy Bypass -File backtest\fetch_binance_tradifi_4h.ps1
+powershell -ExecutionPolicy Bypass -File backtest\run_backtest_v4_report.ps1
+powershell -ExecutionPolicy Bypass -File backtest\run_backtest_v4_upgrades.ps1
+```
+
+### 加密 / 美股 `v3C` 与回踩研发（Node.js v20+）
+```bash
+node backtest/run_backtest_v3c.mjs
+node backtest/run_backtest.mjs
+node backtest/run_backtest_pullback.mjs
+```
+
+### A股（Windows PowerShell 5.1 + 内联 C#）
+```powershell
+powershell -ExecutionPolicy Bypass -File backtest\run_backtest_ashare.ps1
+powershell -ExecutionPolicy Bypass -File backtest\forensics_002046_t3.ps1
+powershell -ExecutionPolicy Bypass -File backtest\forensics_002466_t1.ps1
+```

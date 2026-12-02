@@ -1,0 +1,657 @@
+//@version=5
+indicator("SOP A股版本1B [死叉与深空过滤对比]", shorttitle="SOP A股v1B", overlay=true, max_labels_count=500, max_boxes_count=500, max_lines_count=500)
+
+// ============================================================================
+// 1. 输入参数设置 (Inputs - 基于近 1 年 & 2 年 T+1 实证最优配置)
+// ============================================================================
+grp_trend = "1. A股市场预设与板块指数联动"
+market_mode     = input.string("A股科创/创业板 (1D/2H)", "市场参数预设", options=["A股科创/创业板 (1D/2H)", "A股主板 (1D/2H)", "自定义"], group=grp_trend, tooltip="科创/创业板预设：lookBack=12, anchorVol=1.4, vixMult=2.0, vixLb=50；主板预设：anchorVol=1.3。")
+use_htf         = input.bool(true, "启用本标的日线/大周期趋势过滤 (HTF)", group=grp_trend)
+htf_tf          = input.timeframe("D", "大周期级别", group=grp_trend)
+ema_v1          = input.int(144, "Vegas 均线 1", minval=10, group=grp_trend)
+ema_v2          = input.int(169, "Vegas 均线 2", minval=10, group=grp_trend)
+ema_mac_len     = input.int(200, "宏观趋势均线 (EMA)", minval=20, group=grp_trend)
+show_emas       = input.bool(false, "在主图绘制 144/169/200 均线", group=grp_trend)
+idx_symbol      = input.symbol("SSE:588000", "板块参照指数/ETF", group=grp_trend, tooltip="科创板可用 SSE:588000 (科创50ETF) 或 SSE:000688；创业板可用 SZSE:159915 (创业板ETF) 或 SZSE:399006；全市场可用 SSE:000001。")
+idx_filter_mode = input.string("仅看板提醒 (推荐)", "板块指数联动模式", options=["仅看板提醒 (推荐)", "指数转弱时降级为 [T3]", "指数转弱时屏蔽 [T1]"], group=grp_trend, tooltip="仅看板提醒：兼顾龙头先于指数启动的弹性(1Y/2Y综合最优)；屏蔽 [T1]：指数弱势或防雷时拦截个股[T1]，2年盈利因子最高(PF 2.02)。")
+
+grp_modes = "2. A股纯多头、v3C防雷与20cm防追高"
+en_mode_a         = input.bool(true, "启用 形态A：顺势洗盘反转 (VCRE共振)", group=grp_modes)
+en_mode_b         = input.bool(true, "启用 形态B：趋势挤压突破 (慢牛中继)", group=grp_modes)
+en_mode_c         = input.bool(true, "启用 形态C：极端恐慌反抽 (轻仓左侧)", group=grp_modes)
+en_tp_warn        = input.bool(true, "启用 超买/顶背离止盈风险提醒", group=grp_modes)
+allow_short       = input.bool(false, "允许空头信号 (A股纯多头默认关闭)", group=grp_modes, tooltip="A股仅做多时保持关闭；仅保留紫色 ⚠️ 止盈区 作为持仓减仓参考。")
+min_star_a        = input.int(3, "形态A 最低触发星级 (1-4)", minval=1, maxval=4, group=grp_modes)
+cooldown_bars     = input.int(5, "同向信号冷却 K 线数", minval=1, maxval=30, group=grp_modes)
+v3c_filter_preset = input.string("A股精简防雷 (仅顶背离死叉-推荐)", "温和过滤方案", options=["A股精简防雷 (仅顶背离死叉-推荐)", "极简防雷 (推荐-全市场均衡)", "结构斜率 (EMA50+LH)", "纯动量防雷 (EMA50斜率+顶背离)", "关闭 (还原 v2 原版)"], group=grp_modes)
+blocked_t1_action = input.string("彻底屏蔽", "被拦截 [T1] 信号处理", options=["彻底屏蔽", "降级为 [T3]"], group=grp_modes)
+use_sl_guard      = input.bool(true, "启用 20cm 防追高止损宽度上限", group=grp_modes, tooltip="科创/创业板核心风控：当触发K线相对止损位跌幅超过上限（如暴涨/涨停追高），自动降级或屏蔽。")
+max_sl_pct        = input.float(12.0, "最大允许止损幅度 (%)", minval=3.0, maxval=30.0, step=0.5, group=grp_modes)
+sl_guard_action   = input.string("直接屏蔽", "超宽止损信号处理", options=["直接屏蔽", "降级为 [T3]"], group=grp_modes)
+sl_guard_on_t3    = input.bool(true, "超宽止损上限同时约束 [T3] (v1B)", group=grp_modes)
+use_t3_htf_stop   = input.bool(true, "启用小周期(2H) [T3] 1D止跌共振", group=grp_modes, tooltip="小周期触发[T3]时，要求1D处于真多头(>EMA200且MACD-V>-50)，或1D MACD-V动能柱回升且伴随恐慌/底背离/1D反转。")
+use_t3_cb         = input.bool(true, "启用 [T3] 失败熔断锁 (防连环接飞刀)", group=grp_modes, tooltip="任一[T3]收盘跌破其止损位SL后触发熔断锁定，直至收盘站回EMA20、出现新Bull底背离、或站回EMA200才解锁。")
+t3_cross_mode     = input.string("仅小周期(2H)开启 (推荐)", "[T3] MACD-V金叉防飞刀门槛", options=["仅小周期(2H)开启 (推荐)", "全周期开启 (最保守)", "关闭"], group=grp_modes, tooltip="禁止在MACD-V仍死叉加速下跌(MACD-V<=Signal)时硬接[T3]飞刀；小周期默认开启，1D可按偏好切换。")
+use_t1_dc_fall    = input.bool(true, "启用 [T1] 死叉且下扩降级 (v1B)", group=grp_modes, tooltip="当触发[T1]多头时若处于MACD-V死叉且柱体仍在向下扩大(MACD-V<Signal 且 Hist<Hist[1])，自动将[T1]降级为[T3]轻仓并受[T3]防线约束。")
+t1_deep_bear_mode = input.string("直接屏蔽", "[T1] 深空区处理 (MACD-V<-50死叉)", options=["直接屏蔽", "降级为 [T3]", "仅警告半仓"], group=grp_modes, tooltip="当触发[T1]多头时若MACD-V处于<-50深空区且仍未金叉(MACD-V<-50 且 <Signal)，按所选策略降级、屏蔽或提示深空半仓。")
+c_strict_stop     = input.bool(true, "形态C 需金叉或底背离止跌 (v1B防飞刀)", group=grp_modes, tooltip="要求形态C触发时处于MACD-V金叉(MACD-V>Signal)或近10根出现底背离，避免下跌中继假反抽。")
+ema_m_len         = input.int(50, "中期结构均线 (EMA 50)", minval=10, group=grp_modes)
+swing_l           = input.int(3, "波段高低点左侧确认 K 线", minval=1, maxval=15, group=grp_modes)
+swing_r           = input.int(2, "波段高低点右侧确认 K 线", minval=1, maxval=10, group=grp_modes)
+div_blk_win       = input.int(15, "顶/底背离联动封锁窗口 (Bars)", minval=5, maxval=30, group=grp_modes)
+
+grp_rev = "3. 形态R：Reversal 融合与 1D 联动"
+en_mode_r       = input.bool(true, "启用 形态R：Reversal 优化反转", group=grp_rev)
+en_mode_r_ctr   = input.bool(false, "启用 形态R 逆势抄底 [T3] (A股默认关闭)", group=grp_rev, tooltip="14股2年实测EMA200下方纯R逆底PF仅0.74且易连环接飞刀，默认关闭；仅保留EMA200上方R顺多与形态C恐慌反抽。")
+rev_lb          = input.int(20, "Reversal 极值回溯周期", minval=5, maxval=60, group=grp_rev)
+rev_confirm     = input.int(3, "Reversal 确认窗口 (Bars)", minval=1, maxval=10, group=grp_rev)
+rev_filter_mode = input.string("智能过滤 (推荐)", "Reversal 过滤模式", options=["智能过滤 (推荐)", "全量不重绘 (保留原版全部信号)"], group=grp_rev)
+use_htf_rev     = input.bool(true, "启用大周期 (HTF) Reversal 联动共振", group=grp_rev)
+htf_rev_window  = input.int(3, "大周期 Reversal 联动有效 K 线数", minval=1, maxval=10, group=grp_rev)
+
+grp_custom = "4. 核心参数 (选“自定义”模式时生效)"
+look_back_in    = input.int(12, "形态A 极值回溯周期", minval=5, group=grp_custom)
+confirm_in      = input.int(5, "形态A 确认等待窗口 (Bars)", minval=2, maxval=15, group=grp_custom)
+vol_ma_len      = input.int(20, "成交量均线周期", minval=5, group=grp_custom)
+anchor_vol_in   = input.float(1.4, "形态A 锚定爆量倍数", minval=1.0, step=0.1, group=grp_custom)
+confirm_vol_mul = input.float(1.2, "形态A 突破放量倍数", minval=1.0, step=0.1, group=grp_custom)
+brk_len         = input.int(10, "形态B 平台突破回溯周期", minval=3, maxval=30, group=grp_custom)
+vix_mult_in     = input.float(2.0, "VixFix 布林带标准差", minval=1.0, maxval=5.0, step=0.1, group=grp_custom)
+vix_lb_in       = input.int(50, "VixFix 历史分位数回溯周期", minval=20, group=grp_custom)
+macdv_ob_lvl    = input.float(150.0, "MACD-V 极端超买阈值", minval=80.0, group=grp_custom)
+macdv_os_lvl    = input.float(-150.0, "MACD-V 极端超卖阈值", maxval=-80.0, group=grp_custom)
+macdv_c_os      = input.float(-120.0, "形态C 恐慌反抽 MACD-V 门槛", maxval=-50.0, group=grp_custom)
+
+grp_risk = "5. 止损与止盈风控"
+atr_len          = input.int(14, "ATR 周期", minval=5, group=grp_risk)
+sl_atr_buf       = input.float(0.5, "止损 ATR 缓冲倍数", minval=0.1, step=0.1, group=grp_risk)
+tp1_rr           = input.float(1.8, "第一止盈目标盈亏比 (R)", minval=1.0, step=0.1, group=grp_risk)
+show_sl_tp_lines = input.bool(true, "显示最近信号的止损/止盈水平线", group=grp_risk)
+
+grp_ui = "6. 仪表盘显示"
+show_table   = input.bool(true, "显示 SOP A股状态仪表盘", group=grp_ui)
+table_pos_in = input.string("Bottom Right", "仪表盘位置", options=["Top Right", "Bottom Right", "Top Left", "Bottom Left"], group=grp_ui)
+
+// ============================================================================
+// 2. 有效参数解析与公共函数 (Helpers)
+// ============================================================================
+eff_look_back  = market_mode == "A股科创/创业板 (1D/2H)" ? 12  : market_mode == "A股主板 (1D/2H)" ? 12  : look_back_in
+eff_anchor_vol = market_mode == "A股科创/创业板 (1D/2H)" ? 1.4 : market_mode == "A股主板 (1D/2H)" ? 1.3 : anchor_vol_in
+eff_vix_mult   = market_mode == "A股科创/创业板 (1D/2H)" ? 2.0 : market_mode == "A股主板 (1D/2H)" ? 2.0 : vix_mult_in
+eff_vix_lb     = market_mode == "A股科创/创业板 (1D/2H)" ? 50  : market_mode == "A股主板 (1D/2H)" ? 50  : vix_lb_in
+
+f_recent(bool cond, int n) =>
+    int bs = ta.barssince(cond)
+    not na(bs) and bs <= n
+
+f_macdv_tuple() =>
+    float f_ema = ta.ema(close, 12)
+    float s_ema = ta.ema(close, 26)
+    float a26   = ta.atr(26)
+    float mv    = a26 > 0 ? (f_ema - s_ema) / a26 * 100.0 : 0.0
+    float sig   = ta.ema(mv, 9)
+    [mv, sig, mv - sig]
+
+f_reversal_core(int lb, int conf) =>
+    float anc_lo_ref = ta.lowest(low, math.max(1, lb - 1))[1]
+    float anc_hi_ref = ta.highest(high, math.max(1, lb - 1))[1]
+    bool  is_b_anc   = close < anc_lo_ref
+    bool  is_s_anc   = close > anc_hi_ref
+    bool  r_up       = false
+    float r_up_lo    = na
+    bool  r_dn       = false
+    float r_dn_hi    = na
+    bool  b_pend     = is_b_anc
+    int   b_rem      = is_b_anc ? conf : 0
+    bool  s_pend     = is_s_anc
+    int   s_rem      = is_s_anc ? conf : 0
+
+    if not is_b_anc
+        for k = 1 to conf + 1
+            if is_b_anc[k]
+                bool valid = true
+                if k > 1
+                    for j = 1 to k - 1
+                        if close[j] < low[k] or close[j] > high[k]
+                            valid := false
+                            break
+                if valid
+                    if close > high[k]
+                        r_up    := true
+                        r_up_lo := low[k]
+                    else if close >= low[k] and k <= conf
+                        b_pend := true
+                        b_rem  := conf + 1 - k
+                break
+
+    if not is_s_anc
+        for k = 1 to conf + 1
+            if is_s_anc[k]
+                bool valid = true
+                if k > 1
+                    for j = 1 to k - 1
+                        if close[j] > high[k] or close[j] < low[k]
+                            valid := false
+                            break
+                if valid
+                    if close < low[k]
+                        r_dn    := true
+                        r_dn_hi := high[k]
+                    else if close <= high[k] and k <= conf
+                        s_pend := true
+                        s_rem  := conf + 1 - k
+                break
+
+    [r_up, r_up_lo, r_dn, r_dn_hi, b_pend, b_rem, s_pend, s_rem]
+
+f_sqz_tuple() =>
+    float basis = ta.sma(close, 20)
+    float dev   = 2.0 * ta.stdev(close, 20)
+    float up_bb = basis + dev
+    float lo_bb = basis - dev
+    float rma20 = ta.sma(ta.tr, 20)
+    float up_kc = basis + rma20 * 1.5
+    float lo_kc = basis - rma20 * 1.5
+    bool  s_on  = (lo_bb > lo_kc) and (up_bb < up_kc)
+    bool  s_off = (lo_bb < lo_kc) and (up_bb > up_kc)
+    float avg1  = math.avg(ta.highest(high, 20), ta.lowest(low, 20))
+    float avg2  = math.avg(avg1, basis)
+    float val   = ta.linreg(close - avg2, 20, 0)
+    bool  pl    = not na(ta.pivotlow(val, 5, 3))
+    bool  ph    = not na(ta.pivothigh(val, 5, 3))
+    int   pl_b  = ta.barssince(pl[1])
+    int   ph_b  = ta.barssince(ph[1])
+    bool  pl_r  = not na(pl_b) and pl_b >= 2 and pl_b <= 45
+    bool  ph_r  = not na(ph_b) and ph_b >= 2 and ph_b <= 45
+    float p_lo  = ta.valuewhen(pl, val[3], 1)
+    float p_lpx = ta.valuewhen(pl, low[3], 1)
+    float p_ho  = ta.valuewhen(ph, val[3], 1)
+    float p_hpx = ta.valuewhen(ph, high[3], 1)
+    bool  b_div = pl and pl_r and not na(p_lo) and (val[3] > p_lo) and (low[3] < p_lpx)
+    bool  s_div = ph and ph_r and not na(p_ho) and (val[3] < p_ho) and (high[3] > p_hpx)
+    [s_on, s_off, val, b_div, s_div]
+
+f_vix_fear() =>
+    float hi_c = ta.highest(close, 20)
+    float w    = hi_c > 0 ? ((hi_c - low) / hi_c) * 100.0 : 0.0
+    float sd   = eff_vix_mult * ta.stdev(w, 20)
+    float mid  = ta.sma(w, 20)
+    float hq   = ta.highest(w, eff_vix_lb) * 0.85
+    [w, (w >= mid + sd) or (w >= hq)]
+
+f_htf_pack() =>
+    float h_ema = ta.ema(close, ema_mac_len)
+    [mv_h, sig_h, hist_h] = f_macdv_tuple()
+    [hr_up, hr_lo, hr_dn, hr_hi, hb_p, hb_r, hs_p, hs_r] = f_reversal_core(rev_lb, rev_confirm)
+    int bs_rup = ta.barssince(hr_up)
+    int bs_rdn = ta.barssince(hr_dn)
+    bool h_hist_rise = not na(hist_h) and not na(hist_h[1]) and hist_h > hist_h[1]
+    [h_wvf, h_fear] = f_vix_fear()
+    bool h_r_fear = f_recent(h_fear, 8)
+    [h_son, h_soff, h_sval, h_bdiv, h_sdiv] = f_sqz_tuple()
+    bool h_r_bdiv = f_recent(h_bdiv, 10)
+    [close, h_ema, mv_h, bs_rup, bs_rdn, h_hist_rise, h_r_fear, h_r_bdiv]
+
+f_idx_pack() =>
+    float i_ema = ta.ema(close, ema_mac_len)
+    [i_mv, i_sig, i_hist] = f_macdv_tuple()
+    [i_on, i_off, i_val, i_bdiv, i_sdiv] = f_sqz_tuple()
+    bool i_r_sdiv15 = f_recent(i_sdiv, div_blk_win)
+    bool i_sh_ok    = not na(ta.pivothigh(high, swing_l, swing_r))
+    float i_sh0     = ta.valuewhen(i_sh_ok, high[swing_r], 0)
+    float i_sh1     = ta.valuewhen(i_sh_ok, high[swing_r], 1)
+    bool i_lh_dn    = not na(i_sh0) and not na(i_sh1) and (i_sh0 < i_sh1) and (close < i_sh0)
+    bool i_gate_ok  = not ((i_r_sdiv15 and i_mv < i_sig) or (i_lh_dn and i_mv < 0.0))
+    [close, i_ema, i_gate_ok]
+
+// ============================================================================
+// 3. 均线、大周期、板块指数共振与三大副图同步计算
+// ============================================================================
+ema20      = ta.ema(close, 20)
+ema_m      = ta.ema(close, ema_m_len)
+ema50_base = ta.ema(close, 50)
+ema144     = ta.ema(close, ema_v1)
+ema169     = ta.ema(close, ema_v2)
+ema200     = ta.ema(close, ema_mac_len)
+eff_ema200 = not na(ema200) ? ema200 : not na(ema144) ? ema144 : ema50_base
+eff_ema144 = nz(ema144, eff_ema200)
+eff_ema169 = nz(ema169, eff_ema200)
+atr14      = ta.atr(atr_len)
+vol_ma     = ta.sma(volume, vol_ma_len)
+has_vol    = not na(volume) and volume > 0 and not na(vol_ma) and vol_ma > 0
+
+plot(show_emas ? ema144 : na, "EMA 144", color=color.new(color.teal, 20), linewidth=1)
+plot(show_emas ? ema169 : na, "EMA 169", color=color.new(color.blue, 20), linewidth=1)
+plot(show_emas ? eff_ema200 : na, "EMA 200", color=color.new(color.orange, 0), linewidth=2)
+
+// 本标的日线状态 + 板块指数状态（严格关闭 lookahead，防止未来函数）
+[htf_close, htf_ema200, htf_macdv, htf_bs_rup, htf_bs_rdn, htf_hist_rise, htf_r_fear, htf_r_bdiv] = request.security(syminfo.tickerid, htf_tf, f_htf_pack(), barmerge.gaps_off, barmerge.lookahead_off)
+[idx_close, idx_ema200, idx_gate_ok] = request.security(idx_symbol, "D", f_idx_pack(), barmerge.gaps_off, barmerge.lookahead_off)
+
+bool is_lower_tf  = timeframe.in_seconds() < timeframe.in_seconds(htf_tf)
+bool htf_ready    = not na(htf_ema200) and not na(htf_close)
+bool htf_bullish  = not use_htf or not htf_ready or (htf_close > htf_ema200)
+bool htf_bearish  = not use_htf or not htf_ready or (htf_close < htf_ema200)
+bool htf_rev_bull = use_htf_rev and is_lower_tf and not na(htf_bs_rup) and htf_bs_rup <= htf_rev_window and (na(htf_bs_rdn) or htf_bs_rup < htf_bs_rdn)
+bool htf_rev_bear = use_htf_rev and is_lower_tf and not na(htf_bs_rdn) and htf_bs_rdn <= htf_rev_window and (na(htf_bs_rup) or htf_bs_rdn < htf_bs_rup)
+
+bool idx_ready    = not na(idx_ema200) and not na(idx_close)
+bool idx_bullish  = not idx_ready or (idx_close > idx_ema200)
+bool idx_ok       = idx_bullish and nz(idx_gate_ok, true)
+bool use_idx_gate = idx_filter_mode != "仅看板提醒 (推荐)"
+bool idx_allows   = not use_idx_gate or idx_ok
+
+// 副图 1：MACD-V (12/26/9/26)
+[macdv, macdv_sig, macdv_hist] = f_macdv_tuple()
+bool  macdv_rising  = macdv_hist > macdv_hist[1]
+bool  macdv_falling = macdv_hist < macdv_hist[1]
+float macdv_min8    = ta.lowest(macdv, 8)
+float macdv_max8    = ta.highest(macdv, 8)
+
+// 副图 2：CM_Williams_Vix_Fix_v5
+[wvf, is_fear]   = f_vix_fear()
+bool recent_fear = f_recent(is_fear, 8)
+
+// 副图 3：修复版 SQZMOM_DIV_v2
+[sqz_on, sqz_off, sqz_val, bull_div, bear_div] = f_sqz_tuple()
+bool had_sqz_on         = f_recent(sqz_on, 6)
+bool recent_bull_div    = f_recent(bull_div, 10)
+bool recent_bear_div    = f_recent(bear_div, 10)
+bool recent_bull_div_15 = f_recent(bull_div, div_blk_win)
+bool recent_bear_div_15 = f_recent(bear_div, div_blk_win)
+
+// v3C 波段结构与温和 [T1] 防雷门控
+bool sh_ok      = not na(ta.pivothigh(high, swing_l, swing_r))
+bool sl_ok      = not na(ta.pivotlow(low, swing_l, swing_r))
+float last_sh   = ta.valuewhen(sh_ok, high[swing_r], 0)
+float prev_sh   = ta.valuewhen(sh_ok, high[swing_r], 1)
+float last_sl   = ta.valuewhen(sl_ok, low[swing_r], 0)
+float prev_sl   = ta.valuewhen(sl_ok, low[swing_r], 1)
+bool is_lh_down = not na(last_sh) and not na(prev_sh) and (last_sh < prev_sh) and (close < last_sh)
+bool is_hl_up   = not na(last_sl) and not na(prev_sl) and (last_sl > prev_sl) and (close > last_sl)
+
+bool ema_m_ok3  = not na(ema_m) and not na(ema_m[3])
+bool ema_m_ok5  = not na(ema_m) and not na(ema_m[5])
+
+bool gate_l_ashare = not (recent_bear_div_15 and macdv < macdv_sig)
+bool gate_s_ashare = not (recent_bull_div_15 and macdv > macdv_sig)
+
+bool gate_l_c6  = not ((recent_bear_div_15 and macdv < macdv_sig) or (is_lh_down and macdv < 0.0))
+bool gate_s_c6  = not ((recent_bull_div_15 and macdv > macdv_sig) or (is_hl_up and macdv > 0.0))
+
+bool gate_l_c1  = (not ema_m_ok3 or close > ema_m or ema_m >= ema_m[3]) and not is_lh_down
+bool gate_s_c1  = (not ema_m_ok3 or close < ema_m or ema_m <= ema_m[3]) and not is_hl_up
+
+bool gate_l_c3  = (not ema_m_ok5 or ema_m >= ema_m[5]) and macdv > -20.0 and not (recent_bear_div_15 and macdv < macdv_sig)
+bool gate_s_c3  = (not ema_m_ok5 or ema_m <= ema_m[5]) and macdv < 20.0  and not (recent_bull_div_15 and macdv > macdv_sig)
+
+bool t1_gate_l  = v3c_filter_preset == "A股精简防雷 (仅顶背离死叉-推荐)" ? gate_l_ashare : v3c_filter_preset == "极简防雷 (推荐-全市场均衡)" ? gate_l_c6 : v3c_filter_preset == "结构斜率 (EMA50+LH)" ? gate_l_c1 : v3c_filter_preset == "纯动量防雷 (EMA50斜率+顶背离)" ? gate_l_c3 : true
+bool t1_gate_s  = v3c_filter_preset == "A股精简防雷 (仅顶背离死叉-推荐)" ? gate_s_ashare : v3c_filter_preset == "极简防雷 (推荐-全市场均衡)" ? gate_s_c6 : v3c_filter_preset == "结构斜率 (EMA50+LH)" ? gate_s_c1 : v3c_filter_preset == "纯动量防雷 (EMA50斜率+顶背离)" ? gate_s_c3 : true
+
+// 预计算平台高低点
+float prev_low_lb   = ta.lowest(low, eff_look_back)[1]
+float prev_high_lb  = ta.highest(high, eff_look_back)[1]
+float brk_high_prev = ta.highest(high, brk_len)[1]
+float brk_low_prev  = ta.lowest(low, brk_len)[1]
+float box_low_b     = ta.lowest(low, brk_len)
+float box_high_b    = ta.highest(high, brk_len)
+float low_5         = ta.lowest(low, 5)
+float high_5        = ta.highest(high, 5)
+
+// ============================================================================
+// 4. 形态A（VCRE 顺势洗盘反转）状态机
+// ============================================================================
+bool is_bull_anchor    = close < prev_low_lb
+bool is_bear_anchor    = close > prev_high_lb
+bool is_anchor_vol_ok  = not has_vol or (volume > vol_ma * eff_anchor_vol)
+bool is_confirm_vol_ok = not has_vol or (volume > vol_ma * confirm_vol_mul)
+
+var bool  bull_active  = false
+var float bull_low     = 0.0
+var float bull_high    = 0.0
+var int   bull_bars    = 0
+var bool  bull_has_vol = false
+
+var bool  bear_active  = false
+var float bear_low     = 0.0
+var float bear_high    = 0.0
+var int   bear_bars    = 0
+var bool  bear_has_vol = false
+
+if is_bull_anchor and is_anchor_vol_ok
+    bull_active  := true
+    bull_low     := low
+    bull_high    := high
+    bull_bars    := 0
+    bull_has_vol := has_vol and (volume > vol_ma * eff_anchor_vol)
+    if bear_active
+        bear_active := false
+
+if is_bear_anchor and is_anchor_vol_ok
+    bear_active  := true
+    bear_low     := low
+    bear_high    := high
+    bear_bars    := 0
+    bear_has_vol := has_vol and (volume > vol_ma * eff_anchor_vol)
+    if bull_active
+        bull_active := false
+
+if bull_active
+    bull_bars += 1
+    if close < bull_low or bull_bars > (confirm_in + 1)
+        bull_active := false
+
+if bear_active
+    bear_bars += 1
+    if close > bear_high or bear_bars > (confirm_in + 1)
+        bear_active := false
+
+bool cross_bull_hi = bull_bars >= 2 and close > bull_high
+bool cross_bear_lo = bear_bars >= 2 and close < bear_low
+
+bool  a_long_raw  = false
+bool  a_short_raw = false
+int   a_score     = 0
+float a_sl_long   = na
+float a_sl_short  = na
+
+if bull_active and cross_bull_hi
+    bool trend_ok_l = close > eff_ema200 and htf_bullish
+    bool macdv_ok_l = macdv <= macdv_ob_lvl
+    bool sub_res_l  = macdv_rising or (sqz_val > sqz_val[1]) or recent_fear or recent_bull_div or htf_rev_bull
+    int sc_l = 1
+    sc_l += bull_has_vol ? 1 : 0
+    sc_l += is_confirm_vol_ok ? 1 : 0
+    sc_l += (sub_res_l and trend_ok_l) ? 1 : 0
+    if en_mode_a and trend_ok_l and macdv_ok_l and sub_res_l and sc_l >= min_star_a
+        a_long_raw := true
+        a_score    := sc_l
+        a_sl_long  := bull_low - atr14 * sl_atr_buf
+    bull_active := false
+
+if bear_active and cross_bear_lo
+    bool trend_ok_s = close < eff_ema200 and htf_bearish
+    bool macdv_ok_s = macdv >= macdv_os_lvl
+    bool sub_res_s  = macdv_falling or (sqz_val < sqz_val[1]) or recent_bear_div or htf_rev_bear
+    int sc_s = 1
+    sc_s += bear_has_vol ? 1 : 0
+    sc_s += is_confirm_vol_ok ? 1 : 0
+    sc_s += (sub_res_s and trend_ok_s) ? 1 : 0
+    if en_mode_a and allow_short and trend_ok_s and macdv_ok_s and sub_res_s and sc_s >= min_star_a
+        a_short_raw := true
+        a_score     := sc_s
+        a_sl_short  := bear_high + atr14 * sl_atr_buf
+    bear_active := false
+
+// ============================================================================
+// 5. 形态R + 形态B + 形态C + v3C温和拦截 + 20cm防追高门控
+// ============================================================================
+[rev_up_raw, rev_up_lo, rev_dn_raw, rev_dn_hi, rev_b_pend, rev_b_rem, rev_s_pend, rev_s_rem] = f_reversal_core(rev_lb, rev_confirm)
+
+bool rev_up_conf = en_mode_r and rev_up_raw and barstate.isconfirmed
+bool rev_dn_conf = en_mode_r and allow_short and rev_dn_raw and barstate.isconfirmed
+
+bool rev_is_all     = rev_filter_mode == "全量不重绘 (保留原版全部信号)"
+bool rev_trend_l_ok = (close > eff_ema200) and htf_bullish and (rev_is_all or ((macdv <= macdv_ob_lvl) and (macdv_rising or sqz_val > sqz_val[1] or recent_fear or recent_bull_div or htf_rev_bull)))
+bool rev_ctr_l_ok   = (close <= eff_ema200) and (rev_is_all or ((recent_fear or macdv_min8 <= -80 or recent_bull_div or htf_rev_bull) and (macdv_rising or sqz_val > sqz_val[1]) and close > open))
+
+bool rev_trend_s_ok = (close < eff_ema200) and (rev_is_all or ((macdv >= macdv_os_lvl) and (macdv_falling or sqz_val < sqz_val[1] or recent_bear_div or htf_rev_bear)))
+bool rev_ctr_s_ok   = (close >= eff_ema200) and (rev_is_all or ((macdv_max8 >= 80 or recent_bear_div or htf_rev_bear) and (macdv_falling or sqz_val < sqz_val[1]) and close < open))
+
+bool r_trend_long_raw  = rev_up_conf and rev_trend_l_ok
+bool r_ctr_long_raw    = en_mode_r_ctr and rev_up_conf and rev_ctr_l_ok
+bool r_trend_short_raw = rev_dn_conf and rev_trend_s_ok
+bool r_ctr_short_raw   = rev_dn_conf and rev_ctr_s_ok
+
+// [T1] 放行 vs 拦截分流（结合板块指数开关）
+bool a_long_pass       = a_long_raw and t1_gate_l and idx_allows
+bool r_trend_long_pass = r_trend_long_raw and t1_gate_l and idx_allows
+bool a_long_blk        = a_long_raw and (not t1_gate_l or not idx_allows)
+bool r_trend_long_blk  = r_trend_long_raw and (not t1_gate_l or not idx_allows)
+
+bool a_short_pass       = a_short_raw and t1_gate_s
+bool r_trend_short_pass = r_trend_short_raw and t1_gate_s
+bool a_short_blk        = a_short_raw and not t1_gate_s
+bool r_trend_short_blk  = r_trend_short_raw and not t1_gate_s
+
+bool downgrade_t3   = (blocked_t1_action == "降级为 [T3]") or (t1_gate_l and idx_filter_mode == "指数转弱时降级为 [T3]")
+bool idx_blk_only   = idx_filter_mode == "指数转弱时屏蔽 [T1]"
+bool allow_blk_dg   = not idx_blk_only ? downgrade_t3 : (not idx_allows ? false : (blocked_t1_action == "降级为 [T3]"))
+
+// 形态B 与 形态C
+bool sqz_release_up = (sqz_off and had_sqz_on and sqz_val > 0 and sqz_val > sqz_val[1]) or (sqz_val > 0 and sqz_val[1] <= 0 and had_sqz_on)
+bool sqz_release_dn = (sqz_off and had_sqz_on and sqz_val < 0 and sqz_val < sqz_val[1]) or (sqz_val < 0 and sqz_val[1] >= 0 and had_sqz_on)
+
+bool b_long_cond  = en_mode_b and close > eff_ema144 and close > eff_ema169 and close > eff_ema200 and htf_bullish and sqz_release_up and macdv >= 15 and macdv <= 135 and macdv > macdv_sig and macdv_rising and close > brk_high_prev and (not has_vol or volume > vol_ma * 1.05)
+bool b_short_cond = en_mode_b and allow_short and close < eff_ema144 and close < eff_ema169 and close < eff_ema200 and htf_bearish and sqz_release_dn and macdv <= -15 and macdv >= -135 and macdv < macdv_sig and macdv_falling and close < brk_low_prev and (not has_vol or volume > vol_ma * 1.05)
+bool c_long_cond  = en_mode_c and close < eff_ema200 and recent_fear and macdv_min8 <= macdv_c_os and (macdv_rising or recent_bull_div) and sqz_val > sqz_val[1] and close > open and close > close[1] and (not c_strict_stop or macdv > macdv_sig or recent_bull_div)
+
+bool warn_ob_tp   = en_tp_warn and barstate.isconfirmed and ((macdv[1] > macdv_ob_lvl and macdv < macdv[1]) or (bear_div and macdv > 80))
+bool warn_os_tp   = en_tp_warn and allow_short and barstate.isconfirmed and ((macdv[1] < macdv_os_lvl and macdv > macdv[1]) or (bull_div and macdv < -80))
+
+var int   last_long_bar  = -999
+var int   last_short_bar = -999
+var bool  t3_locked      = false
+var float last_t3_sl     = na
+var bool  tracking_t3_sl = false
+
+if use_t3_cb and barstate.isconfirmed
+    if tracking_t3_sl and not na(last_t3_sl) and close < last_t3_sl
+        t3_locked      := true
+        tracking_t3_sl := false
+    if t3_locked
+        bool cb_unlock = (not na(eff_ema200) and close > eff_ema200) or (not na(ema20) and close > ema20) or bull_div
+        if cb_unlock
+            t3_locked := false
+
+bool can_long  = barstate.isconfirmed and (bar_index - last_long_bar  >= cooldown_bars)
+bool can_short = barstate.isconfirmed and (bar_index - last_short_bar >= cooldown_bars)
+
+bool any_r_long_pass  = r_trend_long_pass or r_ctr_long_raw
+bool any_r_short_pass = r_trend_short_pass or r_ctr_short_raw
+
+bool sig_ar_long     = can_long and a_long_pass and any_r_long_pass
+bool sig_a_only_long = can_long and a_long_pass and not any_r_long_pass
+bool sig_br_long     = can_long and not a_long_pass and b_long_cond and any_r_long_pass
+bool sig_b_only_long = can_long and not a_long_pass and b_long_cond and not any_r_long_pass
+bool sig_rt_long     = can_long and not a_long_pass and not b_long_cond and r_trend_long_pass
+bool sig_rc_long     = can_long and not a_long_pass and not b_long_cond and not r_trend_long_pass and r_ctr_long_raw
+bool sig_c_only_long = can_long and not a_long_pass and not b_long_cond and not any_r_long_pass and c_long_cond
+bool sig_blk_long    = can_long and allow_blk_dg and not a_long_pass and not b_long_cond and not r_trend_long_pass and not r_ctr_long_raw and not c_long_cond and (a_long_blk or r_trend_long_blk)
+
+bool raw_long_cand   = sig_ar_long or sig_a_only_long or sig_br_long or sig_b_only_long or sig_rt_long or sig_rc_long or sig_c_only_long or sig_blk_long
+
+// 预计算候选多头止损与止损幅度（用于 20cm 防追高拦截/降级）
+float cand_sl_l = (sig_ar_long or sig_a_only_long or (sig_blk_long and a_long_blk)) ? a_sl_long : (sig_br_long or sig_b_only_long) ? (box_low_b - atr14 * 0.3) : (sig_rt_long or sig_rc_long or sig_blk_long) ? ((not na(rev_up_lo) ? rev_up_lo : low_5) - atr14 * 0.4) : (low_5 - atr14 * 0.3)
+float cand_sl_pct_l = (raw_long_cand and close > 0 and not na(cand_sl_l)) ? ((close - cand_sl_l) / close) * 100.0 : 0.0
+bool  is_t1_raw_cand = raw_long_cand and (sig_ar_long or sig_a_only_long or sig_rt_long)
+bool  is_base_t3_l   = sig_rc_long or sig_c_only_long or sig_blk_long
+bool  wide_sl_hit_l  = raw_long_cand and use_sl_guard and (cand_sl_pct_l > max_sl_pct)
+bool  wide_sl_blk_l  = wide_sl_hit_l and (sl_guard_on_t3 or not is_base_t3_l or sig_blk_long) and (sl_guard_action == "直接屏蔽")
+bool  wide_sl_dg_l   = wide_sl_hit_l and not is_base_t3_l and (sl_guard_action == "降级为 [T3]")
+
+// v1B 新增：[T1] 死叉下扩 & MACD-V<-50 深空未金叉过滤
+bool  t1_dc_fall_hit = is_t1_raw_cand and use_t1_dc_fall and (macdv < macdv_sig) and macdv_falling
+bool  t1_deep_hit    = is_t1_raw_cand and (macdv < -50.0) and (macdv < macdv_sig)
+bool  t1_deep_blk    = t1_deep_hit and (t1_deep_bear_mode == "直接屏蔽")
+bool  any_pre_blk_l  = wide_sl_blk_l or t1_deep_blk
+bool  t1_deep_dg     = t1_deep_hit and not wide_sl_dg_l and (t1_deep_bear_mode == "降级为 [T3]")
+bool  t1_dc_dg       = t1_dc_fall_hit and not wide_sl_dg_l and not t1_deep_dg
+bool  t1_extra_dg    = t1_deep_dg or t1_dc_dg
+bool  t1_deep_warn   = t1_deep_hit and not wide_sl_dg_l and not t1_extra_dg and (t1_deep_bear_mode == "仅警告半仓")
+
+// 统一 [T3] 双重防线（小周期 1D 止跌共振 + 失败熔断锁 + MACD-V 金叉门槛）
+bool is_final_t3_l = is_base_t3_l or wide_sl_dg_l or t1_extra_dg
+bool htf_true_bull = htf_bullish and (na(htf_macdv) or htf_macdv > -50.0)
+bool htf_stop_ok   = not (use_t3_htf_stop and is_lower_tf) or htf_true_bull or (nz(htf_hist_rise, false) and (nz(htf_r_fear, false) or nz(htf_r_bdiv, false) or htf_rev_bull))
+bool need_t3_cross = t3_cross_mode == "全周期开启 (最保守)" or (t3_cross_mode == "仅小周期(2H)开启 (推荐)" and is_lower_tf)
+bool t3_cross_ok   = not need_t3_cross or (macdv > macdv_sig)
+bool t3_cb_ok      = not (use_t3_cb and t3_locked)
+bool t3_def_blk_l  = raw_long_cand and not any_pre_blk_l and is_final_t3_l and (not htf_stop_ok or not t3_cross_ok or not t3_cb_ok)
+
+bool fired_long = raw_long_cand and not any_pre_blk_l and not t3_def_blk_l
+
+bool sig_ar_short     = can_short and a_short_pass and any_r_short_pass
+bool sig_a_only_short = can_short and a_short_pass and not any_r_short_pass
+bool sig_br_short     = can_short and not a_short_pass and b_short_cond and any_r_short_pass
+bool sig_b_only_short = can_short and not a_short_pass and b_short_cond and not any_r_short_pass
+bool sig_rt_short     = can_short and not a_short_pass and not b_short_cond and r_trend_short_pass
+bool sig_rc_short     = can_short and not a_short_pass and not b_short_cond and not r_trend_short_pass and r_ctr_short_raw
+bool sig_blk_short    = can_short and (blocked_t1_action == "降级为 [T3]") and not a_short_pass and not b_short_cond and not r_trend_short_pass and not r_ctr_short_raw and (a_short_blk or r_trend_short_blk)
+bool fired_short      = sig_ar_short or sig_a_only_short or sig_br_short or sig_b_only_short or sig_rt_short or sig_rc_short or sig_blk_short
+
+if fired_long
+    last_long_bar := bar_index
+    if is_final_t3_l
+        last_t3_sl     := cand_sl_l
+        tracking_t3_sl := true
+    else
+        t3_locked      := false
+        tracking_t3_sl := false
+if fired_short
+    last_short_bar := bar_index
+
+// ============================================================================
+// 6. 标签、止损/止盈水平线与收盘确认预警
+// ============================================================================
+var line active_sl_line = na
+var line active_tp_line = na
+var int  line_start_bar = na
+
+f_draw_risk_lines(float sl_px, float tp_px, line old_sl, line old_tp) =>
+    if show_sl_tp_lines and not na(sl_px) and not na(tp_px)
+        if not na(old_sl)
+            line.delete(old_sl)
+        if not na(old_tp)
+            line.delete(old_tp)
+        [line.new(bar_index, sl_px, bar_index + 10, sl_px, color=color.new(color.red, 15), style=line.style_dashed, width=1), line.new(bar_index, tp_px, bar_index + 10, tp_px, color=color.new(color.green, 15), style=line.style_dashed, width=1)]
+    else
+        [old_sl, old_tp]
+
+string alert_msg = ""
+string htf_l_tag = htf_rev_bull ? " +1D反转" : ""
+string htf_s_tag = htf_rev_bear ? " +1D反转" : ""
+string cur_long_title = ""
+
+if fired_long
+    string blk_reason_l = not t1_gate_l ? "温和拦截" : "指数转弱"
+    string blk_title_l  = (a_long_blk and r_trend_long_blk) ? "[T3] SOP A+R降级(" + blk_reason_l + ")" : a_long_blk ? "[T3] SOP A降级(" + blk_reason_l + ")" : "[T3] SOP R降级(" + blk_reason_l + ")"
+    string base_title_l = sig_ar_long ? "[T1] SOP A+R共振多 ★" + str.tostring(a_score) : sig_a_only_long ? "[T1] SOP A多 ★" + str.tostring(a_score) : sig_br_long ? "[T2] SOP B+R共振多" : sig_b_only_long ? "[T2] SOP B多·挤压突破" : sig_rt_long ? "[T1] SOP R顺多" : sig_rc_long ? (c_long_cond ? "[T3] SOP R逆底+恐慌共振" : "[T3] SOP R逆底(轻仓)") : sig_c_only_long ? "[T3] SOP C轻仓·恐慌反抽" : blk_title_l
+    string dg_src_l     = sig_ar_long ? "A+R" : sig_a_only_long ? "A" : sig_br_long ? "B+R" : sig_b_only_long ? "B" : "R顺"
+    string t1_dg_title  = t1_deep_dg ? "[T3] SOP " + dg_src_l + "深空降级(MV" + str.tostring(macdv, "#.0") + ")" : "[T3] SOP " + dg_src_l + "死叉下扩降级"
+    string title_l      = wide_sl_dg_l ? "[T3] SOP " + dg_src_l + "宽SL降级(" + str.tostring(cand_sl_pct_l, "#.1") + "%)" : t1_extra_dg ? t1_dg_title : t1_deep_warn ? base_title_l + " ⚠️深空半仓" : base_title_l
+    cur_long_title := title_l
+
+    float sl_l     = cand_sl_l
+    float risk_l   = math.max(close - sl_l, atr14 * 0.5)
+    float max_t3_l = close + math.min(risk_l * tp1_rr, atr14 * 4.0)
+    bool  is_t3_l  = is_final_t3_l
+    float tp1_l    = is_t3_l ? (not na(ema144) and ema144 > close ? math.min(ema144, max_t3_l) : max_t3_l) : close + risk_l * tp1_rr
+    color col_l    = is_t3_l ? color.new(#f57c00, 5) : t1_deep_warn ? color.new(#26a69a, 5) : (sig_ar_long or sig_a_only_long or sig_rt_long) ? color.new(#00897b, 5) : color.new(#1e88e5, 5)
+    string lbl_l   = "[v1B] " + title_l + htf_l_tag + "\nSL " + str.tostring(sl_l, format.mintick) + " (-" + str.tostring(cand_sl_pct_l, "#.1") + "%) | TP1 " + str.tostring(tp1_l, format.mintick)
+    label.new(bar_index, low - atr14 * 2.1, lbl_l, style=label.style_label_up, color=col_l, textcolor=color.white, size=is_t3_l ? size.small : size.normal)
+    [l_sl, l_tp] = f_draw_risk_lines(sl_l, tp1_l, active_sl_line, active_tp_line)
+    active_sl_line := l_sl
+    active_tp_line := l_tp
+    line_start_bar := bar_index
+    alert_msg := syminfo.ticker + " [" + timeframe.period + "] [v1B] " + title_l + htf_l_tag + " | 现价:" + str.tostring(close, format.mintick) + " SL:" + str.tostring(sl_l, format.mintick) + " TP1:" + str.tostring(tp1_l, format.mintick)
+
+if fired_short
+    string blk_title_s = (a_short_blk and r_trend_short_blk) ? "[T3] SOP A+R降级(温和拦截)" : a_short_blk ? "[T3] SOP A降级(温和拦截)" : "[T3] SOP R降级(温和拦截)"
+    string title_s = sig_ar_short ? "[T1] SOP A+R共振空 ★" + str.tostring(a_score) : sig_a_only_short ? "[T1] SOP A空 ★" + str.tostring(a_score) : sig_br_short ? "[T2] SOP B+R共振空" : sig_b_only_short ? "[T2] SOP B空·挤压破位" : sig_rt_short ? "[T1] SOP R顺空" : sig_rc_short ? "[T3] SOP R逆顶(轻仓)" : blk_title_s
+    float sl_s = (sig_ar_short or sig_a_only_short or (sig_blk_short and a_short_blk)) ? a_sl_short : (sig_br_short or sig_b_only_short) ? (box_high_b + atr14 * 0.3) : ((not na(rev_dn_hi) ? rev_dn_hi : high_5) + atr14 * 0.4)
+    float risk_s   = math.max(sl_s - close, atr14 * 0.5)
+    float min_t3_s = close - math.min(risk_s * tp1_rr, atr14 * 4.0)
+    bool is_t3_s   = sig_rc_short or sig_blk_short
+    float tp1_s    = is_t3_s ? (not na(ema144) and ema144 < close ? math.max(ema144, min_t3_s) : min_t3_s) : close - risk_s * tp1_rr
+    color col_s    = (sig_ar_short or sig_a_only_short or sig_rt_short) ? color.new(#d32f2f, 5) : (sig_br_short or sig_b_only_short) ? color.new(#ad1457, 5) : color.new(#ef6c00, 5)
+    string lbl_s   = "[v1B] " + title_s + htf_s_tag + "\nSL " + str.tostring(sl_s, format.mintick) + " | TP1 " + str.tostring(tp1_s, format.mintick)
+    label.new(bar_index, high + atr14 * 2.1, lbl_s, style=label.style_label_down, color=col_s, textcolor=color.white, size=is_t3_s ? size.small : size.normal)
+    [l_sl, l_tp] = f_draw_risk_lines(sl_s, tp1_s, active_sl_line, active_tp_line)
+    active_sl_line := l_sl
+    active_tp_line := l_tp
+    line_start_bar := bar_index
+    alert_msg := syminfo.ticker + " [" + timeframe.period + "] [v1B] " + title_s + htf_s_tag + " | 现价:" + str.tostring(close, format.mintick) + " SL:" + str.tostring(sl_s, format.mintick) + " TP1:" + str.tostring(tp1_s, format.mintick)
+
+if warn_ob_tp and not fired_short
+    label.new(bar_index, high + atr14 * 0.6, "⚠️ 止盈区", style=label.style_label_down, color=color.new(color.purple, 25), textcolor=color.white, size=size.tiny)
+    if alert_msg == ""
+        alert_msg := syminfo.ticker + " [" + timeframe.period + "] SOP v1B 风险提醒: MACD-V超买回落/顶背离，建议分批止盈"
+
+if warn_os_tp and not fired_long
+    label.new(bar_index, low - atr14 * 0.6, "⚠️ 空头止盈区", style=label.style_label_up, color=color.new(color.teal, 30), textcolor=color.white, size=size.tiny)
+    if alert_msg == ""
+        alert_msg := syminfo.ticker + " [" + timeframe.period + "] SOP v1B 风险提醒: MACD-V极端超卖回升/底背离"
+
+if show_sl_tp_lines and not na(active_sl_line) and not na(line_start_bar) and (bar_index - line_start_bar <= 35)
+    line.set_x2(active_sl_line, bar_index + 6)
+    line.set_x2(active_tp_line, bar_index + 6)
+
+if alert_msg != ""
+    alert(alert_msg, alert.freq_once_per_bar_close)
+
+alertcondition(fired_long and not is_final_t3_l,                         "SOP A股v1B 高权重买点 [T1/T2]", "SOP A股v1B：触发高权重顺势买点（已通过v3C、死叉深空与20cm防追高）")
+alertcondition(fired_long and (sig_blk_long or wide_sl_dg_l or t1_extra_dg), "SOP A股v1B 降级轻仓买点 [T3]", "SOP A股v1B：原买点触发防雷/深空死叉/超宽止损保护，降级为[T3]轻仓")
+alertcondition(fired_long and (sig_rc_long or sig_c_only_long),         "SOP A股v1B 恐慌反抽 [T3]",     "SOP A股v1B：极端恐慌超跌反抽（轻仓）")
+alertcondition(warn_ob_tp,                                              "SOP A股v1B 多单止盈预警",      "SOP A股v1B 风险提醒：触发超买/顶背离止盈区")
+
+// ============================================================================
+// 7. 实时 SOP A股盘面状态仪表盘
+// ============================================================================
+string tbl_pos = switch table_pos_in
+    "Top Right"    => position.top_right
+    "Bottom Right" => position.bottom_right
+    "Top Left"     => position.top_left
+    => position.bottom_left
+
+var table sop_tbl = table.new(tbl_pos, 2, 8, border_width=1, border_color=color.new(color.gray, 55))
+
+if show_table and barstate.islast
+    table.cell(sop_tbl, 0, 0, "SOP A股v1B [" + market_mode + "]", bgcolor=color.new(#263238, 10), text_color=color.white, text_size=size.small)
+    table.cell(sop_tbl, 1, 0, syminfo.ticker + " · " + timeframe.period, bgcolor=color.new(#263238, 10), text_color=color.aqua, text_size=size.small)
+
+    string ema_lbl   = not na(ema200) ? "200" : not na(ema144) ? "144" : "50"
+    string trend_txt = close > eff_ema200 ? "多(" + ema_lbl + "上)" : "空(" + ema_lbl + "下)"
+    string htf_txt   = not use_htf ? "" : (not htf_ready ? "|样本少" : (htf_close > htf_ema200 ? "|" + htf_tf + "多" : "|" + htf_tf + "空"))
+    string gate_txt  = v3c_filter_preset == "关闭 (还原 v2 原版)" ? " | 无过滤" : t1_gate_l ? " | 温和✅" : " | 防雷⚠️"
+    color  trend_col = close > eff_ema200 ? color.new(color.green, 65) : color.new(color.red, 65)
+    table.cell(sop_tbl, 0, 1, "1. 趋势/防雷状态", bgcolor=color.new(#37474f, 35), text_color=color.white, text_size=size.small)
+    table.cell(sop_tbl, 1, 1, trend_txt + htf_txt + gate_txt, bgcolor=trend_col, text_color=color.white, text_size=size.small)
+
+    string idx_stat  = not idx_ready ? "指数样本不足" : not idx_bullish ? "板块弱❌(EMA下)" : not nz(idx_gate_ok, true) ? "板块防雷⚠️" : "板块强势✅"
+    string rev_1d_s  = htf_rev_bull ? " | 🔥1D反转" : ""
+    color  idx_col   = not idx_ready ? color.new(color.gray, 75) : idx_ok ? color.new(#00897b, 45) : idx_bullish ? color.new(color.orange, 55) : color.new(#d32f2f, 45)
+    table.cell(sop_tbl, 0, 2, "2. 板块指数联动", bgcolor=color.new(#37474f, 35), text_color=color.white, text_size=size.small)
+    table.cell(sop_tbl, 1, 2, idx_stat + rev_1d_s, bgcolor=idx_col, text_color=color.white, text_size=size.small)
+
+    string mv_zone = macdv > macdv_ob_lvl ? "极端超买(>" + str.tostring(macdv_ob_lvl, "#") + ")" : macdv >= 50 ? "强势多头区" : macdv <= macdv_os_lvl ? "极端超卖(<" + str.tostring(macdv_os_lvl, "#") + ")" : macdv <= -50 ? "强势空头区" : "无趋势震荡区"
+    color  mv_col  = macdv >= 50 ? color.new(color.green, 70) : macdv <= -50 ? color.new(color.red, 70) : color.new(color.gray, 70)
+    table.cell(sop_tbl, 0, 3, "3. MACD-V 动能", bgcolor=color.new(#37474f, 35), text_color=color.white, text_size=size.small)
+    table.cell(sop_tbl, 1, 3, str.tostring(macdv, "#.1") + " · " + mv_zone, bgcolor=mv_col, text_color=color.white, text_size=size.small)
+
+    string vix_txt = is_fear ? "正在恐慌放量!" : recent_fear ? "8根内出现过恐慌" : "情绪平稳"
+    color  vix_col = is_fear ? color.new(color.lime, 50) : recent_fear ? color.new(color.orange, 65) : color.new(color.gray, 75)
+    table.cell(sop_tbl, 0, 4, "4. VixFix 恐慌", bgcolor=color.new(#37474f, 35), text_color=color.white, text_size=size.small)
+    table.cell(sop_tbl, 1, 4, vix_txt, bgcolor=vix_col, text_color=color.white, text_size=size.small)
+
+    string sqz_txt = sqz_on ? "挤压蓄势中(黑点)" : sqz_off and had_sqz_on ? "刚释放挤压!" : "常规波动"
+    string div_txt = recent_bull_div ? " + 底背离" : recent_bear_div ? " + 顶背离" : ""
+    color  sqz_col = sqz_on ? color.new(color.blue, 60) : (sqz_off and had_sqz_on) ? color.new(color.teal, 55) : color.new(color.gray, 75)
+    table.cell(sop_tbl, 0, 5, "5. SQZ 挤压/背离", bgcolor=color.new(#37474f, 35), text_color=color.white, text_size=size.small)
+    table.cell(sop_tbl, 1, 5, sqz_txt + div_txt, bgcolor=sqz_col, text_color=color.white, text_size=size.small)
+
+    string win_a   = bull_active ? "A买(" + str.tostring(math.max(0, confirm_in + 1 - bull_bars)) + ")" : ""
+    string win_r   = rev_b_pend ? "R买(" + str.tostring(rev_b_rem) + ")" : ""
+    string win_s   = (win_a == "" and win_r == "") ? "无待确认" : (win_a != "" and win_r != "") ? win_a + "/" + win_r : win_a + win_r
+    float  atr_pct = close > 0 and not na(atr14) ? (atr14 / close) * 100.0 : 0.0
+    string sl_cap  = use_sl_guard ? " | SL上限" + str.tostring(max_sl_pct, "#") + "%" : ""
+    string cb_tag  = (use_t3_cb and t3_locked) ? " | 熔断🔒" : sl_cap
+    color  win_col = (use_t3_cb and t3_locked) ? color.new(#d32f2f, 45) : (bull_active or rev_b_pend) ? color.new(color.green, 65) : color.new(color.gray, 75)
+    table.cell(sop_tbl, 0, 6, "6. 等待窗/波动率", bgcolor=color.new(#37474f, 35), text_color=color.white, text_size=size.small)
+    table.cell(sop_tbl, 1, 6, win_s + " · ATR " + str.tostring(atr_pct, "#.1") + "%" + cb_tag, bgcolor=win_col, text_color=color.white, text_size=size.small)
+
+    string t3_blk_lbl = not t3_cb_ok ? "屏蔽:[T3]熔断锁🔒" : not t3_cross_ok ? "屏蔽:[T3]未金叉" : "屏蔽:[T3]1D未止跌"
+    string cur_sig = fired_long ? cur_long_title : t1_deep_blk ? "屏蔽:[T1]深空死叉" : t3_def_blk_l ? t3_blk_lbl : wide_sl_blk_l ? "屏蔽: 止损超" + str.tostring(max_sl_pct, "#") + "%防追高" : warn_ob_tp ? "警示: 多单止盈区" : "观望等待共振"
+    color  cur_col = fired_long ? (is_final_t3_l ? color.new(#f57c00, 20) : color.new(#00897b, 20)) : (wide_sl_blk_l or t1_deep_blk or t3_def_blk_l) ? color.new(color.gray, 45) : warn_ob_tp ? color.new(color.purple, 35) : color.new(#455a64, 50)
+    table.cell(sop_tbl, 0, 7, "7. 当前 SOP 判定", bgcolor=color.new(#37474f, 35), text_color=color.white, text_size=size.small)
+    table.cell(sop_tbl, 1, 7, cur_sig, bgcolor=cur_col, text_color=color.white, text_size=size.small)
