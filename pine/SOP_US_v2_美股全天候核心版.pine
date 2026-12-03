@@ -1,0 +1,334 @@
+//@version=5
+indicator("SOP_US_v2 美股全天候核心版", shorttitle="SOP 美股v2", overlay=true, max_labels_count=500, max_lines_count=500, max_boxes_count=200)
+
+// ============================================================================
+// 1. 输入参数设置（仅保留 10 年 8% 合约费率严测胜出项 · 建议运行于 1D 日线）
+// ============================================================================
+grp_mode = "1. 品类智能路由与三引擎独立开关"
+route_mode    = input.string("智能分流 (正股突破A / 基金回踩B + 可选强牛C)", "运行模式", options=["智能分流 (正股突破A / 基金回踩B + 可选强牛C)", "仅引擎A · 趋势突破 (DC40+RS)", "仅引擎B · 顺势回踩 (2.5R)", "仅引擎C · 强牛超卖5天反抽 (RSI2≤5)"], group=grp_mode)
+enable_eng_c  = input.bool(true, "智能模式下叠加「引擎C · 强牛高胜率反抽 (63%胜率)」", group=grp_mode, tooltip="严格仅在 🟢 强牛顺风态激活，杜绝熊市前夜逆势接飞刀，与引擎A日收益相关性仅 0.232。")
+enable_fcore  = input.bool(true, "美股基金/黄金看板提示「动态波动率趋势底仓」状态", group=grp_mode, tooltip="强牛顺风态提示持有 TQQQ/SOXL/QQQ/SMH 波动率目标底仓；早警/深熊态提示落袋或切换黄金(XAU/GLD)趋势底仓。")
+use_rs_filter = input.bool(true, "引擎A 启用相对强度过滤 (63日涨幅跑赢 SPY)", group=grp_mode)
+
+grp_macro = "2. 四态大盘宏观导航引擎（零未来函数 · 熊市空仓避险）"
+use_macro     = input.bool(true, "启用四态大盘宏观导航护盾", group=grp_macro)
+macro_qqq_sym = input.symbol("NASDAQ:QQQ", "大盘趋势基准 (默认 QQQ)", group=grp_macro)
+macro_spy_sym = input.symbol("AMEX:SPY", "相对强度基准 (默认 SPY)", group=grp_macro)
+macro_vix_sym = input.symbol("TVC:VIX", "恐慌波动率基准 (默认 VIX)", group=grp_macro)
+vix_warn_thr  = input.float(28.0, "顶部早警 VIX 恐慌门槛", minval=18.0, maxval=45.0, step=1.0, group=grp_macro)
+
+grp_param = "3. 核心参数（10年参数高原中心值 · 剔除早平与误洗）"
+dc_len        = input.int(40, "引擎A：唐奇安突破周期", minval=20, maxval=60, group=grp_param)
+dc_sl_atr     = input.float(2.0, "引擎A：初始止损倍数 (ATR14)", minval=1.0, maxval=4.0, step=0.1, group=grp_param)
+dc_trail_atr  = input.float(3.5, "引擎A：完整长尾吊灯追踪倍数 (ATR14)", minval=2.5, maxval=5.0, step=0.1, group=grp_param, tooltip="10年消融实证：完整 3.5×ATR 长尾追踪显著优于早平或收紧追踪。")
+pull_rsi_cut  = input.float(40.0, "引擎B：回踩超卖 RSI(7) 门槛", minval=20.0, maxval=50.0, step=1.0, group=grp_param)
+pull_tp_r     = input.float(2.5, "引擎B：固定止盈盈亏比 (倍风险)", minval=1.5, maxval=4.0, step=0.1, group=grp_param)
+c_rsi2_thr    = input.float(5.0, "引擎C：极度超卖 RSI(2) 门槛", minval=2.0, maxval=15.0, step=1.0, group=grp_param)
+c_sl_atr      = input.float(3.0, "引擎C：防爆仓硬止损倍数 (ATR14)", minval=2.0, maxval=4.5, step=0.1, group=grp_param)
+c_max_hold    = input.int(10, "引擎C：最长持仓交易日 (时间止损)", minval=5, maxval=20, group=grp_param)
+
+grp_ui = "4. 图表显示与全中文看板"
+show_ema      = input.bool(true, "显示 EMA20 / EMA50 / EMA200", group=grp_ui)
+show_dc       = input.bool(true, "显示 40 日唐奇安上轨", group=grp_ui)
+show_sl_tp    = input.bool(true, "绘制止损 / 追踪 / 止盈水平线", group=grp_ui)
+show_earn     = input.bool(true, "看板提示美股财报窗", group=grp_ui)
+show_table    = input.bool(true, "显示全中文指令看板", group=grp_ui)
+table_pos_in  = input.string("右上角", "看板位置", options=["右上角", "右下角", "左上角", "左下角"], group=grp_ui)
+
+// ============================================================================
+// 2. 品类自动识别（高弹性科技正股 / 基金 / 黄金 / 反向衰减基金）
+// ============================================================================
+f_match(string tk, string prefix) =>
+    tk == prefix or str.startswith(tk, prefix + "USDT") or str.startswith(tk, prefix + "USDC") or str.startswith(tk, prefix + "USD")
+
+string tk_up    = str.upper(syminfo.ticker)
+bool is_lev_etf = f_match(tk_up, "TQQQ") or f_match(tk_up, "SOXL")
+bool is_inv_etf = f_match(tk_up, "SQQQ") or f_match(tk_up, "SOXS")
+bool is_1x_etf  = f_match(tk_up, "QQQ")  or f_match(tk_up, "SPY") or f_match(tk_up, "SMH") or f_match(tk_up, "IWM")
+bool is_gold    = f_match(tk_up, "XAU")  or f_match(tk_up, "GLD")
+bool is_etf_pos = is_lev_etf or is_1x_etf
+bool is_daily   = timeframe.isdaily
+
+bool eng_a_on = switch route_mode
+    "智能分流 (正股突破A / 基金回踩B + 可选强牛C)" => (not is_etf_pos) and (not is_inv_etf) and (not is_gold)
+    "仅引擎A · 趋势突破 (DC40+RS)"                => (not is_inv_etf)
+    => false
+
+bool eng_b_on = switch route_mode
+    "智能分流 (正股突破A / 基金回踩B + 可选强牛C)" => is_etf_pos
+    "仅引擎B · 顺势回踩 (2.5R)"                   => (not is_inv_etf)
+    => false
+
+bool eng_c_on = switch route_mode
+    "智能分流 (正股突破A / 基金回踩B + 可选强牛C)" => enable_eng_c and (not is_inv_etf) and (not is_gold)
+    "仅引擎C · 强牛超卖5天反抽 (RSI2≤5)"          => (not is_inv_etf)
+    => false
+
+string asset_tag = is_inv_etf ? "⚠️ 反向衰减基金·禁止交易" : is_gold ? "🟡 黄金避险锚 (震荡/熊市底仓)" : is_lev_etf ? "🔥 3倍正向基金 (强牛底仓+回踩B)" : is_1x_etf ? "美股指数基金 (强牛底仓+回踩B)" : "高弹性美股正股 (引擎A主攻)"
+
+// ============================================================================
+// 3. 四态大盘宏观导航引擎（零未来函数）
+// ============================================================================
+[q_c, q_e50, q_e200] = request.security(macro_qqq_sym, "D", [close, ta.ema(close, 50), ta.ema(close, 200)], gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_off, ignore_invalid_symbol=true)
+float spy_r63 = request.security(macro_spy_sym, "D", close / close[63] - 1.0, gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_off, ignore_invalid_symbol=true)
+float vix_c   = request.security(macro_vix_sym, "D", close, gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_off, ignore_invalid_symbol=true)
+
+bool q_ready  = not na(q_c) and not na(q_e50) and not na(q_e200)
+bool vix_high = not na(vix_c) and vix_c >= vix_warn_thr
+bool q_bear   = q_ready and (q_c < q_e200 and q_e50 < q_e200)
+bool q_sbull  = q_ready and (q_c > q_e50 and q_e50 > q_e200 and not vix_high)
+int  regime   = not q_ready ? 2 : q_bear ? -1 : q_sbull ? 2 : 1
+
+string regime_txt = not q_ready ? "⚪ 基准加载中" : regime == 2 ? "🟢 强牛顺风 · 全引擎解锁" : regime == 1 ? "🟡 顶部早警 · 基金/C休眠" : "🔴 深熊确认 · 空仓避险"
+
+// ============================================================================
+// 4. 技术指标与三引擎信号判定
+// ============================================================================
+float sma5    = ta.sma(close, 5)
+float ema20   = ta.ema(close, 20)
+float ema50   = ta.ema(close, 50)
+float ema100  = ta.ema(close, 100)
+float ema200  = ta.ema(close, 200)
+float atr14   = ta.atr(14)
+float rsi2    = ta.rsi(close, 2)
+float rsi7    = ta.rsi(close, 7)
+float hh_prev = ta.highest(high, dc_len)[1]
+float my_r63  = not na(close[63]) and close[63] > 0 ? (close / close[63] - 1.0) : na
+bool  rs_ok   = (not use_rs_filter) or na(spy_r63) or (not na(my_r63) and my_r63 >= spy_r63)
+
+bool ind_ok   = not na(ema200) and not na(atr14) and atr14 > 0 and not na(hh_prev) and not na(rsi2) and not na(sma5)
+
+bool pass_a   = (not use_macro) or (regime >= 1)
+bool pass_bc  = (not use_macro) or (regime == 2)
+
+// 引擎 A：正股 40 日突破 + RS63 跑赢 SPY
+bool raw_a = eng_a_on and ind_ok and pass_a and rs_ok and close > hh_prev and close > ema100 and close > open
+
+// 引擎 B：基金顺势回踩固定 2.5R（强牛顺风态）
+bool trd_b = close > ema200 and ema20 > ema50 and ema50 > ema200
+bool tch_b = low <= ema20 or low[1] <= ema20[1] or math.min(rsi7, rsi7[1]) <= pull_rsi_cut
+bool raw_b = eng_b_on and ind_ok and pass_bc and trd_b and tch_b and close > ema20 and close > open
+
+// 引擎 C：强牛态 RSI(2) ≤ 5 极度超卖 5 天快反抽（63% 高胜率）
+bool raw_c = eng_c_on and ind_ok and pass_bc and close > ema200 and rsi2 <= c_rsi2_thr
+
+// 基金/黄金双层趋势底仓看板状态
+bool fund_core_hold = enable_fcore and is_etf_pos and regime == 2 and not na(ema50) and close > ema50
+bool gold_core_hold = enable_fcore and is_gold and regime <= 1 and not na(ema50) and not na(ema200) and close > ema50 and ema50 > ema200
+
+// 财报窗看板提醒
+float earn_v = request.earnings(syminfo.tickerid, earnings.actual, gaps=barmerge.gaps_on, lookahead=barmerge.lookahead_off, ignore_invalid_symbol=true)
+int   b_earn = ta.barssince(not na(earn_v))
+bool  earn_w = show_earn and (not is_etf_pos) and (not is_gold) and (not is_inv_etf) and not na(b_earn) and b_earn <= 3
+
+// ============================================================================
+// 5. 零未来函数次根开盘仓位状态机（支持 A 追踪 / B 固定 / C 均线次日平仓）
+// ============================================================================
+var bool   has_pos    = false
+var string pos_eng    = ""
+var int    pos_eb     = -1
+var float  pos_entry  = na
+var float  pos_sl     = na
+var float  pos_tp     = na
+var float  peak_fav   = na
+var bool   pend_exit  = false
+
+var bool   pend_entry = false
+var string pend_eng   = ""
+var float  pend_sl    = na
+var float  pend_atr   = na
+var int    last_sig   = -999
+
+var line   ln_sl      = na
+var line   ln_tp      = na
+
+bool   evt_a = false
+bool   evt_b = false
+bool   evt_c = false
+bool   evt_cl = false
+string evt_tag = ""
+bool   evt_win = true
+
+if barstate.isconfirmed
+    if pend_entry
+        float sd = open - pend_sl
+        if sd > 0 and sd <= 5.0 * pend_atr
+            has_pos   := true
+            pos_eng   := pend_eng
+            pos_eb    := bar_index
+            pos_entry := open
+            pos_sl    := pend_sl
+            pos_tp    := pend_eng == "B" ? (open + pull_tp_r * sd) : na
+            peak_fav  := open
+            pend_exit := false
+            if show_sl_tp and pend_eng == "B" and not na(ln_tp)
+                line.set_y1(ln_tp, pos_tp)
+                line.set_y2(ln_tp, pos_tp)
+        pend_entry := false
+
+    if has_pos and bar_index > pos_eb
+        if pend_exit
+            evt_cl   := true
+            evt_win  := open > pos_entry
+            evt_tag  := evt_win ? "✅ 均线落袋[C]" : "⏱️ 时间平仓[C]"
+            has_pos  := false
+            pend_exit := false
+        else if pos_eng == "A"
+            if open <= pos_sl or low <= pos_sl
+                float exp = open <= pos_sl ? open : pos_sl
+                evt_cl  := true
+                evt_win := exp > pos_entry
+                evt_tag := evt_win ? "✅ 追踪止盈[A]" : "❌ 突破止损[A]"
+                has_pos := false
+            else if not na(atr14)
+                peak_fav := math.max(peak_fav, high)
+                float cnd = peak_fav - dc_trail_atr * atr14
+                if cnd > pos_sl
+                    pos_sl := cnd
+                    if show_sl_tp and not na(ln_sl)
+                        line.set_y1(ln_sl, pos_sl)
+                        line.set_y2(ln_sl, pos_sl)
+        else if pos_eng == "B"
+            if open <= pos_sl or low <= pos_sl
+                evt_cl  := true
+                evt_win := false
+                evt_tag := "❌ 回踩止损[B]"
+                has_pos := false
+            else if not na(pos_tp) and (open >= pos_tp or high >= pos_tp)
+                evt_cl  := true
+                evt_win := true
+                evt_tag := "🏆 回踩止盈[B]"
+                has_pos := false
+        else if pos_eng == "C"
+            if open <= pos_sl or low <= pos_sl
+                evt_cl  := true
+                evt_win := false
+                evt_tag := "❌ 硬止损[C]"
+                has_pos := false
+            else if (close > sma5) or ((bar_index - pos_eb) >= c_max_hold)
+                pend_exit := true
+
+        if evt_cl
+            if not na(ln_sl)
+                line.set_x2(ln_sl, bar_index)
+            if not na(ln_tp)
+                line.set_x2(ln_tp, bar_index)
+
+    if (not has_pos) and (bar_index - last_sig >= 3)
+        if raw_a
+            last_sig   := bar_index
+            pend_entry := true
+            pend_eng   := "A"
+            pend_sl    := close - dc_sl_atr * atr14
+            pend_atr   := atr14
+            evt_a      := true
+        else if raw_b
+            last_sig   := bar_index
+            pend_entry := true
+            pend_eng   := "B"
+            pend_sl    := close - 2.0 * atr14
+            pend_atr   := atr14
+            evt_b      := true
+        else if raw_c
+            last_sig   := bar_index
+            pend_entry := true
+            pend_eng   := "C"
+            pend_sl    := close - c_sl_atr * atr14
+            pend_atr   := atr14
+            evt_c      := true
+
+// ============================================================================
+// 6. 主图绘制与标准化中文预警
+// ============================================================================
+plot(show_ema ? ema20  : na, "EMA20",  color=color.new(#29b6f6, 35), linewidth=1)
+plot(show_ema ? ema50  : na, "EMA50",  color=color.new(#ffa726, 25), linewidth=1)
+plot(show_ema ? ema200 : na, "EMA200", color=color.new(#ab47bc, 20), linewidth=2)
+plot(show_dc and eng_a_on ? hh_prev : na, "40日唐奇安上轨", color=color.new(#26a69a, 45), linewidth=1, style=plot.style_stepline)
+
+string alert_msg = ""
+
+if evt_a
+    float esl = close - dc_sl_atr * atr14
+    string txt = "⚡ 趋势突破[引擎A]\n参考 " + str.tostring(close, format.mintick) + "\n初始止损 " + str.tostring(esl, format.mintick) + "\n3.5×ATR 长尾追踪"
+    label.new(bar_index, low - atr14 * 0.35, txt, style=label.style_label_up, color=color.new(#00897b, 5), textcolor=color.white, size=size.normal)
+    if show_sl_tp
+        ln_sl := line.new(bar_index, esl, bar_index + 12, esl, color=color.new(#e53935, 15), style=line.style_dashed, width=1)
+        ln_tp := na
+    alert_msg := "[SOP美股v2] " + syminfo.ticker + " (1D) ⚡ 引擎A突破做多 | 收盘=" + str.tostring(close, format.mintick) + " | 止损=" + str.tostring(esl, format.mintick)
+
+if evt_b
+    float rb  = 2.0 * atr14
+    float esl = close - rb
+    float etp = close + pull_tp_r * rb
+    string txt = "🟢 顺势回踩[引擎B]\n参考 " + str.tostring(close, format.mintick) + "\n止损 " + str.tostring(esl, format.mintick) + "\n止盈(2.5R) " + str.tostring(etp, format.mintick)
+    label.new(bar_index, low - atr14 * 0.35, txt, style=label.style_label_up, color=color.new(#1e88e5, 5), textcolor=color.white, size=size.normal)
+    if show_sl_tp
+        ln_sl := line.new(bar_index, esl, bar_index + 12, esl, color=color.new(#e53935, 15), style=line.style_dashed, width=1)
+        ln_tp := line.new(bar_index, etp, bar_index + 12, etp, color=color.new(#00acc1, 15), style=line.style_dashed, width=1)
+    alert_msg := "[SOP美股v2] " + syminfo.ticker + " (1D) 🟢 引擎B回踩做多 | 收盘=" + str.tostring(close, format.mintick) + " | 止损=" + str.tostring(esl, format.mintick) + " | 止盈=" + str.tostring(etp, format.mintick)
+
+if evt_c
+    float esl = close - c_sl_atr * atr14
+    string txt = "💎 强牛超卖[引擎C·高胜率]\n参考 " + str.tostring(close, format.mintick) + "\n硬止损 " + str.tostring(esl, format.mintick) + "\n站上SMA5次日开盘落袋"
+    label.new(bar_index, low - atr14 * 0.35, txt, style=label.style_label_up, color=color.new(#8e24aa, 5), textcolor=color.white, size=size.normal)
+    if show_sl_tp
+        ln_sl := line.new(bar_index, esl, bar_index + 8, esl, color=color.new(#e53935, 15), style=line.style_dashed, width=1)
+        ln_tp := na
+    alert_msg := "[SOP美股v2] " + syminfo.ticker + " (1D) 💎 引擎C强牛超卖低吸 | 收盘=" + str.tostring(close, format.mintick) + " | 硬止损=" + str.tostring(esl, format.mintick)
+
+if evt_cl
+    label.new(bar_index, high + atr14 * 0.25, evt_tag, style=label.style_label_down, color=evt_win ? color.new(#2e7d32, 10) : color.new(#c62828, 10), textcolor=color.white, size=size.small)
+
+if has_pos and show_sl_tp
+    if not na(ln_sl)
+        line.set_x2(ln_sl, bar_index + 2)
+    if not na(ln_tp)
+        line.set_x2(ln_tp, bar_index + 2)
+
+if alert_msg != ""
+    alert(alert_msg, alert.freq_once_per_bar_close)
+
+// ============================================================================
+// 7. 全中文专业指令看板
+// ============================================================================
+var table tb = table.new(
+  table_pos_in == "右上角" ? position.top_right :
+  table_pos_in == "右下角" ? position.bottom_right :
+  table_pos_in == "左上角" ? position.top_left : position.bottom_left,
+  2, 8, bgcolor=color.new(#131722, 12), border_color=color.new(#363a45, 25), border_width=1)
+
+if show_table and barstate.islast
+    color c_hdr  = color.new(#1e222d, 0)
+    color c_txt  = color.white
+    color c_sub  = color.new(#b2b5be, 0)
+    color c_ok   = color.new(#26a69a, 0)
+    color c_warn = color.new(#ffb300, 0)
+    color c_err  = color.new(#ef5350, 0)
+
+    table.cell(tb, 0, 0, "SOP_US_v2 美股全天候核心", text_color=c_txt, bgcolor=c_hdr, text_halign=text.align_left, text_size=size.small)
+    table.cell(tb, 1, 0, syminfo.ticker + " · " + timeframe.period, text_color=is_daily ? c_ok : c_warn, bgcolor=c_hdr, text_halign=text.align_right, text_size=size.small)
+
+    table.cell(tb, 0, 1, "品类路由", text_color=c_sub, text_halign=text.align_left, text_size=size.small)
+    table.cell(tb, 1, 1, asset_tag, text_color=is_inv_etf ? c_err : c_txt, text_halign=text.align_right, text_size=size.small)
+
+    table.cell(tb, 0, 2, "周期校验", text_color=c_sub, text_halign=text.align_left, text_size=size.small)
+    table.cell(tb, 1, 2, is_daily ? "✅ 日线 1D（实证最优）" : "⚠️ 请切回 1D 避24H夜盘跳空", text_color=is_daily ? c_ok : c_warn, text_halign=text.align_right, text_size=size.small)
+
+    table.cell(tb, 0, 3, "大盘四态", text_color=c_sub, text_halign=text.align_left, text_size=size.small)
+    table.cell(tb, 1, 3, regime_txt, text_color=regime == 2 ? c_ok : regime == 1 ? c_warn : c_err, text_halign=text.align_right, text_size=size.small)
+
+    string core_txt = fund_core_hold ? "🟢 强牛基金趋势底仓持有" : gold_core_hold ? "🟡 黄金避险趋势底仓持有" : (is_etf_pos or is_gold) ? "⚪ 底仓空仓观望" : (rs_ok ? "✅ 强于SPY (RS达标)" : "🛡️ 弱于SPY (过滤)")
+    table.cell(tb, 0, 4, (is_etf_pos or is_gold) ? "底仓导航" : "相对强度", text_color=c_sub, text_halign=text.align_left, text_size=size.small)
+    table.cell(tb, 1, 4, core_txt, text_color=(fund_core_hold or gold_core_hold or rs_ok) ? c_ok : c_warn, text_halign=text.align_right, text_size=size.small)
+
+    string eng_txt = (eng_a_on ? "A突破 " : "") + (eng_b_on ? "B回踩 " : "") + (eng_c_on ? "C强牛反抽" : "")
+    table.cell(tb, 0, 5, "激活引擎", text_color=c_sub, text_halign=text.align_left, text_size=size.small)
+    table.cell(tb, 1, 5, eng_txt == "" ? "休眠" : eng_txt, text_color=eng_txt == "" ? c_err : c_txt, text_halign=text.align_right, text_size=size.small)
+
+    string pos_txt = has_pos ? ("持多[" + pos_eng + "] 止损=" + str.tostring(pos_sl, format.mintick)) : "空仓等待日线收盘信号"
+    table.cell(tb, 0, 6, "当前状态", text_color=c_sub, text_halign=text.align_left, text_size=size.small)
+    table.cell(tb, 1, 6, pos_txt, text_color=has_pos ? c_ok : c_sub, text_halign=text.align_right, text_size=size.small)
+
+    string w_txt = earn_w ? "⚠️ 临近财报窗·防跳空" : "✅ 常规交易状态"
+    table.cell(tb, 0, 7, "风控提醒", text_color=c_sub, text_halign=text.align_left, text_size=size.small)
+    table.cell(tb, 1, 7, w_txt, text_color=earn_w ? c_warn : c_ok, text_halign=text.align_right, text_size=size.small)

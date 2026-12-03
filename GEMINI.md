@@ -7,6 +7,8 @@
 ## 1. 目录结构
 
 - `pine/` — Pine Script v5 源码备份（云端主版本也在 TradingView Personal Scripts）
+  - **`SOP_US_v2_美股全天候核心版.pine`**：2026-12-03~04 美股日线 `1D` 全天候三引擎版本（334 行，简称 `SOP 美股v2`）：集成品类自动分流（正股突破 `A` / 正向基金回踩 `B` / 强牛高胜率超卖反抽 `C`，严格屏蔽反向衰减基金 `SQQQ/SOXS`）、四态大盘宏观护盾（`QQQ + VIX ≥ 28`）与基金/黄金动态趋势底仓看板；已完成 37 只标的 10 年 1:1 源码零未来函数独立验算
+  - **`SOP_US_v1_美股趋势核心版.pine`**：2026-12-03 美股日线 `1D` 趋势核心首版（引擎 `A` 唐奇安 40 日突破 + `RS63 > SPY` + 3.5×ATR 长尾追踪 / 引擎 `B` 基金顺势回踩 `2.5R`）
   - **`SOP_v6_状态自适应版.pine`**：2026-12-03 基于 68 标的 Walk-Forward 与四重反过拟合门禁验证通过的升级版（661 行，简称 `SOP v6 自适应`，已部署至 **`测试版4`** 前台并驱动现网 6 条 `[v6加密]` 4H 预警）：放弃单票过拟合硬编码，收敛回**美股稳健 (`BB42+2D`) / 加密敏捷 (`BB20+单一1.15`) 两套品类底座 + 双核实时状态盾**（`A1` 通道展开 `1.8×BB标准差 ≥ 1.6×有效ATR` + 加密 `4H EMA200` 顺势保护），支持未收盘实时止盈/止损显示与 `TP1` 预警；看板第 5 行显示「**实时状态盾**」，不适配预警名单按 5.9 年长周期实证更新（移除 `SUI`，新增 `AVAX`、`DOGE`、`SQQQ`）
   - **`SOP_v5_币安智选版.pine`**：2026-12-03 币安合约统一 `4H` 单标的智选路由版本（532 行，简称 `SOP v5 智选`，在 **`测试版4`** 上**隐藏保留**；原 21 条 `[v5*]` 预警已退役清理）：基于 68 标的实证结论，实现「**智能单标的路由 + 跟随 v5 单标的止盈自动匹配**」——`NVDA/AAPL/ARM/META/QQQ/SQQQ` 自动走 `严格趋势版(BB42+EMA200)+2D`、`DELL` 走 `稳健版+2E移动止损`、`MSFT/MRVL/TSM/AVGO/PLTR/SOXL/TQQQ/SOXS` 走 `稳健版+2D`、`SOL/AVAX` 走 `敏捷版(BB20)+2E移动止损`、`ETH` 走 `严格趋势版+单一1.15`、`BTC/BNB/LINK` 走 `敏捷版+单一1.15`，并对实测不适配标的在看板第 2 行标红提醒
   - **`SOP_v4_币安极简版.pine`**：2026-12-02 币安合约统一 `4H` 基线版本（497 行，简称 `SOP v4 极简`，在 **`测试版4`** 上保持隐藏保留）：自动识别币安美股永续 (`通用稳健版 BB42 + 周末与低波过滤`) 与加密永续 (`加密敏捷版 BB20`)；内置已收盘 UTC 日线总开关与「日线+4H 震荡/单边双周期检测」；支持 3 档止盈管理模式、二次 `TP1` 平半仓移保本预警与淡色「⚡ 突破参考」开关
@@ -20,6 +22,12 @@
   - `SOP_v3_TestB_纯结构过滤.pine`：严格结构测试版 B
   - `SOP_Resonance_Engine_v1.pine`：`v1` 历史归档
 - `docs/` — 分析报告与实盘验收记录
+  - **`us_v2_pine_full_verification_20261204.md`**：`SOP_US_v2_美股全天候核心版.pine` 37 只标的（20 科技正股 + 8 非科技龙头 + 8 基金 + 1 黄金）10 年 1:1 源码独立验算全中文报告（含 `A/B+C` vs 纯 `A/B`、`8%` 合约费率 vs `0%` 现货、看板底仓双口径验算）
+  - **`us_core_v2_evolution_report_20261203.md`**：`SOP_US_v2` 跨行业 37 标的扩池、四态宏观、引擎消融与美股熊市做空证伪报告
+  - **`us_core_final_integration_report_20261203.md`**：美股 `A+B+C` 八大组合架构 (`S1–S8`) 10 年实证整合建议报告
+  - **`us_highwr_engine_c_report_20261203.md`**：高胜率引擎 `C`（强牛 `RSI(2) ≤ 5` 快反抽，`63.3%` 胜率）10 年研究报告
+  - **`us_core_v1_evolution_report_20261203.md`**：`SOP_US_v1` 美股日线趋势核心版 10 年演化与双引擎实证报告
+  - **`v5_vs_v6_longterm_comparison_20261203.md`**：`SOP v5` vs `SOP v6` 21 只观察池全历史对比报告
   - **`v7_evolution_research_20261203.md`**：`SOP v7` 双赛道自我进化与 6 年长周期研究报告（加密 5.9 年 4H 震荡止血 + Donchian 互补，及美股/ETF 6 年日线 & 2.9 年 4H 四大非均值回归趋势/波段架构实证对比）
   - **`v6_longterm_stress_report_20261203.md`**：`SOP v6` 长周期跨牛熊终极压测报告（加密 10 币 5.9 年 `4H` + 美股 20 & ETF 8 `2.9 年 4H` + `6 年 1D` 全量盲测与观察池剔除/入选实证）
   - **`v5_evolution_report_20261203.md`**：`SOP v5 → v6` 自我进化全量消融、Walk-Forward 盲测 PK、多币组合并发实证及 `MRVLUSDT.P` 两图逐笔复盘全中文报告
@@ -36,6 +44,8 @@
   - `walkthrough.md`：`v3` A/B 测试实盘对比与 2026-12-01~02 统一收尾记录
   - `images/`：`test3_v3c_templates_overview.png`、`test3_v3c_alerts_verified.png`、`test3_v3c_clean_overview.png`、`test3_v3c_clean_polished.png`、`test3_20261201_alerts_verified.png`、`test3_20261201_v21_alerts_verified.png`、**`test3_20261202_unified_verified.png`**、**`test4_v4_btcusdt_verified_20261202.png`**、**`test4_v5_alerts_verified_20261203.png`**、**`test4_v6_verified_20261203.png`**、**`test4_v6_alerts_verified_20261203.png`**
 - `backtest/` — 本地零第三方依赖回测引擎
+  - **美股全天候 `SOP_US_v1/v2` 10 年 37 标的研发与 1:1 验算（Windows PowerShell 5.1 + 内联 C#）**：`fetch_us_core_10y.ps1`、`fetch_us_v2_expand.ps1`、`run_backtest_us_core.ps1`、`run_backtest_us_highwr.ps1`、`run_backtest_us_integration.ps1`、`run_backtest_us_v2.ps1`、`run_verify_us_v2_pine.ps1`、`results_us_*.json`、`results_verify_us_v2_pine.json`、`data/us_core_10y/`、`data/us_v2_expand/`
+  - **`SOP v5` vs `SOP v6` 21 观察池全历史对比（Windows PowerShell 5.1 + 内联 C#）**：`fetch_v5_vs_v6_full.ps1`、`run_backtest_v5_vs_v6.ps1`、`results_v5_vs_v6_full.json`、`data/v5_vs_v6_full/`
   - **6 年长周期双赛道 `SOP v7` 研究与 `SOP v6` 压测（Windows PowerShell 5.1 + 内联 C#）**：`fetch_v6_longterm_data.ps1`、`run_backtest_v6_longterm.ps1`、`results_v6_longterm.json`、`run_backtest_v7_research.ps1`、`results_v7_research.json`、`data/v6_longterm/`（加密 10 币 `4H` 5.9 年 + 美股 20 & ETF 8 `4H` 2.9 年 & `1D` 6 年）
   - **68 标的 `SOP v6` 进化消融与 Walk-Forward 验证（Windows PowerShell 5.1 + 内联 C#）**：`run_backtest_v5_evolution.ps1`、`results_v5_evolution.json`
   - **68 标的 `SOP v4/v5` 大规模回测（Node.js ESM + PS 抓包）**：`fetch_binance_v4_scale.ps1`、`run_backtest_v4_scale.mjs`、`results_v4_scale.json`、`data/v4_scale/`（68 份 CSV + `universe_meta.json`）
