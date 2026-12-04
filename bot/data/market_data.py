@@ -1,0 +1,272 @@
+"""美股常规正盘日线双源行情拉取器（Yahoo Finance RTH 主源 + Stooq 备源交叉校验）。"""
+
+from __future__ import annotations
+
+import csv
+import io
+import logging
+import os
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+import requests
+
+from bot.core.models import Bar, SymbolConfig
+
+logger = logging.getLogger(__name__)
+
+
+class DataIntegrityError(RuntimeError):
+    """双源收盘价冲突或关键基准缺失异常。"""
+
+
+class MarketDataFetcher:
+    """拉取美股常规正盘（RTH 09:30-16:00 ET）日线 OHLCV，并执行双源校验。"""
+
+    YAHOO_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{ticker}"
+    STOOQ_URL = "https://stooq.com/q/d/l/?s={stooq}&i=d"
+
+    def __init__(
+        self,
+        proxy_url: str = "",
+        timeout_sec: int = 20,
+        history_range: str = "2y",
+        include_pre_post: bool = False,
+        dual_source_max_diff_pct: float = 0.003,
+        request_delay_sec: float = 0.18,
+        cache_dir: str = "bot/data/ohlcv_cache",
+    ) -> None:
+        self.timeout_sec = timeout_sec
+        self.history_range = history_range
+        self.include_pre_post = include_pre_post
+        self.dual_source_max_diff_pct = dual_source_max_diff_pct
+        self.request_delay_sec = request_delay_sec
+        self.cache_dir = Path(cache_dir)
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        self._stooq_consec_fail = 0
+
+        self.session = requests.Session()
+        self.session.headers.update(
+            {
+                "User-Agent": (
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+                )
+            }
+        )
+        if proxy_url:
+            self.session.proxies = {"http": proxy_url, "https": proxy_url}
+
+    def fetch_yahoo_daily(self, ticker: str) -> List[Bar]:
+        """从 Yahoo Finance Chart API v8 拉取严格常规正盘 RTH 日线。"""
+        url = self.YAHOO_URL.format(ticker=ticker)
+        params = {
+            "range": self.history_range,
+            "interval": "1d",
+            "includePrePost": "true" if self.include_pre_post else "false",
+        }
+        last_err: Optional[Exception] = None
+        for attempt in range(1, 4):
+            try:
+                resp = self.session.get(url, params=params, timeout=self.timeout_sec)
+                if resp.status_code == 429:
+                    time.sleep(1.2 * attempt)
+                    continue
+                resp.raise_for_status()
+                data = resp.json()
+                chart = data.get("chart", {})
+                results = chart.get("result") or []
+                if not results:
+                    raise ValueError(f"Yahoo 返回空数据: {ticker}")
+                res0 = results[0]
+                ts_list = res0.get("timestamp") or []
+                quote = (res0.get("indicators", {}).get("quote") or [{}])[0]
+                opens = quote.get("open") or []
+                highs = quote.get("high") or []
+                lows = quote.get("low") or []
+                closes = quote.get("close") or []
+                vols = quote.get("volume") or []
+
+                bars: List[Bar] = []
+                seen_dates = set()
+                for idx, ts in enumerate(ts_list):
+                    if ts is None:
+                        continue
+                    o = opens[idx] if idx < len(opens) else None
+                    h = highs[idx] if idx < len(highs) else None
+                    l = lows[idx] if idx < len(lows) else None
+                    c = closes[idx] if idx < len(closes) else None
+                    v = vols[idx] if idx < len(vols) else 0.0
+                    if None in (o, h, l, c) or c <= 0:
+                        continue
+                    dt = datetime.fromtimestamp(int(ts), tz=timezone.utc)
+                    dstr = dt.strftime("%Y-%m-%d")
+                    if dstr in seen_dates:
+                        # 若同日重复（如盘中快照），保留最新一根
+                        bars[-1] = Bar(
+                            open_time_ms=int(ts) * 1000,
+                            close_time_ms=int(ts) * 1000 + 86399999,
+                            date_str=dstr,
+                            year=dt.year,
+                            open=float(o),
+                            high=float(h),
+                            low=float(l),
+                            close=float(c),
+                            volume=float(v or 0.0),
+                        )
+                        continue
+                    seen_dates.add(dstr)
+                    bars.append(
+                        Bar(
+                            open_time_ms=int(ts) * 1000,
+                            close_time_ms=int(ts) * 1000 + 86399999,
+                            date_str=dstr,
+                            year=dt.year,
+                            open=float(o),
+                            high=float(h),
+                            low=float(l),
+                            close=float(c),
+                            volume=float(v or 0.0),
+                        )
+                    )
+                if not bars:
+                    raise ValueError(f"Yahoo 解析出 0 根有效日线: {ticker}")
+                self._save_cache(ticker, bars)
+                return bars
+            except Exception as exc:
+                last_err = exc
+                time.sleep(0.5 * attempt)
+        raise RuntimeError(f"Yahoo 拉取 {ticker} 失败: {last_err}")
+
+    def fetch_stooq_latest_close(self, stooq_ticker: str) -> Optional[Tuple[str, float]]:
+        """从 Stooq 拉取备源最新日线收盘价用于双源交叉校验（带 5s 短超时与连续失败自动熔断）。"""
+        if not stooq_ticker or self._stooq_consec_fail >= 2:
+            return None
+        url = self.STOOQ_URL.format(stooq=stooq_ticker)
+        try:
+            resp = self.session.get(url, timeout=min(5, self.timeout_sec))
+            if resp.status_code != 200 or not resp.text or "No data" in resp.text:
+                return None
+            reader = csv.DictReader(io.StringIO(resp.text))
+            last_row = None
+            for row in reader:
+                if row.get("Date") and row.get("Close"):
+                    last_row = row
+            if not last_row:
+                return None
+            self._stooq_consec_fail = 0
+            return last_row["Date"].strip(), float(last_row["Close"])
+        except Exception as exc:
+            self._stooq_consec_fail += 1
+            logger.warning("Stooq 备源拉取 %s 异常（降级仅用主源）: %s", stooq_ticker, exc)
+            return None
+
+    def fetch_and_validate(
+        self,
+        yahoo_ticker: str,
+        stooq_ticker: str = "",
+        strict_vix_range: bool = False,
+    ) -> Tuple[List[Bar], str]:
+        """拉取主源并执行双源收盘价交叉校验，返回 (bars, 校验说明)。"""
+        bars = self.fetch_yahoo_daily(yahoo_ticker)
+        latest = bars[-1]
+
+        if strict_vix_range:
+            if not (5.0 <= latest.close <= 120.0):
+                raise DataIntegrityError(f"VIX 数值异常: {latest.close} (日期 {latest.date_str})")
+            return bars, f"VIX合理性通过({latest.close:.2f})"
+
+        if stooq_ticker:
+            st = self.fetch_stooq_latest_close(stooq_ticker)
+            if st is None:
+                return bars, "备源暂不可达(已用主源)"
+            st_date, st_close = st
+            if st_date == latest.date_str and latest.close > 0:
+                diff_pct = abs(latest.close - st_close) / latest.close
+                if diff_pct > self.dual_source_max_diff_pct:
+                    raise DataIntegrityError(
+                        f"{yahoo_ticker} 双源收盘价冲突({latest.date_str}): "
+                        f"Yahoo={latest.close:.4f} vs Stooq={st_close:.4f} (偏差 {diff_pct*100:.2f}%)"
+                    )
+                return bars, f"双源一致(偏差{diff_pct*100:.3f}%)"
+            return bars, f"备源日期滞后({st_date} vs {latest.date_str})"
+        return bars, "单源通过"
+
+    def fetch_universe_daily(
+        self,
+        universe: List[SymbolConfig],
+        macro_cfg: Dict,
+    ) -> Tuple[List[Bar], List[Bar], List[Bar], Dict[str, List[Bar]], Dict[str, str]]:
+        """批量拉取宏观基准 (QQQ/SPY/VIX) 与全部 34 只标的日线。"""
+        notes: Dict[str, str] = {}
+        qqq_bars, notes["QQQ"] = self.fetch_and_validate(
+            macro_cfg["qqq"]["yahoo"], macro_cfg["qqq"].get("stooq", "")
+        )
+        time.sleep(self.request_delay_sec)
+        spy_bars, notes["SPY"] = self.fetch_and_validate(
+            macro_cfg["spy"]["yahoo"], macro_cfg["spy"].get("stooq", "")
+        )
+        time.sleep(self.request_delay_sec)
+        vix_bars, notes["VIX"] = self.fetch_and_validate(
+            macro_cfg["vix"]["yahoo"], "", strict_vix_range=True
+        )
+        time.sleep(self.request_delay_sec)
+
+        bars_by_symbol: Dict[str, List[Bar]] = {}
+        for cfg in universe:
+            if cfg.yahoo == "QQQ":
+                bars_by_symbol[cfg.symbol] = qqq_bars
+                notes[cfg.symbol] = notes["QQQ"]
+                continue
+            if cfg.yahoo == "SPY":
+                bars_by_symbol[cfg.symbol] = spy_bars
+                notes[cfg.symbol] = notes["SPY"]
+                continue
+            bars, note = self.fetch_and_validate(cfg.yahoo, cfg.stooq)
+            bars_by_symbol[cfg.symbol] = bars
+            notes[cfg.symbol] = note
+            time.sleep(self.request_delay_sec)
+
+        return qqq_bars, spy_bars, vix_bars, bars_by_symbol, notes
+
+    def _save_cache(self, ticker: str, bars: List[Bar]) -> None:
+        safe = ticker.replace("^", "IDX_").replace("/", "_")
+        path = self.cache_dir / f"{safe}_1d.csv"
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["open_time", "close_time", "open", "high", "low", "close", "volume"])
+            for b in bars:
+                w.writerow([b.open_time_ms, b.close_time_ms, b.open, b.high, b.low, b.close, b.volume])
+
+
+def load_local_csv_bars(path: str | os.PathLike) -> List[Bar]:
+    """加载本地历史 OHLCV CSV（兼容 backtest/data/us_core_10y 格式）。"""
+    bars: List[Bar] = []
+    with open(path, "r", encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    for ln in lines[1:]:
+        ln = ln.strip()
+        if not ln:
+            continue
+        p = ln.split(",")
+        if len(p) < 7:
+            continue
+        ot = int(p[0])
+        ct = int(p[1])
+        dt = datetime.fromtimestamp(ot / 1000.0, tz=timezone.utc)
+        bars.append(
+            Bar(
+                open_time_ms=ot,
+                close_time_ms=ct,
+                date_str=dt.strftime("%Y-%m-%d"),
+                year=dt.year,
+                open=float(p[2]),
+                high=float(p[3]),
+                low=float(p[4]),
+                close=float(p[5]),
+                volume=float(p[6]),
+            )
+        )
+    return bars

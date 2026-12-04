@@ -1,0 +1,632 @@
+"""SOP_US_v3B 机器人主调度与命令行入口。
+
+常用命令:
+  python -m bot.runner --job inspect_binance
+  python -m bot.runner --mode paper --job post_close --dry-run
+  python -m bot.runner --mode paper --job market_open --dry-run
+  python -m bot.runner --mode paper --job watchdog
+  python -m bot.runner --mode paper --daemon
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import sys
+from datetime import datetime
+from pathlib import Path
+from typing import Dict, List, Optional
+
+import yaml
+from apscheduler.schedulers.blocking import BlockingScheduler
+from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.interval import IntervalTrigger
+from dotenv import load_dotenv
+
+from bot.core.models import PositionRecord, SignalCandidate, SymbolConfig
+from bot.core.portfolio import check_drawdown_breaker, compute_order_plan, rank_and_filter_candidates
+from bot.core.strategy_us_v3b import StrategyUsV3B
+from bot.data.calendar_us import ET_TZ, is_nyse_trading_day, next_trading_day, now_bjt, now_et
+from bot.data.market_data import MarketDataFetcher
+from bot.exchange.base import BrokerAdapter
+from bot.exchange.binance_futures import BinanceFuturesAdapter
+from bot.exchange.paper_broker import PaperBrokerAdapter
+from bot.notify.telegram_bot import TelegramNotifier
+from bot.storage.state_db import StateDB
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+BOT_DIR = ROOT_DIR / "bot"
+
+logger = logging.getLogger("sop_bot")
+
+
+def setup_logging(log_dir: str = "bot/logs") -> None:
+    Path(log_dir).mkdir(parents=True, exist_ok=True)
+    log_file = Path(log_dir) / f"sop_bot_{datetime.now().strftime('%Y%m%d')}.log"
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+        handlers=[
+            logging.StreamHandler(sys.stdout),
+            logging.FileHandler(log_file, encoding="utf-8"),
+        ],
+    )
+
+
+def load_configs(settings_path: Optional[str] = None) -> tuple[Dict, Dict, List[SymbolConfig]]:
+    load_dotenv(BOT_DIR / ".env")
+    sp = Path(settings_path) if settings_path else (BOT_DIR / "config" / "settings.yaml")
+    if not sp.exists():
+        sp = BOT_DIR / "config" / "settings.example.yaml"
+    with open(sp, "r", encoding="utf-8") as f:
+        settings = yaml.safe_load(f)
+
+    up = BOT_DIR / "config" / "universe_34.yaml"
+    with open(up, "r", encoding="utf-8") as f:
+        uni_raw = yaml.safe_load(f)
+
+    universe = [
+        SymbolConfig(
+            symbol=x["symbol"],
+            yahoo=x["yahoo"],
+            stooq=x.get("stooq", ""),
+            cn_name=x["cn_name"],
+            category=x["category"],
+        )
+        for x in uni_raw["symbols"]
+    ]
+    return settings, uni_raw["macro"], universe
+
+
+class SopBotEngine:
+    """核心任务编排器（支持依赖注入便于单测与故障注入）。"""
+
+    def __init__(
+        self,
+        settings: Dict,
+        macro_cfg: Dict,
+        universe: List[SymbolConfig],
+        mode: str,
+        db: StateDB,
+        broker: BrokerAdapter,
+        fetcher: MarketDataFetcher,
+        notifier: TelegramNotifier,
+    ) -> None:
+        self.settings = settings
+        self.macro_cfg = macro_cfg
+        self.universe = universe
+        self.uni_map = {u.symbol: u for u in universe}
+        self.mode = mode
+        self.db = db
+        self.broker = broker
+        self.fetcher = fetcher
+        self.notifier = notifier
+        self.strategy = StrategyUsV3B(settings.get("strategy_us_v3b", {}))
+
+    def run_watchdog(self) -> Dict:
+        """每 15 分钟全天候巡检：交易所对账、清理残单、裸仓自救。"""
+        local_pos = self.db.get_open_positions()
+        ex_pos = self.broker.get_exchange_positions()
+        ex_orders = self.broker.get_open_orders()
+        orders_by_sym: Dict[str, List[Dict]] = {}
+        for o in ex_orders:
+            orders_by_sym.setdefault(o["symbol"], []).append(o)
+
+        closed_syms: List[str] = []
+        rescued_syms: List[str] = []
+        today_str = now_et().strftime("%Y-%m-%d")
+
+        # 1) 本地有仓但交易所已平仓（被 24H 原生止损/止盈打掉）
+        for sym, pos in local_pos.items():
+            if sym not in ex_pos:
+                self.broker.cancel_all_orders(sym)
+                try:
+                    last_px = self.broker.get_last_price(sym)
+                except Exception:
+                    last_px = pos.cur_sl
+                # 估算平仓落点（若引擎B接近TP则按TP，否则按SL）
+                exit_px = pos.tp_price if (pos.tp_price and abs(last_px - pos.tp_price) < abs(last_px - pos.cur_sl)) else pos.cur_sl
+                fee_est = (pos.entry_price + exit_px) * pos.qty * 0.0005
+                net_r = self.db.record_trade_history(pos, today_str, exit_px, fee_est, 0.0, "24H原生挂单触发平仓")
+                self.db.mark_position_closed(sym)
+                closed_syms.append(sym)
+                self.notifier.send_message(
+                    f"🔔 <b>[24H 原生挂单平仓] {sym} ({pos.cn_name}) · 引擎 {pos.engine}</b>\n"
+                    f"入场 {pos.entry_price:.2f} → 估算落点 {exit_px:.2f} ({net_r:+.2f}R)\n"
+                    f"已自动撤销残余对手挂单并释放槽位。"
+                )
+
+        # 2) 本地与交易所均有仓，检查是否存在无止损裸奔仓位
+        specs = None
+        for sym, pos in self.db.get_open_positions().items():
+            if sym in ex_pos:
+                sym_orders = orders_by_sym.get(sym, [])
+                has_sl = any(o.get("type") == "STOP_MARKET" for o in sym_orders)
+                if not has_sl:
+                    if specs is None:
+                        specs = self.broker.get_contract_specs([sym])
+                    spec = specs.get(sym)
+                    if spec:
+                        res = self.broker.replace_stop_loss_atomic(
+                            sym,
+                            abs(float(ex_pos[sym]["qty"])),
+                            "",
+                            pos.cur_sl,
+                            spec,
+                            self.settings["execution"].get("sl_working_type", "CONTRACT_PRICE"),
+                            bool(self.settings["execution"].get("sl_price_protect", True)),
+                        )
+                        if res.success and res.sl_order_id:
+                            pos.sl_order_id = res.sl_order_id
+                            self.db.upsert_position(pos)
+                        rescued_syms.append(sym)
+                        self.notifier.send_message(
+                            f"🚨 <b>[裸仓止损补挂自救] {sym} ({pos.cn_name})</b>\n"
+                            f"巡检发现持仓缺少原生止损单，已自动补挂 SL={pos.cur_sl:.4f} ({res.message})"
+                        )
+
+        acc = self.broker.get_account_snapshot()
+        peak = self.db.update_peak_equity(acc.total_margin_balance)
+        tripped, dd = check_drawdown_breaker(
+            acc.total_margin_balance, peak, float(self.settings["capital"].get("max_dd_breaker_pct", 0.15))
+        )
+        cap = float(self.settings["capital"].get("capital_cap_usdt", 0.0))
+        eff = min(acc.total_margin_balance, cap) if cap > 0 else acc.total_margin_balance
+        self.db.record_equity_snapshot(
+            acc.total_margin_balance, eff, peak, dd * 100.0, acc.total_notional, acc.open_positions_count
+        )
+        return {"closed": closed_syms, "rescued": rescued_syms, "dd_pct": round(dd * 100.0, 2), "tripped": tripped}
+
+    def run_post_close(self, dry_run: bool = False) -> Dict:
+        """美东 16:05 收盘任务：对账 → 双源拉日线 → 引擎A原子移损 → 引擎C标平 → 候选开仓落库。"""
+        if not dry_run:
+            self.run_watchdog()
+
+        qqq_bars, spy_bars, vix_bars, bars_by_sym, notes = self.fetcher.fetch_universe_daily(
+            self.universe, self.macro_cfg
+        )
+        active_pos = self.db.get_open_positions()
+        eval_res = self.strategy.evaluate_post_close(
+            bars_by_sym, qqq_bars, spy_bars, vix_bars, self.universe, active_pos
+        )
+        sig_date = eval_res.signal_date
+
+        # 同日防重校验
+        if (not dry_run) and self.db.get_state("last_post_close_date") == sig_date:
+            logger.info("收盘任务 %s 已执行过，跳过重复运行", sig_date)
+            return {"signal_date": sig_date, "skipped_duplicate": True}
+
+        exec_date = next_trading_day(datetime.strptime(sig_date, "%Y-%m-%d").date()).strftime("%Y-%m-%d")
+
+        # 1) 引擎 A 追踪止损立即原子上移
+        moved_trails = []
+        if eval_res.trailing_updates and not dry_run:
+            specs = self.broker.get_contract_specs([t.symbol for t in eval_res.trailing_updates])
+            for t in eval_res.trailing_updates:
+                pos = active_pos.get(t.symbol)
+                spec = specs.get(t.symbol)
+                if not pos or not spec:
+                    continue
+                res = self.broker.replace_stop_loss_atomic(
+                    t.symbol,
+                    pos.qty,
+                    pos.sl_order_id,
+                    t.new_sl,
+                    spec,
+                    self.settings["execution"].get("sl_working_type", "CONTRACT_PRICE"),
+                    bool(self.settings["execution"].get("sl_price_protect", True)),
+                )
+                if res.action == "TRAIL_BREACHED_CLOSE":
+                    self.db.mark_position_closed(t.symbol)
+                elif res.success:
+                    pos.cur_sl = t.new_sl
+                    pos.peak_fav = t.new_peak_fav
+                    pos.sl_order_id = res.sl_order_id
+                    self.db.upsert_position(pos)
+                moved_trails.append((t.symbol, t.old_sl, t.new_sl, res.message))
+
+        # 2) 引擎 C 标记次日开盘平仓 + 全部持仓交易日数 +1
+        if not dry_run:
+            for ep in eval_res.exit_plans:
+                pos = active_pos.get(ep.symbol)
+                if pos:
+                    pos.pending_exit = True
+                    pos.pending_exit_reason = ep.reason
+                    self.db.upsert_position(pos)
+            for sym in active_pos:
+                self.db.increment_hold_days(sym)
+
+        # 3) 按 RS63 排序并按 8 槽配额筛选候选单
+        scfg = self.settings["strategy_us_v3b"]
+        ranked = rank_and_filter_candidates(
+            eval_res.new_candidates,
+            active_pos,
+            max_total_slots=int(scfg.get("max_total_slots", 8)),
+            cap_a=int(scfg.get("cap_a", 4)),
+            cap_b=int(scfg.get("cap_b", 2)),
+            cap_c=int(scfg.get("cap_c", 2)),
+            anti_merge=bool(scfg.get("anti_merge", True)),
+        )
+
+        if not dry_run:
+            approval = "PENDING_APPROVAL" if self.mode == "semi_auto" else "AUTO"
+            self.db.save_pending_signals(ranked, exec_date, approval_status=approval)
+            self.db.set_state("last_post_close_date", sig_date)
+
+        # 4) 推送晚间中文战报
+        lines = [
+            f"📊 <b>[SOP_US_v3B 收盘扫描] {sig_date} ({'演练' if dry_run else self.mode})</b>",
+            f"大盘四态: <b>{eval_res.macro.regime_text}</b> (QQQ={eval_res.macro.qqq_close:.2f}, VIX={eval_res.macro.vix_close:.2f})",
+            f"当前持仓: {len(active_pos)} 槽 | 追踪移损: {len(eval_res.trailing_updates)} | 引擎C待平: {len(eval_res.exit_plans)} | 次日候选: {len(ranked)}",
+        ]
+        for c in ranked:
+            lines.append(
+                f"  • [{c.engine}] {c.symbol}({c.cn_name}) 收={c.signal_close:.2f} 损={c.initial_sl:.2f} "
+                f"ATR%={c.atr_pct:.1f}% RS超额={c.rs63*100:+.1f}%"
+            )
+        self.notifier.send_message("\n".join(lines))
+
+        return {
+            "signal_date": sig_date,
+            "exec_date": exec_date,
+            "macro": eval_res.macro.__dict__,
+            "trailing_updates": [t.__dict__ for t in eval_res.trailing_updates],
+            "exit_plans": [e.__dict__ for e in eval_res.exit_plans],
+            "candidates_raw": len(eval_res.new_candidates),
+            "candidates_ranked": [c.__dict__ for c in ranked],
+            "data_notes_count": len(notes),
+        }
+
+    def run_market_open(self, dry_run: bool = False, exec_date_override: Optional[str] = None) -> Dict:
+        """美东 09:32 开盘任务：对账 → 引擎C先平仓 → 回撤熔断检查 → 流动性/价差/算仓校验 → 保护性开仓。"""
+        exec_date = exec_date_override or now_et().strftime("%Y-%m-%d")
+        if (not dry_run) and self.db.get_state("last_market_open_date") == exec_date:
+            logger.info("开盘任务 %s 已执行过，跳过重复运行", exec_date)
+            return {"exec_date": exec_date, "skipped_duplicate": True}
+
+        if not dry_run:
+            self.run_watchdog()
+
+        # 1) 优先执行引擎 C 待平仓单（释放短槽与保证金）
+        closed_c = []
+        open_pos = self.db.get_open_positions()
+        c_exits = [p for p in open_pos.values() if p.pending_exit]
+        if c_exits and not dry_run:
+            specs = self.broker.get_contract_specs([p.symbol for p in c_exits])
+            for pos in c_exits:
+                spec = specs.get(pos.symbol)
+                if not spec:
+                    continue
+                res = self.broker.close_position_protective(
+                    pos.symbol, pos.qty, spec, float(self.settings["execution"].get("exit_slippage_pct", 0.0015))
+                )
+                if res.success:
+                    fee_est = (pos.entry_price + res.avg_price) * pos.qty * 0.0005
+                    net_r = self.db.record_trade_history(
+                        pos, exec_date, res.avg_price, fee_est, 0.0, pos.pending_exit_reason or "引擎C条件平仓"
+                    )
+                    self.db.mark_position_closed(pos.symbol)
+                    closed_c.append({"symbol": pos.symbol, "exit_price": res.avg_price, "net_r": round(net_r, 2)})
+
+        # 2) 检查暂停状态与 15% 回撤熔断
+        acc = self.broker.get_account_snapshot()
+        peak = self.db.update_peak_equity(acc.total_margin_balance)
+        tripped, dd = check_drawdown_breaker(
+            acc.total_margin_balance, peak, float(self.settings["capital"].get("max_dd_breaker_pct", 0.15))
+        )
+        if self.db.is_paused() or tripped:
+            reason = "人工暂停" if self.db.is_paused() else f"净值回撤 {dd*100:.2f}% 触发 15% 熔断"
+            self.notifier.send_message(f"🛑 <b>[暂停新开仓]</b> {reason}，已有持仓照常由原生止损保护。")
+            return {"exec_date": exec_date, "closed_c": closed_c, "opened": [], "halted": reason}
+
+        # 3) 拉取当日待开仓队列并逐一校验执行
+        pending = self.db.get_pending_signals(exec_date)
+        if not pending:
+            if not dry_run:
+                self.db.set_state("last_market_open_date", exec_date)
+            return {"exec_date": exec_date, "closed_c": closed_c, "opened": [], "skipped": []}
+
+        syms = [p["symbol"] for p in pending]
+        specs = self.broker.get_contract_specs(syms)
+        vols_24h = self.broker.get_24h_quote_volumes()
+        liq_cfg = self.settings["liquidity"]
+        cap_cfg = self.settings["capital"]
+        exe_cfg = self.settings["execution"]
+        cur_notional = acc.total_notional
+
+        opened = []
+        skipped = []
+
+        for row in pending:
+            sym = row["symbol"]
+            eng = row["engine"]
+            sig_id = int(row["id"])
+            if self.mode == "semi_auto" and row.get("approval_status") != "APPROVED":
+                skipped.append({"symbol": sym, "reason": "半自动模式未获确认跳过"})
+                if not dry_run:
+                    self.db.update_pending_signal_status(sig_id, "SKIPPED", "半自动未确认")
+                continue
+
+            spec = specs.get(sym)
+            if not spec or spec.status != "TRADING":
+                rsn = "币安未上线或暂停交易"
+                skipped.append({"symbol": sym, "reason": rsn})
+                if not dry_run:
+                    self.db.update_pending_signal_status(sig_id, "SKIPPED", rsn)
+                continue
+
+            v24 = vols_24h.get(sym, 0.0)
+            if v24 < float(liq_cfg.get("min_24h_vol_usdt", 5000000.0)):
+                rsn = f"24H成交额不足({v24/1e6:.2f}M < 5M)"
+                skipped.append({"symbol": sym, "reason": rsn})
+                if not dry_run:
+                    self.db.update_pending_signal_status(sig_id, "SKIPPED", rsn)
+                continue
+
+            bid1, ask1 = self.broker.get_book_ticker(sym)
+            spread = (ask1 - bid1) / ask1 if ask1 > 0 else 1.0
+            if spread > float(liq_cfg.get("max_spread_pct", 0.0025)):
+                rsn = f"盘口价差过大({spread*100:.2f}% > 0.25%)"
+                skipped.append({"symbol": sym, "reason": rsn})
+                if not dry_run:
+                    self.db.update_pending_signal_status(sig_id, "SKIPPED", rsn)
+                continue
+
+            plan = compute_order_plan(
+                real_equity=acc.total_margin_balance,
+                capital_cap_usdt=float(cap_cfg.get("capital_cap_usdt", 1000.0)),
+                symbol=sym,
+                engine=eng,
+                entry_est=ask1,
+                initial_sl=float(row["initial_sl"]),
+                atr14=float(row["atr14"]),
+                current_total_notional=cur_notional,
+                spec=spec,
+                risk_per_trade=float(cap_cfg.get("risk_per_trade", 0.01)),
+                max_single_notional_pct=float(cap_cfg.get("max_single_notional_pct", 0.35)),
+                max_total_leverage=float(cap_cfg.get("max_total_leverage", 2.5)),
+                min_risk_ratio=float(cap_cfg.get("min_risk_ratio", 0.50)),
+                max_risk_ratio=float(cap_cfg.get("max_risk_ratio", 1.35)),
+            )
+            if not plan.accepted:
+                skipped.append({"symbol": sym, "reason": plan.reject_reason})
+                if not dry_run:
+                    self.db.update_pending_signal_status(sig_id, "SKIPPED", plan.reject_reason)
+                continue
+
+            if dry_run:
+                opened.append(plan.__dict__)
+                cur_notional += plan.target_notional
+                continue
+
+            self.broker.ensure_account_settings(
+                sym, int(cap_cfg.get("account_leverage", 5)), str(cap_cfg.get("margin_type", "CROSSED"))
+            )
+            res = self.broker.open_position_with_protection(
+                symbol=sym,
+                engine=eng,
+                qty=plan.qty,
+                initial_sl=plan.initial_sl,
+                spec=spec,
+                entry_slippage_pct=float(exe_cfg.get("entry_slippage_pct", 0.0015)),
+                retry_slippage_pct=float(exe_cfg.get("entry_retry_slippage_pct", 0.0025)),
+                pull_tp_r=float(self.settings["strategy_us_v3b"].get("pull_tp_r", 2.5)),
+                sl_working_type=str(exe_cfg.get("sl_working_type", "CONTRACT_PRICE")),
+                sl_price_protect=bool(exe_cfg.get("sl_price_protect", True)),
+            )
+            self.db.log_audit("OPEN", sym, plan.__dict__, res.__dict__)
+            if res.success:
+                tp_px = (
+                    res.avg_price + float(self.settings["strategy_us_v3b"].get("pull_tp_r", 2.5)) * (res.avg_price - plan.initial_sl)
+                    if eng == "B"
+                    else None
+                )
+                self.db.upsert_position(
+                    PositionRecord(
+                        symbol=sym,
+                        cn_name=row["cn_name"],
+                        engine=eng,
+                        qty=res.filled_qty,
+                        entry_price=res.avg_price,
+                        initial_sl=plan.initial_sl,
+                        cur_sl=plan.initial_sl,
+                        tp_price=tp_px,
+                        peak_fav=res.avg_price,
+                        sl_order_id=res.sl_order_id,
+                        tp_order_id=res.tp_order_id,
+                        entry_date=exec_date,
+                        hold_days=0,
+                    )
+                )
+                self.db.update_pending_signal_status(sig_id, "EXECUTED", res.message)
+                cur_notional += res.filled_qty * res.avg_price
+                opened.append({"symbol": sym, "engine": eng, "qty": res.filled_qty, "avg_price": res.avg_price})
+            else:
+                self.db.update_pending_signal_status(sig_id, "FAILED", res.message)
+                skipped.append({"symbol": sym, "reason": res.message})
+                if res.emergency_flattened:
+                    self.notifier.send_message(f"🚨 <b>[紧急自救平仓] {sym}</b>\n{res.message}")
+
+        if not dry_run:
+            self.db.set_state("last_market_open_date", exec_date)
+
+        return {"exec_date": exec_date, "closed_c": closed_c, "opened": opened, "skipped": skipped}
+
+
+def run_inspect_binance(settings: Dict, universe: List[SymbolConfig]) -> Dict:
+    """阶段 0 只读合约摸底：核查 34 只标的币安上线状态、精度、流动性、标记价偏离与 1,000U 兼容性。"""
+    net = settings.get("network", {})
+    client = BinanceFuturesAdapter(proxy_url=net.get("proxy_url", ""), timeout_sec=int(net.get("timeout_sec", 20)))
+    syms = [u.symbol for u in universe]
+    specs = client.get_contract_specs(syms)
+    vols = client.get_24h_quote_volumes()
+    books = client.get_all_book_tickers()
+    prems = client.get_all_premium_index()
+
+    rows = []
+    pass_1k = 0
+    pass_10k = 0
+    pass_liq = 0
+    online_cnt = 0
+
+    for u in universe:
+        spec = specs.get(u.symbol)
+        if not spec or spec.status != "TRADING":
+            rows.append({"symbol": u.symbol, "cn_name": u.cn_name, "category": u.category, "online": False})
+            continue
+        online_cnt += 1
+        bid1, ask1 = books.get(u.symbol, (0.0, 0.0))
+        spread_pct = ((ask1 - bid1) / ask1 * 100.0) if ask1 > 0 else 99.0
+        vol_m = vols.get(u.symbol, 0.0) / 1e6
+        prem = prems.get(u.symbol, {})
+        mark_px = prem.get("markPrice", ask1)
+        idx_px = prem.get("indexPrice", ask1)
+        mark_dev_pct = (abs(mark_px - idx_px) / idx_px * 100.0) if idx_px > 0 else 0.0
+        fund_8h_pct = prem.get("lastFundingRate", 0.0) * 100.0
+        liq_ok = (vol_m >= 5.0) and (spread_pct <= 0.25)
+        if liq_ok:
+            pass_liq += 1
+
+        # 按典型 3.0% ATR（引擎A 6%止损距）测试 1,000U 与 10,000U 算仓兼容性
+        est_atr = ask1 * 0.03
+        est_sl = ask1 - 2.0 * est_atr
+        p1k = compute_order_plan(1000.0, 1000.0, u.symbol, "A", ask1, est_sl, est_atr, 0.0, spec)
+        p10k = compute_order_plan(10000.0, 10000.0, u.symbol, "A", ask1, est_sl, est_atr, 0.0, spec)
+        if p1k.accepted:
+            pass_1k += 1
+        if p10k.accepted:
+            pass_10k += 1
+
+        rows.append(
+            {
+                "symbol": u.symbol,
+                "cn_name": u.cn_name,
+                "category": u.category,
+                "online": True,
+                "contract_type": spec.contract_type,
+                "price": round(ask1, 4),
+                "step_size": spec.step_size,
+                "min_qty": spec.min_qty,
+                "min_notional": spec.min_notional,
+                "tick_size": spec.tick_size,
+                "vol24h_m": round(vol_m, 2),
+                "spread_pct": round(spread_pct, 4),
+                "mark_dev_pct": round(mark_dev_pct, 4),
+                "funding_8h_pct": round(fund_8h_pct, 4),
+                "liq_ok": liq_ok,
+                "compat_1k": p1k.accepted,
+                "compat_1k_note": f"{p1k.qty}股/{p1k.target_notional:.1f}U" if p1k.accepted else p1k.reject_reason,
+                "compat_10k": p10k.accepted,
+            }
+        )
+
+    out = {
+        "inspected_at_bjt": now_bjt().strftime("%Y-%m-%d %H:%M:%S"),
+        "total": len(universe),
+        "online": online_cnt,
+        "pass_liquidity": pass_liq,
+        "compat_1k_count": pass_1k,
+        "compat_10k_count": pass_10k,
+        "items": rows,
+    }
+    out_path = BOT_DIR / "data" / "binance_inspect_latest.json"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(out_path, "w", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False, indent=2)
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+    return out
+
+
+def build_engine(settings: Dict, macro_cfg: Dict, universe: List[SymbolConfig], mode_override: Optional[str] = None) -> SopBotEngine:
+    mode = mode_override or settings["execution"].get("mode", "paper")
+    net = settings.get("network", {})
+    proxy = net.get("proxy_url", "")
+    timeout = int(net.get("timeout_sec", 20))
+    db = StateDB(settings["storage"].get("db_path", "bot/data/sop_bot.db"))
+    public_bn = BinanceFuturesAdapter(proxy_url=proxy, timeout_sec=timeout)
+    if mode == "paper":
+        broker: BrokerAdapter = PaperBrokerAdapter(
+            db, public_bn, float(settings["capital"].get("paper_initial_equity", 1000.0))
+        )
+    else:
+        broker = BinanceFuturesAdapter(
+            api_key=os.getenv("BINANCE_API_KEY", ""),
+            api_secret=os.getenv("BINANCE_API_SECRET", ""),
+            proxy_url=proxy,
+            timeout_sec=timeout,
+        )
+    md = settings.get("market_data", {})
+    fetcher = MarketDataFetcher(
+        proxy_url=proxy,
+        timeout_sec=timeout,
+        history_range=md.get("history_range", "2y"),
+        include_pre_post=bool(md.get("include_pre_post", False)),
+        dual_source_max_diff_pct=float(md.get("dual_source_max_diff_pct", 0.003)),
+        request_delay_sec=float(md.get("request_delay_sec", 0.18)),
+        cache_dir=md.get("cache_dir", "bot/data/ohlcv_cache"),
+    )
+    notifier = TelegramNotifier(proxy_url=proxy, timeout_sec=timeout)
+    return SopBotEngine(settings, macro_cfg, universe, mode, db, broker, fetcher, notifier)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="SOP_US_v3B 币安美股永续 24H 全自动交易机器人")
+    parser.add_argument("--settings", type=str, default=None, help="自定义 settings.yaml 路径")
+    parser.add_argument("--mode", type=str, choices=["paper", "semi_auto", "live"], default=None)
+    parser.add_argument(
+        "--job",
+        type=str,
+        choices=["inspect_binance", "post_close", "market_open", "watchdog"],
+        default=None,
+    )
+    parser.add_argument("--dry-run", action="store_true", help="只算不落库不下单")
+    parser.add_argument("--daemon", action="store_true", help="启动 7x24H 常驻定时调度器")
+    args = parser.parse_args()
+
+    settings, macro_cfg, universe = load_configs(args.settings)
+    setup_logging(settings["storage"].get("log_dir", "bot/logs"))
+
+    if args.job == "inspect_binance":
+        run_inspect_binance(settings, universe)
+        return
+
+    engine = build_engine(settings, macro_cfg, universe, args.mode)
+
+    if args.job == "post_close":
+        res = engine.run_post_close(dry_run=args.dry_run)
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return
+    if args.job == "market_open":
+        res = engine.run_market_open(dry_run=args.dry_run)
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return
+    if args.job == "watchdog":
+        res = engine.run_watchdog()
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return
+
+    if args.daemon:
+        sched = BlockingScheduler(timezone=ET_TZ)
+
+        def _guarded_post_close() -> None:
+            if is_nyse_trading_day(now_et().date()):
+                engine.run_post_close(dry_run=args.dry_run)
+
+        def _guarded_market_open() -> None:
+            if is_nyse_trading_day(now_et().date()):
+                engine.run_market_open(dry_run=args.dry_run)
+
+        sched.add_job(_guarded_post_close, CronTrigger(hour=16, minute=5, timezone=ET_TZ), id="post_close")
+        sched.add_job(_guarded_market_open, CronTrigger(hour=9, minute=32, timezone=ET_TZ), id="market_open")
+        sched.add_job(engine.run_watchdog, IntervalTrigger(minutes=15, timezone=ET_TZ), id="watchdog")
+        logger.info("SOP_US_v3B 机器人守护进程已启动 (mode=%s, ET 16:05 / 09:32 / 15m watchdog)", engine.mode)
+        sched.start()
+        return
+
+    parser.print_help()
+
+
+if __name__ == "__main__":
+    main()

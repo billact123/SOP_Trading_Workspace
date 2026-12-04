@@ -1,0 +1,87 @@
+"""统一交易所适配器抽象基类（支持 PAPER 纸面模拟与 LIVE 币安合约无缝切换）。"""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from typing import Dict, List, Optional, Tuple
+
+from bot.core.models import AccountSnapshot, ContractSpec, ExecutionResult
+
+
+class BrokerAdapter(ABC):
+    """交易所统一接口。"""
+
+    @abstractmethod
+    def get_contract_specs(self, symbols: Optional[List[str]] = None) -> Dict[str, ContractSpec]:
+        """获取合约交易精度与最小下单量。"""
+
+    @abstractmethod
+    def get_24h_quote_volumes(self) -> Dict[str, float]:
+        """获取全部合约 24H USDT 成交额。"""
+
+    @abstractmethod
+    def get_book_ticker(self, symbol: str) -> Tuple[float, float]:
+        """获取实时买一/卖一价 (bid1, ask1)。"""
+
+    @abstractmethod
+    def get_last_price(self, symbol: str) -> float:
+        """获取合约最新成交价。"""
+
+    @abstractmethod
+    def get_account_snapshot(self) -> AccountSnapshot:
+        """获取账户实时保证金净值与持仓名义总额。"""
+
+    @abstractmethod
+    def get_exchange_positions(self) -> Dict[str, Dict]:
+        """获取交易所当前真实非零持仓 {symbol: {qty, entryPrice, unRealizedProfit, notional}}。"""
+
+    @abstractmethod
+    def get_open_orders(self, symbol: Optional[str] = None) -> List[Dict]:
+        """获取交易所当前活动挂单。"""
+
+    @abstractmethod
+    def ensure_account_settings(self, symbol: str, leverage: int = 5, margin_type: str = "CROSSED") -> None:
+        """确保单向持仓、全仓模式与预设杠杆。"""
+
+    @abstractmethod
+    def open_position_with_protection(
+        self,
+        symbol: str,
+        engine: str,
+        qty: float,
+        initial_sl: float,
+        spec: ContractSpec,
+        entry_slippage_pct: float = 0.0015,
+        retry_slippage_pct: float = 0.0025,
+        pull_tp_r: float = 2.5,
+        sl_working_type: str = "CONTRACT_PRICE",
+        sl_price_protect: bool = True,
+    ) -> ExecutionResult:
+        """保护性限价开仓 + 0.5 秒内挂交易所原生止损/止盈单（挂损3次失败立即市价自救平仓）。"""
+
+    @abstractmethod
+    def replace_stop_loss_atomic(
+        self,
+        symbol: str,
+        pos_qty: float,
+        old_sl_order_id: str,
+        new_sl: float,
+        spec: ContractSpec,
+        sl_working_type: str = "CONTRACT_PRICE",
+        sl_price_protect: bool = True,
+    ) -> ExecutionResult:
+        """引擎 A 追踪止损原子上移：防 -2021 前置校验 + 严格先挂新单再撤旧单。"""
+
+    @abstractmethod
+    def close_position_protective(
+        self,
+        symbol: str,
+        pos_qty: float,
+        spec: ContractSpec,
+        exit_slippage_pct: float = 0.0015,
+    ) -> ExecutionResult:
+        """引擎 C 条件平仓：先撤止损单 → 保护性限价平仓 → 残仓市价清零。"""
+
+    @abstractmethod
+    def cancel_all_orders(self, symbol: str) -> None:
+        """撤销某合约全部活动挂单（用于引擎 B 单侧成交后清残单）。"""

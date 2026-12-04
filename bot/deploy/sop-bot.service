@@ -1,0 +1,15 @@
+[Unit]
+Description=SOP_US_v3B Binance US Perpetuals Trading Bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/SOP_Trading_Workspace
+EnvironmentFile=/opt/SOP_Trading_Workspace/bot/.env
+ExecStart=/opt/SOP_Trading_Workspace/bot/.venv/bin/python -m bot.runner --daemon
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

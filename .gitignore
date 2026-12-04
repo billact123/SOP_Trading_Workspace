@@ -6,3 +6,18 @@ backups/
 Thumbs.db
 *.tmp
 *.log
+
+# Trading Bot Secrets, State & Runtime
+bot/.env
+bot/config/settings.yaml
+bot/data/*.db
+bot/data/*.db-*
+bot/data/*.sqlite*
+bot/data/*.json
+bot/data/*.csv
+bot/data/ohlcv_cache/
+bot/logs/
+bot/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/

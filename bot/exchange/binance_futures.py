@@ -1,0 +1,493 @@
+"""币安 U 本位永续合约（fapi.binance.com · 支持 TRADIFI_PERPETUAL 美股永续）生产级适配器。"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import logging
+import time
+import urllib.parse
+import uuid
+from typing import Any, Dict, List, Optional, Tuple
+
+import requests
+
+from bot.core.models import AccountSnapshot, ContractSpec, ExecutionResult
+from bot.core.portfolio import floor_to_step
+from bot.exchange.base import BrokerAdapter
+
+logger = logging.getLogger(__name__)
+
+
+class BinanceAPIError(RuntimeError):
+    """币安接口返回业务错误。"""
+
+    def __init__(self, code: int, msg: str) -> None:
+        self.code = code
+        self.msg = msg
+        super().__init__(f"BinanceAPIError({code}): {msg}")
+
+
+class BinanceFuturesAdapter(BrokerAdapter):
+    """币安期货 REST API 适配器（纯 requests 实现，零重型第三方封装）。"""
+
+    BASE_URL = "https://fapi.binance.com"
+
+    def __init__(
+        self,
+        api_key: str = "",
+        api_secret: str = "",
+        proxy_url: str = "",
+        timeout_sec: int = 20,
+        recv_window: int = 5000,
+    ) -> None:
+        self.api_key = api_key
+        self.api_secret = api_secret
+        self.timeout_sec = timeout_sec
+        self.recv_window = recv_window
+        self._time_offset_ms = 0
+        self._spec_cache: Dict[str, ContractSpec] = {}
+
+        self.session = requests.Session()
+        if api_key:
+            self.session.headers.update({"X-MBX-APIKEY": api_key})
+        if proxy_url:
+            self.session.proxies = {"http": proxy_url, "https": proxy_url}
+
+    # --- 底层请求与签名 ---
+    def sync_server_time(self) -> int:
+        data = self._public_get("/fapi/v1/time")
+        server_ms = int(data["serverTime"])
+        local_ms = int(time.time() * 1000)
+        self._time_offset_ms = server_ms - local_ms
+        return self._time_offset_ms
+
+    def _public_get(self, path: str, params: Optional[Dict[str, Any]] = None) -> Any:
+        url = f"{self.BASE_URL}{path}"
+        last_err: Optional[Exception] = None
+        for attempt in range(1, 4):
+            try:
+                resp = self.session.get(url, params=params, timeout=self.timeout_sec)
+                if resp.status_code in (429, 418, 500, 502, 503, 504):
+                    time.sleep(0.6 * attempt)
+                    continue
+                data = resp.json()
+                if resp.status_code >= 400:
+                    raise BinanceAPIError(int(data.get("code", resp.status_code)), str(data.get("msg", resp.text)))
+                return data
+            except BinanceAPIError:
+                raise
+            except Exception as exc:
+                last_err = exc
+                time.sleep(0.5 * attempt)
+        raise RuntimeError(f"币安公开请求 {path} 失败: {last_err}")
+
+    def _signed_request(self, method: str, path: str, params: Optional[Dict[str, Any]] = None) -> Any:
+        if not self.api_key or not self.api_secret:
+            raise RuntimeError("实盘签名请求需要配置 BINANCE_API_KEY 与 BINANCE_API_SECRET")
+        payload = dict(params or {})
+        payload["recvWindow"] = self.recv_window
+        payload["timestamp"] = int(time.time() * 1000) + self._time_offset_ms
+
+        query = urllib.parse.urlencode(payload, doseq=True)
+        sig = hmac.new(self.api_secret.encode("utf-8"), query.encode("utf-8"), hashlib.sha256).hexdigest()
+        url = f"{self.BASE_URL}{path}?{query}&signature={sig}"
+
+        last_err: Optional[Exception] = None
+        for attempt in range(1, 4):
+            try:
+                resp = self.session.request(method, url, timeout=self.timeout_sec)
+                data = resp.json()
+                if resp.status_code >= 400:
+                    code = int(data.get("code", resp.status_code))
+                    msg = str(data.get("msg", resp.text))
+                    if code == -1021:  # Timestamp ahead/behind
+                        self.sync_server_time()
+                        payload["timestamp"] = int(time.time() * 1000) + self._time_offset_ms
+                        query = urllib.parse.urlencode(payload, doseq=True)
+                        sig = hmac.new(self.api_secret.encode("utf-8"), query.encode("utf-8"), hashlib.sha256).hexdigest()
+                        url = f"{self.BASE_URL}{path}?{query}&signature={sig}"
+                        continue
+                    raise BinanceAPIError(code, msg)
+                return data
+            except BinanceAPIError:
+                raise
+            except Exception as exc:
+                last_err = exc
+                time.sleep(0.5 * attempt)
+        raise RuntimeError(f"币安签名请求 {method} {path} 失败: {last_err}")
+
+    @staticmethod
+    def _cid(prefix: str, symbol: str) -> str:
+        return f"SOP_{prefix}_{symbol}_{uuid.uuid4().hex[:8]}"[:36]
+
+    @staticmethod
+    def _fmt(val: float, step: float) -> str:
+        floored = floor_to_step(val, step)
+        s = f"{floored:.10f}".rstrip("0").rstrip(".")
+        return s if s else "0"
+
+    # --- 公开行情与合约规格 ---
+    def get_contract_specs(self, symbols: Optional[List[str]] = None) -> Dict[str, ContractSpec]:
+        info = self._public_get("/fapi/v1/exchangeInfo")
+        wanted = set(symbols) if symbols else None
+        out: Dict[str, ContractSpec] = {}
+        for s in info.get("symbols", []):
+            sym = s.get("symbol", "")
+            if wanted is not None and sym not in wanted:
+                continue
+            tick_size = 0.01
+            step_size = 0.001
+            min_qty = 0.001
+            min_notional = 5.0
+            for flt in s.get("filters", []):
+                ft = flt.get("filterType")
+                if ft == "PRICE_FILTER":
+                    tick_size = float(flt.get("tickSize", tick_size))
+                elif ft == "LOT_SIZE":
+                    step_size = float(flt.get("stepSize", step_size))
+                    min_qty = float(flt.get("minQty", min_qty))
+                elif ft == "MIN_NOTIONAL":
+                    min_notional = float(flt.get("notional", min_notional))
+            spec = ContractSpec(
+                symbol=sym,
+                status=str(s.get("status", "")),
+                contract_type=str(s.get("contractType", "")),
+                tick_size=tick_size,
+                step_size=step_size,
+                min_qty=min_qty,
+                min_notional=min_notional,
+                price_precision=int(s.get("pricePrecision", 2)),
+                quantity_precision=int(s.get("quantityPrecision", 3)),
+            )
+            out[sym] = spec
+            self._spec_cache[sym] = spec
+        return out
+
+    def get_24h_quote_volumes(self) -> Dict[str, float]:
+        tickers = self._public_get("/fapi/v1/ticker/24hr")
+        return {t["symbol"]: float(t.get("quoteVolume", 0.0)) for t in tickers if "symbol" in t}
+
+    def get_all_book_tickers(self) -> Dict[str, Tuple[float, float]]:
+        rows = self._public_get("/fapi/v1/ticker/bookTicker")
+        return {
+            r["symbol"]: (float(r.get("bidPrice", 0.0)), float(r.get("askPrice", 0.0)))
+            for r in rows
+            if "symbol" in r
+        }
+
+    def get_all_premium_index(self) -> Dict[str, Dict[str, float]]:
+        rows = self._public_get("/fapi/v1/premiumIndex")
+        return {
+            r["symbol"]: {
+                "markPrice": float(r.get("markPrice", 0.0)),
+                "indexPrice": float(r.get("indexPrice", 0.0)),
+                "lastFundingRate": float(r.get("lastFundingRate", 0.0)),
+            }
+            for r in rows
+            if "symbol" in r
+        }
+
+    def get_book_ticker(self, symbol: str) -> Tuple[float, float]:
+        data = self._public_get("/fapi/v1/ticker/bookTicker", {"symbol": symbol})
+        return float(data["bidPrice"]), float(data["askPrice"])
+
+    def get_last_price(self, symbol: str) -> float:
+        data = self._public_get("/fapi/v1/ticker/price", {"symbol": symbol})
+        return float(data["price"])
+
+    # --- 账户与持仓 ---
+    def get_account_snapshot(self) -> AccountSnapshot:
+        acc = self._signed_request("GET", "/fapi/v2/account")
+        positions = acc.get("positions", [])
+        total_notional = 0.0
+        open_cnt = 0
+        for p in positions:
+            amt = abs(float(p.get("positionAmt", 0.0)))
+            if amt > 0:
+                open_cnt += 1
+                total_notional += abs(float(p.get("notional", 0.0)))
+        return AccountSnapshot(
+            total_margin_balance=float(acc.get("totalMarginBalance", 0.0)),
+            available_balance=float(acc.get("availableBalance", 0.0)),
+            unrealized_pnl=float(acc.get("totalUnrealizedProfit", 0.0)),
+            total_notional=total_notional,
+            open_positions_count=open_cnt,
+        )
+
+    def get_exchange_positions(self) -> Dict[str, Dict]:
+        rows = self._signed_request("GET", "/fapi/v2/positionRisk")
+        out: Dict[str, Dict] = {}
+        for r in rows:
+            amt = float(r.get("positionAmt", 0.0))
+            if abs(amt) > 0:
+                out[r["symbol"]] = {
+                    "qty": amt,
+                    "entryPrice": float(r.get("entryPrice", 0.0)),
+                    "unRealizedProfit": float(r.get("unRealizedProfit", 0.0)),
+                    "notional": abs(float(r.get("notional", 0.0))),
+                    "markPrice": float(r.get("markPrice", 0.0)),
+                }
+        return out
+
+    def get_open_orders(self, symbol: Optional[str] = None) -> List[Dict]:
+        params = {"symbol": symbol} if symbol else {}
+        return self._signed_request("GET", "/fapi/v1/openOrders", params)
+
+    def ensure_account_settings(self, symbol: str, leverage: int = 5, margin_type: str = "CROSSED") -> None:
+        try:
+            self._signed_request("POST", "/fapi/v1/positionSide/dual", {"dualSidePosition": "false"})
+        except BinanceAPIError as e:
+            if e.code != -4059:  # No need to change position side
+                raise
+        try:
+            self._signed_request("POST", "/fapi/v1/marginType", {"symbol": symbol, "marginType": margin_type})
+        except BinanceAPIError as e:
+            if e.code != -4046:  # No need to change margin type
+                raise
+        self._signed_request("POST", "/fapi/v1/leverage", {"symbol": symbol, "leverage": leverage})
+
+    # --- 原子保护性开仓 / 改止损 / 平仓 ---
+    def _place_stop_loss_with_retry(
+        self,
+        symbol: str,
+        qty: float,
+        stop_price: float,
+        spec: ContractSpec,
+        working_type: str,
+        price_protect: bool,
+        max_retry: int = 3,
+    ) -> str:
+        last_err: Optional[Exception] = None
+        for attempt in range(1, max_retry + 1):
+            try:
+                resp = self._signed_request(
+                    "POST",
+                    "/fapi/v1/order",
+                    {
+                        "symbol": symbol,
+                        "side": "SELL",
+                        "type": "STOP_MARKET",
+                        "quantity": self._fmt(qty, spec.step_size),
+                        "stopPrice": self._fmt(stop_price, spec.tick_size),
+                        "reduceOnly": "true",
+                        "workingType": working_type,
+                        "priceProtect": "TRUE" if price_protect else "FALSE",
+                        "newClientOrderId": self._cid("SL", symbol),
+                    },
+                )
+                return str(resp["orderId"])
+            except Exception as exc:
+                last_err = exc
+                logger.error("挂止损单失败(%s 第%d次): %s", symbol, attempt, exc)
+                time.sleep(0.3 * attempt)
+        raise RuntimeError(f"挂止损单连续{max_retry}次失败: {last_err}")
+
+    def _emergency_market_flatten(self, symbol: str, qty: float, spec: ContractSpec) -> None:
+        self._signed_request(
+            "POST",
+            "/fapi/v1/order",
+            {
+                "symbol": symbol,
+                "side": "SELL",
+                "type": "MARKET",
+                "quantity": self._fmt(qty, spec.step_size),
+                "reduceOnly": "true",
+                "newClientOrderId": self._cid("EMERG", symbol),
+            },
+        )
+
+    def open_position_with_protection(
+        self,
+        symbol: str,
+        engine: str,
+        qty: float,
+        initial_sl: float,
+        spec: ContractSpec,
+        entry_slippage_pct: float = 0.0015,
+        retry_slippage_pct: float = 0.0025,
+        pull_tp_r: float = 2.5,
+        sl_working_type: str = "CONTRACT_PRICE",
+        sl_price_protect: bool = True,
+    ) -> ExecutionResult:
+        filled_qty = 0.0
+        avg_price = 0.0
+        order_id = ""
+
+        for slip in (entry_slippage_pct, retry_slippage_pct):
+            _, ask1 = self.get_book_ticker(symbol)
+            lim_px = ask1 * (1.0 + slip)
+            rem_qty = floor_to_step(qty - filled_qty, spec.step_size)
+            if rem_qty < spec.min_qty:
+                break
+            resp = self._signed_request(
+                "POST",
+                "/fapi/v1/order",
+                {
+                    "symbol": symbol,
+                    "side": "BUY",
+                    "type": "LIMIT",
+                    "timeInForce": "IOC",
+                    "quantity": self._fmt(rem_qty, spec.step_size),
+                    "price": self._fmt(lim_px, spec.tick_size),
+                    "newClientOrderId": self._cid("ENT", symbol),
+                },
+            )
+            exec_q = float(resp.get("executedQty", 0.0))
+            exec_px = float(resp.get("avgPrice", 0.0)) or lim_px
+            if exec_q > 0:
+                avg_price = (avg_price * filled_qty + exec_px * exec_q) / (filled_qty + exec_q)
+                filled_qty += exec_q
+                order_id = str(resp.get("orderId", ""))
+            if filled_qty >= qty * 0.98:
+                break
+
+        if filled_qty <= 0:
+            return ExecutionResult(success=False, symbol=symbol, action="OPEN", message="保护性限价买单未成交，放弃不追高")
+
+        # 0.5 秒内立即挂币安原生止损单；连续 3 次失败则立刻市价平仓自救！
+        try:
+            sl_oid = self._place_stop_loss_with_retry(
+                symbol, filled_qty, initial_sl, spec, sl_working_type, sl_price_protect, max_retry=3
+            )
+        except Exception as exc:
+            logger.critical("开仓后挂止损3次失败，立即市价平仓自救 %s: %s", symbol, exc)
+            self._emergency_market_flatten(symbol, filled_qty, spec)
+            return ExecutionResult(
+                success=False,
+                symbol=symbol,
+                action="OPEN_EMERGENCY_FLATTEN",
+                filled_qty=filled_qty,
+                avg_price=avg_price,
+                order_id=order_id,
+                message=f"挂止损失败已市价自救平仓: {exc}",
+                emergency_flattened=True,
+            )
+
+        tp_oid = ""
+        if engine == "B":
+            sd = avg_price - initial_sl
+            if sd > 0:
+                tp_px = avg_price + pull_tp_r * sd
+                tp_resp = self._signed_request(
+                    "POST",
+                    "/fapi/v1/order",
+                    {
+                        "symbol": symbol,
+                        "side": "SELL",
+                        "type": "LIMIT",
+                        "timeInForce": "GTC",
+                        "quantity": self._fmt(filled_qty, spec.step_size),
+                        "price": self._fmt(tp_px, spec.tick_size),
+                        "reduceOnly": "true",
+                        "newClientOrderId": self._cid("TPB", symbol),
+                    },
+                )
+                tp_oid = str(tp_resp.get("orderId", ""))
+
+        return ExecutionResult(
+            success=True,
+            symbol=symbol,
+            action="OPEN",
+            filled_qty=filled_qty,
+            avg_price=avg_price,
+            order_id=order_id,
+            sl_order_id=sl_oid,
+            tp_order_id=tp_oid,
+            message="开仓与原生保护挂单成功",
+        )
+
+    def replace_stop_loss_atomic(
+        self,
+        symbol: str,
+        pos_qty: float,
+        old_sl_order_id: str,
+        new_sl: float,
+        spec: ContractSpec,
+        sl_working_type: str = "CONTRACT_PRICE",
+        sl_price_protect: bool = True,
+    ) -> ExecutionResult:
+        # 1) 防 -2021 报错前置检查：若盘后最新价已击穿新止损，直接保护性平仓
+        last_px = self.get_last_price(symbol)
+        if last_px <= new_sl * 1.001:
+            res = self.close_position_protective(symbol, pos_qty, spec)
+            res.action = "TRAIL_BREACHED_CLOSE"
+            res.message = f"最新价({last_px:.4f})已击穿新止损({new_sl:.4f})，已直接保护性平仓"
+            return res
+
+        # 2) 严格先挂新止损单成功，再撤旧止损单
+        new_sl_oid = self._place_stop_loss_with_retry(
+            symbol, pos_qty, new_sl, spec, sl_working_type, sl_price_protect, max_retry=3
+        )
+        if old_sl_order_id:
+            try:
+                self._signed_request("DELETE", "/fapi/v1/order", {"symbol": symbol, "orderId": old_sl_order_id})
+            except BinanceAPIError as e:
+                if e.code != -2011:  # Unknown order (already filled/canceled)
+                    logger.warning("撤销旧止损单 %s 异常: %s", old_sl_order_id, e)
+
+        return ExecutionResult(
+            success=True,
+            symbol=symbol,
+            action="TRAIL_UPDATE",
+            sl_order_id=new_sl_oid,
+            message=f"原子移损成功: 新SL={new_sl:.4f} (新单{new_sl_oid}, 已撤旧单{old_sl_order_id})",
+        )
+
+    def close_position_protective(
+        self,
+        symbol: str,
+        pos_qty: float,
+        spec: ContractSpec,
+        exit_slippage_pct: float = 0.0015,
+    ) -> ExecutionResult:
+        self.cancel_all_orders(symbol)
+        bid1, _ = self.get_book_ticker(symbol)
+        lim_px = bid1 * (1.0 - exit_slippage_pct)
+        resp = self._signed_request(
+            "POST",
+            "/fapi/v1/order",
+            {
+                "symbol": symbol,
+                "side": "SELL",
+                "type": "LIMIT",
+                "timeInForce": "IOC",
+                "quantity": self._fmt(pos_qty, spec.step_size),
+                "price": self._fmt(lim_px, spec.tick_size),
+                "reduceOnly": "true",
+                "newClientOrderId": self._cid("CLS", symbol),
+            },
+        )
+        exec_q = float(resp.get("executedQty", 0.0))
+        avg_px = float(resp.get("avgPrice", 0.0)) or lim_px
+        rem = floor_to_step(pos_qty - exec_q, spec.step_size)
+        if rem >= spec.min_qty:
+            time.sleep(1.5)
+            m_resp = self._signed_request(
+                "POST",
+                "/fapi/v1/order",
+                {
+                    "symbol": symbol,
+                    "side": "SELL",
+                    "type": "MARKET",
+                    "quantity": self._fmt(rem, spec.step_size),
+                    "reduceOnly": "true",
+                    "newClientOrderId": self._cid("CLSM", symbol),
+                },
+            )
+            m_q = float(m_resp.get("executedQty", 0.0)) or rem
+            m_px = float(m_resp.get("avgPrice", 0.0)) or bid1
+            avg_px = (avg_px * exec_q + m_px * m_q) / max(1e-9, exec_q + m_q)
+            exec_q += m_q
+
+        return ExecutionResult(
+            success=True,
+            symbol=symbol,
+            action="CLOSE",
+            filled_qty=exec_q,
+            avg_price=avg_px,
+            message="保护性平仓完成",
+        )
+
+    def cancel_all_orders(self, symbol: str) -> None:
+        self._signed_request("DELETE", "/fapi/v1/allOpenOrders", {"symbol": symbol})

@@ -1,0 +1,167 @@
+"""纸面模拟交易所适配器（复用币安真实公开盘口与精度，虚拟账本存本地 SQLite）。"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Dict, List, Optional, Tuple
+
+from bot.core.models import AccountSnapshot, ContractSpec, ExecutionResult
+from bot.exchange.base import BrokerAdapter
+from bot.exchange.binance_futures import BinanceFuturesAdapter
+from bot.storage.state_db import StateDB
+
+
+class PaperBrokerAdapter(BrokerAdapter):
+    """第 1 阶段纸面模拟撮合器：真实行情盘口 + 本地虚拟成交账本。"""
+
+    def __init__(self, db: StateDB, public_client: BinanceFuturesAdapter, initial_equity: float = 1000.0) -> None:
+        self.db = db
+        self.public = public_client
+        self.initial_equity = initial_equity
+        if not self.db.get_state("paper_wallet_balance"):
+            self.db.set_state("paper_wallet_balance", f"{initial_equity:.6f}")
+
+    def _wallet_balance(self) -> float:
+        return float(self.db.get_state("paper_wallet_balance", str(self.initial_equity)))
+
+    def _add_wallet_pnl(self, delta: float) -> None:
+        bal = self._wallet_balance() + delta
+        self.db.set_state("paper_wallet_balance", f"{bal:.6f}")
+
+    def get_contract_specs(self, symbols: Optional[List[str]] = None) -> Dict[str, ContractSpec]:
+        return self.public.get_contract_specs(symbols)
+
+    def get_24h_quote_volumes(self) -> Dict[str, float]:
+        return self.public.get_24h_quote_volumes()
+
+    def get_book_ticker(self, symbol: str) -> Tuple[float, float]:
+        return self.public.get_book_ticker(symbol)
+
+    def get_last_price(self, symbol: str) -> float:
+        return self.public.get_last_price(symbol)
+
+    def get_account_snapshot(self) -> AccountSnapshot:
+        open_pos = self.db.get_open_positions()
+        total_notional = 0.0
+        upnl = 0.0
+        for sym, p in open_pos.items():
+            try:
+                px = self.get_last_price(sym)
+            except Exception:
+                px = p.entry_price
+            total_notional += p.qty * px
+            upnl += (px - p.entry_price) * p.qty
+        bal = self._wallet_balance()
+        return AccountSnapshot(
+            total_margin_balance=bal + upnl,
+            available_balance=max(0.0, bal + upnl - total_notional / 5.0),
+            unrealized_pnl=upnl,
+            total_notional=total_notional,
+            open_positions_count=len(open_pos),
+        )
+
+    def get_exchange_positions(self) -> Dict[str, Dict]:
+        open_pos = self.db.get_open_positions()
+        out: Dict[str, Dict] = {}
+        for sym, p in open_pos.items():
+            try:
+                px = self.get_last_price(sym)
+            except Exception:
+                px = p.entry_price
+            out[sym] = {
+                "qty": p.qty,
+                "entryPrice": p.entry_price,
+                "unRealizedProfit": (px - p.entry_price) * p.qty,
+                "notional": p.qty * px,
+                "markPrice": px,
+            }
+        return out
+
+    def get_open_orders(self, symbol: Optional[str] = None) -> List[Dict]:
+        open_pos = self.db.get_open_positions()
+        orders: List[Dict] = []
+        for sym, p in open_pos.items():
+            if symbol and sym != symbol:
+                continue
+            if p.sl_order_id:
+                orders.append({"symbol": sym, "orderId": p.sl_order_id, "type": "STOP_MARKET", "stopPrice": p.cur_sl})
+            if p.tp_order_id and p.tp_price:
+                orders.append({"symbol": sym, "orderId": p.tp_order_id, "type": "LIMIT", "price": p.tp_price})
+        return orders
+
+    def ensure_account_settings(self, symbol: str, leverage: int = 5, margin_type: str = "CROSSED") -> None:
+        return None
+
+    def open_position_with_protection(
+        self,
+        symbol: str,
+        engine: str,
+        qty: float,
+        initial_sl: float,
+        spec: ContractSpec,
+        entry_slippage_pct: float = 0.0015,
+        retry_slippage_pct: float = 0.0025,
+        pull_tp_r: float = 2.5,
+        sl_working_type: str = "CONTRACT_PRICE",
+        sl_price_protect: bool = True,
+    ) -> ExecutionResult:
+        _, ask1 = self.get_book_ticker(symbol)
+        fee = ask1 * qty * 0.0005
+        self._add_wallet_pnl(-fee)
+        oid = f"PAPER_ENT_{uuid.uuid4().hex[:8]}"
+        sl_oid = f"PAPER_SL_{uuid.uuid4().hex[:8]}"
+        tp_oid = f"PAPER_TP_{uuid.uuid4().hex[:8]}" if engine == "B" else ""
+        return ExecutionResult(
+            success=True,
+            symbol=symbol,
+            action="PAPER_OPEN",
+            filled_qty=qty,
+            avg_price=ask1,
+            order_id=oid,
+            sl_order_id=sl_oid,
+            tp_order_id=tp_oid,
+            message=f"[纸面模拟] 按实时卖一价 {ask1:.4f} 成交并挂原生止损 {initial_sl:.4f}",
+        )
+
+    def replace_stop_loss_atomic(
+        self,
+        symbol: str,
+        pos_qty: float,
+        old_sl_order_id: str,
+        new_sl: float,
+        spec: ContractSpec,
+        sl_working_type: str = "CONTRACT_PRICE",
+        sl_price_protect: bool = True,
+    ) -> ExecutionResult:
+        new_oid = f"PAPER_SL_{uuid.uuid4().hex[:8]}"
+        return ExecutionResult(
+            success=True,
+            symbol=symbol,
+            action="PAPER_TRAIL_UPDATE",
+            sl_order_id=new_oid,
+            message=f"[纸面模拟] 原子移损成功: 新SL={new_sl:.4f}",
+        )
+
+    def close_position_protective(
+        self,
+        symbol: str,
+        pos_qty: float,
+        spec: ContractSpec,
+        exit_slippage_pct: float = 0.0015,
+    ) -> ExecutionResult:
+        bid1, _ = self.get_book_ticker(symbol)
+        pos = self.db.get_open_positions().get(symbol)
+        if pos:
+            pnl = (bid1 - pos.entry_price) * pos_qty - bid1 * pos_qty * 0.0005
+            self._add_wallet_pnl(pnl)
+        return ExecutionResult(
+            success=True,
+            symbol=symbol,
+            action="PAPER_CLOSE",
+            filled_qty=pos_qty,
+            avg_price=bid1,
+            message=f"[纸面模拟] 按实时买一价 {bid1:.4f} 平仓",
+        )
+
+    def cancel_all_orders(self, symbol: str) -> None:
+        return None

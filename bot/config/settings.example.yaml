@@ -1,0 +1,64 @@
+# SOP_US_v3B 机器人配置文件模板（复制为 settings.yaml 后使用，密钥请放 bot/.env）
+execution:
+  # 运行模式: paper (纸面模拟) | semi_auto (Telegram点按钮确认开仓) | live (全自动实盘)
+  mode: "paper"
+  entry_slippage_pct: 0.0015
+  entry_retry_slippage_pct: 0.0025
+  exit_slippage_pct: 0.0015
+  # 止损触发价格类型: CONTRACT_PRICE (最新成交价) 或 MARK_PRICE (标记价)
+  sl_working_type: "CONTRACT_PRICE"
+  sl_price_protect: true
+  semi_auto_timeout_minutes: 30
+
+capital:
+  # 灰度阶段设为 1000.0，正式起步改为 10000.0，设为 0 表示按子账号全额净值复利
+  capital_cap_usdt: 1000.0
+  paper_initial_equity: 1000.0
+  risk_per_trade: 0.01
+  max_single_notional_pct: 0.35
+  max_total_leverage: 2.5
+  account_leverage: 5
+  margin_type: "CROSSED"
+  max_dd_breaker_pct: 0.15
+  # 小资金防精度畸变保护区间 (实际单笔风险占 1R 的允许比例)
+  min_risk_ratio: 0.50
+  max_risk_ratio: 1.35
+
+strategy_us_v3b:
+  min_atr_pct: 2.5
+  dc_len: 40
+  dc_sl_atr: 2.0
+  dc_trail_atr: 3.5
+  pull_rsi_cut: 40.0
+  pull_tp_r: 2.5
+  c_rsi2_thr: 5.0
+  c_sl_atr: 3.0
+  c_max_hold: 10
+  vix_warn_thr: 28.0
+  cooldown_bars: 3
+  max_total_slots: 8
+  cap_a: 4
+  cap_b: 2
+  cap_c: 2
+  anti_merge: true
+
+liquidity:
+  min_24h_vol_usdt: 5000000.0
+  max_spread_pct: 0.0025
+
+market_data:
+  history_range: "2y"
+  # 严格锁定美股常规正盘 RTH (09:30-16:00 ET)，免疫 23/5 夜盘噪声
+  include_pre_post: false
+  dual_source_max_diff_pct: 0.003
+  request_delay_sec: 0.18
+  cache_dir: "bot/data/ohlcv_cache"
+
+network:
+  # 本地 Windows 开发期走代理；海外 VPS（东京/新加坡）部署时请留空 ""
+  proxy_url: "http://127.0.0.1:7897"
+  timeout_sec: 20
+
+storage:
+  db_path: "bot/data/sop_bot.db"
+  log_dir: "bot/logs"

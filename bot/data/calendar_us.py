@@ -1,0 +1,131 @@
+"""美股 NYSE 官方交易日历与美东夏/冬令时转换（纯 Python 零编译依赖）。"""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta
+from typing import Set
+from zoneinfo import ZoneInfo
+
+ET_TZ = ZoneInfo("America/New_York")
+BJT_TZ = ZoneInfo("Asia/Shanghai")
+
+
+def _easter_sunday(year: int) -> date:
+    """Meeus/Jones/Butcher 算法计算公历复活节周日（用于推导耶稣受难日 Good Friday）。"""
+    a = year % 19
+    b = year // 100
+    c = year % 100
+    d = b // 4
+    e = b % 4
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i = c // 4
+    k = c % 4
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    month = (h + l - 7 * m + 114) // 31
+    day = ((h + l - 7 * m + 114) % 31) + 1
+    return date(year, month, day)
+
+
+def _observed(d: date) -> date:
+    """美股法定节假日顺延规则：周六休周五，周日休周一。"""
+    if d.weekday() == 5:  # Saturday
+        return d - timedelta(days=1)
+    if d.weekday() == 6:  # Sunday
+        return d + timedelta(days=1)
+    return d
+
+
+def _nth_weekday(year: int, month: int, weekday: int, n: int) -> date:
+    """某月第 n 个星期几（weekday: 0=Mon..6=Sun）。"""
+    first = date(year, month, 1)
+    diff = (weekday - first.weekday()) % 7
+    return first + timedelta(days=diff + (n - 1) * 7)
+
+
+def _last_weekday(year: int, month: int, weekday: int) -> date:
+    """某月最后一个星期几。"""
+    if month == 12:
+        last = date(year, 12, 31)
+    else:
+        last = date(year, month + 1, 1) - timedelta(days=1)
+    diff = (last.weekday() - weekday) % 7
+    return last - timedelta(days=diff)
+
+
+def nyse_holidays(year: int) -> Set[date]:
+    """返回指定年份的 NYSE 法定全天休市日集合。"""
+    hols: Set[date] = set()
+    # 元旦（若次年 1 月 1 日是周六，则在当年 12 月 31 日观察，此处按当年处理）
+    hols.add(_observed(date(year, 1, 1)))
+    if date(year + 1, 1, 1).weekday() == 5:
+        hols.add(date(year, 12, 31))
+    # 马丁路德金日：1 月第 3 个周一
+    hols.add(_nth_weekday(year, 1, 0, 3))
+    # 总统日：2 月第 3 个周一
+    hols.add(_nth_weekday(year, 2, 0, 3))
+    # 耶稣受难日：复活节前 2 天（周五）
+    hols.add(_easter_sunday(year) - timedelta(days=2))
+    # 阵亡将士纪念日：5 月最后一个周一
+    hols.add(_last_weekday(year, 5, 0))
+    # 六月节（2022 年起正式成为 NYSE 假日）
+    if year >= 2022:
+        hols.add(_observed(date(year, 6, 19)))
+    # 独立日：7 月 4 日
+    hols.add(_observed(date(year, 7, 4)))
+    # 劳动节：9 月第 1 个周一
+    hols.add(_nth_weekday(year, 9, 0, 1))
+    # 感恩节：11 月第 4 个周四
+    hols.add(_nth_weekday(year, 11, 3, 4))
+    # 圣诞节：12 月 25 日
+    hols.add(_observed(date(year, 12, 25)))
+    return hols
+
+
+def is_nyse_trading_day(d: date) -> bool:
+    """判断给定美东日期是否为 NYSE 常规交易日。"""
+    if d.weekday() >= 5:
+        return False
+    return d not in nyse_holidays(d.year)
+
+
+def is_nyse_early_close(d: date) -> bool:
+    """判断是否为美股 13:00 ET 早收盘日（感恩节次日、独立日前一日、圣诞节前一日）。"""
+    if not is_nyse_trading_day(d):
+        return False
+    thanksgiving = _nth_weekday(d.year, 11, 3, 4)
+    if d == thanksgiving + timedelta(days=1):
+        return True
+    if d == date(d.year, 7, 3) and d.weekday() < 5:
+        return True
+    if d == date(d.year, 12, 24) and d.weekday() < 5:
+        return True
+    return False
+
+
+def next_trading_day(d: date) -> date:
+    """返回 d 之后的下一个 NYSE 交易日。"""
+    cur = d + timedelta(days=1)
+    while not is_nyse_trading_day(cur):
+        cur += timedelta(days=1)
+    return cur
+
+
+def prev_trading_day(d: date) -> date:
+    """返回 d 之前的上一个 NYSE 交易日。"""
+    cur = d - timedelta(days=1)
+    while not is_nyse_trading_day(cur):
+        cur -= timedelta(days=1)
+    return cur
+
+
+def now_et() -> datetime:
+    """当前美东时间（自动适配夏令时/冬令时）。"""
+    return datetime.now(tz=ET_TZ)
+
+
+def now_bjt() -> datetime:
+    """当前北京时间。"""
+    return datetime.now(tz=BJT_TZ)

@@ -1,0 +1,345 @@
+"""SQLite WAL 本地持久化状态库：持仓元数据、待执行信号队列、历史账本、净值高水位与审计日志。"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from bot.core.models import PositionRecord, SignalCandidate
+
+
+def _utc_now() -> str:
+    return datetime.now(tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class StateDB:
+    """线程安全、WAL 模式的轻量状态数据库。"""
+
+    def __init__(self, db_path: str = "bot/data/sop_bot.db") -> None:
+        self.db_path = Path(db_path)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._init_schema()
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(str(self.db_path), timeout=15.0)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA foreign_keys=ON;")
+        return conn
+
+    def _init_schema(self) -> None:
+        with self._connect() as conn:
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS positions (
+                    symbol TEXT PRIMARY KEY,
+                    cn_name TEXT NOT NULL,
+                    engine TEXT NOT NULL,
+                    qty REAL NOT NULL,
+                    entry_price REAL NOT NULL,
+                    initial_sl REAL NOT NULL,
+                    cur_sl REAL NOT NULL,
+                    tp_price REAL,
+                    peak_fav REAL NOT NULL,
+                    sl_order_id TEXT NOT NULL DEFAULT '',
+                    tp_order_id TEXT NOT NULL DEFAULT '',
+                    entry_date TEXT NOT NULL,
+                    hold_days INTEGER NOT NULL DEFAULT 0,
+                    pending_exit INTEGER NOT NULL DEFAULT 0,
+                    pending_exit_reason TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'OPEN',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS pending_signals (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    signal_date TEXT NOT NULL,
+                    exec_date TEXT NOT NULL,
+                    symbol TEXT NOT NULL,
+                    cn_name TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    engine TEXT NOT NULL,
+                    signal_close REAL NOT NULL,
+                    initial_sl REAL NOT NULL,
+                    atr14 REAL NOT NULL,
+                    atr_pct REAL NOT NULL,
+                    rs63 REAL NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'PENDING',
+                    approval_status TEXT NOT NULL DEFAULT 'AUTO',
+                    reason TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    UNIQUE(signal_date, symbol, engine)
+                );
+
+                CREATE TABLE IF NOT EXISTS trade_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    symbol TEXT NOT NULL,
+                    cn_name TEXT NOT NULL,
+                    engine TEXT NOT NULL,
+                    entry_date TEXT NOT NULL,
+                    exit_date TEXT NOT NULL,
+                    entry_price REAL NOT NULL,
+                    exit_price REAL NOT NULL,
+                    initial_sl REAL NOT NULL,
+                    qty REAL NOT NULL,
+                    gross_pnl_usdt REAL NOT NULL,
+                    fee_usdt REAL NOT NULL,
+                    funding_usdt REAL NOT NULL,
+                    net_pnl_usdt REAL NOT NULL,
+                    net_r REAL NOT NULL,
+                    exit_reason TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS equity_snapshots (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ts TEXT NOT NULL,
+                    real_equity REAL NOT NULL,
+                    effective_equity REAL NOT NULL,
+                    peak_equity REAL NOT NULL,
+                    dd_pct REAL NOT NULL,
+                    total_notional REAL NOT NULL,
+                    leverage REAL NOT NULL,
+                    active_count INTEGER NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS bot_state (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS audit_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ts TEXT NOT NULL,
+                    event_type TEXT NOT NULL,
+                    symbol TEXT NOT NULL DEFAULT '',
+                    payload_json TEXT NOT NULL,
+                    result_json TEXT NOT NULL
+                );
+                """
+            )
+
+    # --- bot_state ---
+    def get_state(self, key: str, default: str = "") -> str:
+        with self._connect() as conn:
+            row = conn.execute("SELECT value FROM bot_state WHERE key = ?", (key,)).fetchone()
+            return str(row["value"]) if row else default
+
+    def set_state(self, key: str, value: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO bot_state(key, value, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at
+                """,
+                (key, value, _utc_now()),
+            )
+
+    def is_paused(self) -> bool:
+        return self.get_state("paused", "0") == "1"
+
+    def set_paused(self, paused: bool) -> None:
+        self.set_state("paused", "1" if paused else "0")
+
+    def get_peak_equity(self, fallback: float) -> float:
+        raw = self.get_state("peak_equity", "")
+        if not raw:
+            self.set_state("peak_equity", f"{fallback:.6f}")
+            return fallback
+        return max(float(raw), fallback)
+
+    def update_peak_equity(self, equity: float) -> float:
+        cur = self.get_peak_equity(equity)
+        if equity > cur:
+            self.set_state("peak_equity", f"{equity:.6f}")
+            return equity
+        return cur
+
+    # --- positions ---
+    def get_open_positions(self) -> Dict[str, PositionRecord]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT * FROM positions WHERE status = 'OPEN'").fetchall()
+        res: Dict[str, PositionRecord] = {}
+        for r in rows:
+            res[r["symbol"]] = PositionRecord(
+                symbol=r["symbol"],
+                cn_name=r["cn_name"],
+                engine=r["engine"],
+                qty=float(r["qty"]),
+                entry_price=float(r["entry_price"]),
+                initial_sl=float(r["initial_sl"]),
+                cur_sl=float(r["cur_sl"]),
+                tp_price=float(r["tp_price"]) if r["tp_price"] is not None else None,
+                peak_fav=float(r["peak_fav"]),
+                sl_order_id=r["sl_order_id"],
+                tp_order_id=r["tp_order_id"],
+                entry_date=r["entry_date"],
+                hold_days=int(r["hold_days"]),
+                pending_exit=bool(r["pending_exit"]),
+                pending_exit_reason=r["pending_exit_reason"],
+                status=r["status"],
+            )
+        return res
+
+    def upsert_position(self, pos: PositionRecord) -> None:
+        now = _utc_now()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO positions(
+                    symbol, cn_name, engine, qty, entry_price, initial_sl, cur_sl, tp_price,
+                    peak_fav, sl_order_id, tp_order_id, entry_date, hold_days,
+                    pending_exit, pending_exit_reason, status, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(symbol) DO UPDATE SET
+                    cn_name=excluded.cn_name, engine=excluded.engine, qty=excluded.qty,
+                    entry_price=excluded.entry_price, initial_sl=excluded.initial_sl,
+                    cur_sl=excluded.cur_sl, tp_price=excluded.tp_price, peak_fav=excluded.peak_fav,
+                    sl_order_id=excluded.sl_order_id, tp_order_id=excluded.tp_order_id,
+                    entry_date=excluded.entry_date, hold_days=excluded.hold_days,
+                    pending_exit=excluded.pending_exit, pending_exit_reason=excluded.pending_exit_reason,
+                    status=excluded.status, updated_at=excluded.updated_at
+                """,
+                (
+                    pos.symbol, pos.cn_name, pos.engine, pos.qty, pos.entry_price,
+                    pos.initial_sl, pos.cur_sl, pos.tp_price, pos.peak_fav,
+                    pos.sl_order_id, pos.tp_order_id, pos.entry_date, pos.hold_days,
+                    1 if pos.pending_exit else 0, pos.pending_exit_reason,
+                    pos.status, now, now,
+                ),
+            )
+
+    def mark_position_closed(self, symbol: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE positions SET status='CLOSED', pending_exit=0, updated_at=? WHERE symbol=?",
+                (_utc_now(), symbol),
+            )
+
+    def increment_hold_days(self, symbol: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE positions SET hold_days = hold_days + 1, updated_at=? WHERE symbol=? AND status='OPEN'",
+                (_utc_now(), symbol),
+            )
+
+    # --- pending_signals ---
+    def save_pending_signals(
+        self,
+        candidates: List[SignalCandidate],
+        exec_date: str,
+        approval_status: str = "AUTO",
+    ) -> int:
+        now = _utc_now()
+        inserted = 0
+        with self._connect() as conn:
+            for c in candidates:
+                cur = conn.execute(
+                    """
+                    INSERT OR IGNORE INTO pending_signals(
+                        signal_date, exec_date, symbol, cn_name, category, engine,
+                        signal_close, initial_sl, atr14, atr_pct, rs63,
+                        status, approval_status, reason, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?)
+                    """,
+                    (
+                        c.signal_date, exec_date, c.symbol, c.cn_name, c.category, c.engine,
+                        c.signal_close, c.initial_sl, c.atr14, c.atr_pct, c.rs63,
+                        approval_status, c.reason, now,
+                    ),
+                )
+                inserted += cur.rowcount
+        return inserted
+
+    def get_pending_signals(self, exec_date: str) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM pending_signals WHERE exec_date = ? AND status = 'PENDING' ORDER BY rs63 DESC",
+                (exec_date,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def update_pending_signal_status(self, sig_id: int, status: str, reason: str = "") -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE pending_signals SET status = ?, reason = CASE WHEN ? != '' THEN ? ELSE reason END WHERE id = ?",
+                (status, reason, reason, sig_id),
+            )
+
+    def set_signal_approval(self, sig_id: int, approval_status: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE pending_signals SET approval_status = ? WHERE id = ?",
+                (approval_status, sig_id),
+            )
+
+    # --- trade_history / equity_snapshots / audit_logs ---
+    def record_trade_history(
+        self,
+        pos: PositionRecord,
+        exit_date: str,
+        exit_price: float,
+        fee_usdt: float,
+        funding_usdt: float,
+        exit_reason: str,
+    ) -> float:
+        gross = (exit_price - pos.entry_price) * pos.qty
+        net = gross - fee_usdt - funding_usdt
+        risk_usd = max(1e-9, (pos.entry_price - pos.initial_sl) * pos.qty)
+        net_r = net / risk_usd
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO trade_history(
+                    symbol, cn_name, engine, entry_date, exit_date, entry_price, exit_price,
+                    initial_sl, qty, gross_pnl_usdt, fee_usdt, funding_usdt,
+                    net_pnl_usdt, net_r, exit_reason, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    pos.symbol, pos.cn_name, pos.engine, pos.entry_date, exit_date,
+                    pos.entry_price, exit_price, pos.initial_sl, pos.qty,
+                    gross, fee_usdt, funding_usdt, net, net_r, exit_reason, _utc_now(),
+                ),
+            )
+        return net_r
+
+    def record_equity_snapshot(
+        self,
+        real_equity: float,
+        effective_equity: float,
+        peak_equity: float,
+        dd_pct: float,
+        total_notional: float,
+        active_count: int,
+    ) -> None:
+        lev = (total_notional / real_equity) if real_equity > 0 else 0.0
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO equity_snapshots(
+                    ts, real_equity, effective_equity, peak_equity, dd_pct,
+                    total_notional, leverage, active_count
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (_utc_now(), real_equity, effective_equity, peak_equity, dd_pct, total_notional, lev, active_count),
+            )
+
+    def log_audit(self, event_type: str, symbol: str, payload: Any, result: Any) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO audit_logs(ts, event_type, symbol, payload_json, result_json) VALUES (?, ?, ?, ?, ?)",
+                (
+                    _utc_now(),
+                    event_type,
+                    symbol,
+                    json.dumps(payload, ensure_ascii=False, default=str),
+                    json.dumps(result, ensure_ascii=False, default=str),
+                ),
+            )

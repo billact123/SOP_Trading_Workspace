@@ -1,0 +1,18 @@
+services:
+  sop-us-v3b-bot:
+    build:
+      context: ../..
+      dockerfile: bot/deploy/Dockerfile
+    container_name: sop-us-v3b-bot
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    volumes:
+      - ../config/settings.yaml:/app/bot/config/settings.yaml:ro
+      - ../data:/app/bot/data
+      - ../logs:/app/bot/logs
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
