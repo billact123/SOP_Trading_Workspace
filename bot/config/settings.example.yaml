@@ -55,6 +55,9 @@ liquidity:
   max_spread_pct: 0.0025
 
 market_data:
+  # 数据源路由: auto (有 TWELVEDATA_API_KEY 优先 TwelveData + 美联储 FRED VIX, 否则回退 Yahoo) | twelvedata | yahoo
+  provider: "auto"
+  twelvedata_rpm: 8
   history_range: "2y"
   # 严格锁定美股常规正盘 RTH (09:30-16:00 ET)，免疫 23/5 夜盘噪声
   include_pre_post: false

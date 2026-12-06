@@ -39,6 +39,7 @@ if [ ! -f "${REPO_ROOT}/bot/.env" ]; then
   cat > "${REPO_ROOT}/bot/.env" <<'EOF'
 BINANCE_API_KEY=请填入币安独立子账号API_KEY
 BINANCE_API_SECRET=请填入币安独立子账号API_SECRET
+TWELVEDATA_API_KEY=请填入免费TwelveData_API_Key
 TELEGRAM_BOT_TOKEN=请填入你的Telegram_Bot_Token
 TELEGRAM_CHAT_ID=请填入你的Telegram_Chat_ID
 EOF

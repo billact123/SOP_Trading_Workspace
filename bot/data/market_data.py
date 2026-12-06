@@ -27,6 +27,8 @@ class MarketDataFetcher:
 
     YAHOO_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{ticker}"
     STOOQ_URL = "https://stooq.com/q/d/l/?s={stooq}&i=d"
+    TWELVEDATA_URL = "https://api.twelvedata.com/time_series"
+    FRED_VIX_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=VIXCLS"
 
     def __init__(
         self,
@@ -37,12 +39,19 @@ class MarketDataFetcher:
         dual_source_max_diff_pct: float = 0.003,
         request_delay_sec: float = 0.18,
         cache_dir: str = "bot/data/ohlcv_cache",
+        provider: str = "auto",
+        twelvedata_api_key: str = "",
+        twelvedata_rpm: int = 8,
     ) -> None:
         self.timeout_sec = timeout_sec
         self.history_range = history_range
         self.include_pre_post = include_pre_post
         self.dual_source_max_diff_pct = dual_source_max_diff_pct
         self.request_delay_sec = request_delay_sec
+        self.provider = (provider or "auto").strip().lower()
+        self.twelvedata_api_key = (twelvedata_api_key or os.getenv("TWELVEDATA_API_KEY", "")).strip()
+        self.twelvedata_rpm = max(1, int(twelvedata_rpm))
+        self._td_req_times: List[float] = []
         self.cache_dir = Path(cache_dir)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self._stooq_consec_fail = 0
@@ -163,20 +172,189 @@ class MarketDataFetcher:
             logger.warning("Stooq 备源拉取 %s 异常（降级仅用主源）: %s", stooq_ticker, exc)
             return None
 
+    @staticmethod
+    def _normalize_twelvedata_symbol(ticker: str) -> str:
+        t = (ticker or "").strip()
+        if t == "^VIX":
+            return "VIX"
+        return t.lstrip("^").replace("-", ".")
+
+    def _wait_twelvedata_slot(self) -> None:
+        if self.twelvedata_rpm <= 0:
+            return
+        now = time.monotonic()
+        self._td_req_times = [ts for ts in self._td_req_times if (now - ts) < 61.0]
+        if len(self._td_req_times) >= self.twelvedata_rpm:
+            wait_sec = 61.5 - (now - self._td_req_times[0])
+            if wait_sec > 0:
+                logger.info("TwelveData 免费额度限流保护，等待 %.1fs...", wait_sec)
+                time.sleep(wait_sec)
+            now = time.monotonic()
+            self._td_req_times = [ts for ts in self._td_req_times if (now - ts) < 61.0]
+        self._td_req_times.append(time.monotonic())
+
+    def fetch_twelvedata_daily(self, ticker: str, outputsize: int = 360) -> List[Bar]:
+        """从 Twelve Data 官方 REST API 拉取美股/ETF 日线 OHLCV（自动处理每分钟额度窗口与时间正序）。"""
+        if not self.twelvedata_api_key:
+            raise RuntimeError("未配置 TWELVEDATA_API_KEY")
+        sym = self._normalize_twelvedata_symbol(ticker)
+        params = {
+            "symbol": sym,
+            "interval": "1day",
+            "outputsize": outputsize,
+            "apikey": self.twelvedata_api_key,
+            "format": "JSON",
+        }
+        last_err: Optional[Exception] = None
+        for attempt in range(1, 4):
+            try:
+                self._wait_twelvedata_slot()
+                resp = self.session.get(self.TWELVEDATA_URL, params=params, timeout=self.timeout_sec)
+                if resp.status_code == 429:
+                    time.sleep(62.0)
+                    continue
+                resp.raise_for_status()
+                data = resp.json()
+                if data.get("status") == "error":
+                    msg = str(data.get("message", ""))
+                    code = int(data.get("code") or 0)
+                    if code == 429 or "credits for the current minute" in msg.lower():
+                        logger.warning("TwelveData 触发分钟额度限制(%s)，等待 62s 重试...", sym)
+                        time.sleep(62.0)
+                        continue
+                    raise RuntimeError(f"TwelveData 返回错误({sym}): {msg}")
+
+                values = data.get("values") or []
+                if not values:
+                    raise ValueError(f"TwelveData 返回空数据: {sym}")
+
+                bars: List[Bar] = []
+                seen_dates = set()
+                for row in reversed(values):
+                    dstr = str(row.get("datetime", "")).strip()[:10]
+                    if not dstr or dstr in seen_dates:
+                        continue
+                    try:
+                        o = float(row["open"])
+                        h = float(row["high"])
+                        l = float(row["low"])
+                        c = float(row["close"])
+                        v = float(row.get("volume") or 0.0)
+                    except (KeyError, TypeError, ValueError):
+                        continue
+                    if c <= 0:
+                        continue
+                    dt = datetime.strptime(dstr, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+                    ts_ms = int(dt.timestamp() * 1000)
+                    seen_dates.add(dstr)
+                    bars.append(
+                        Bar(
+                            open_time_ms=ts_ms,
+                            close_time_ms=ts_ms + 86399999,
+                            date_str=dstr,
+                            year=dt.year,
+                            open=o,
+                            high=h,
+                            low=l,
+                            close=c,
+                            volume=v,
+                        )
+                    )
+                if not bars:
+                    raise ValueError(f"TwelveData 解析出 0 根有效日线: {sym}")
+                self._save_cache(ticker, bars)
+                return bars
+            except RuntimeError:
+                raise
+            except Exception as exc:
+                last_err = exc
+                time.sleep(1.0 * attempt)
+        raise RuntimeError(f"TwelveData 拉取 {sym} 失败: {last_err}")
+
+    def fetch_fred_vix_daily(self, max_rows: int = 400) -> List[Bar]:
+        """从美国美联储 FRED 官方公开源拉取 CBOE VIX 日线收盘序列 (VIXCLS)。"""
+        resp = self.session.get(self.FRED_VIX_URL, timeout=self.timeout_sec)
+        resp.raise_for_status()
+        reader = csv.DictReader(io.StringIO(resp.text))
+        bars: List[Bar] = []
+        seen_dates = set()
+        for row in reader:
+            dstr = (row.get("observation_date") or row.get("DATE") or "").strip()[:10]
+            raw_val = (row.get("VIXCLS") or "").strip()
+            if not dstr or not raw_val or raw_val == "." or dstr in seen_dates:
+                continue
+            try:
+                val = float(raw_val)
+            except ValueError:
+                continue
+            if val <= 0:
+                continue
+            dt = datetime.strptime(dstr, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+            ts_ms = int(dt.timestamp() * 1000)
+            seen_dates.add(dstr)
+            bars.append(
+                Bar(
+                    open_time_ms=ts_ms,
+                    close_time_ms=ts_ms + 86399999,
+                    date_str=dstr,
+                    year=dt.year,
+                    open=val,
+                    high=val,
+                    low=val,
+                    close=val,
+                    volume=0.0,
+                )
+            )
+        if not bars:
+            raise RuntimeError("FRED VIXCLS 返回 0 根有效日线")
+        bars = bars[-max_rows:]
+        self._save_cache("^VIX", bars)
+        return bars
+
     def fetch_and_validate(
         self,
         yahoo_ticker: str,
         stooq_ticker: str = "",
         strict_vix_range: bool = False,
     ) -> Tuple[List[Bar], str]:
-        """拉取主源并执行双源收盘价交叉校验，返回 (bars, 校验说明)。"""
-        bars = self.fetch_yahoo_daily(yahoo_ticker)
-        latest = bars[-1]
+        """拉取主源并执行合理性/双源校验，返回 (bars, 校验说明)。"""
+        use_td = bool(self.twelvedata_api_key) and self.provider in ("auto", "twelvedata")
 
         if strict_vix_range:
+            bars: Optional[List[Bar]] = None
+            src = ""
+            errs: List[str] = []
+            if use_td:
+                try:
+                    bars = self.fetch_twelvedata_daily(yahoo_ticker)
+                    src = "TwelveData"
+                except Exception as exc:
+                    errs.append(f"TwelveData:{exc}")
+            if bars is None and self.provider != "yahoo":
+                try:
+                    bars = self.fetch_fred_vix_daily()
+                    src = "FRED"
+                except Exception as exc:
+                    errs.append(f"FRED:{exc}")
+            if bars is None:
+                try:
+                    bars = self.fetch_yahoo_daily(yahoo_ticker)
+                    src = "Yahoo"
+                except Exception as exc:
+                    errs.append(f"Yahoo:{exc}")
+            if bars is None:
+                raise RuntimeError(f"VIX 全部数据源拉取失败: {'; '.join(errs)}")
+            latest = bars[-1]
             if not (5.0 <= latest.close <= 120.0):
                 raise DataIntegrityError(f"VIX 数值异常: {latest.close} (日期 {latest.date_str})")
-            return bars, f"VIX合理性通过({latest.close:.2f})"
+            return bars, f"VIX合理性通过({src}:{latest.close:.2f})"
+
+        if use_td:
+            bars = self.fetch_twelvedata_daily(yahoo_ticker)
+            return bars, "TwelveData官方API通过"
+
+        bars = self.fetch_yahoo_daily(yahoo_ticker)
+        latest = bars[-1]
 
         if stooq_ticker:
             st = self.fetch_stooq_latest_close(stooq_ticker)

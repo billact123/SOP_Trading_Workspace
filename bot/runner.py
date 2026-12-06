@@ -704,6 +704,8 @@ def build_engine(settings: Dict, macro_cfg: Dict, universe: List[SymbolConfig], 
         dual_source_max_diff_pct=float(md.get("dual_source_max_diff_pct", 0.003)),
         request_delay_sec=float(md.get("request_delay_sec", 0.18)),
         cache_dir=md.get("cache_dir", "bot/data/ohlcv_cache"),
+        provider=md.get("provider", "auto"),
+        twelvedata_rpm=int(md.get("twelvedata_rpm", 8)),
     )
     notifier = TelegramNotifier(proxy_url=proxy, timeout_sec=timeout)
     return SopBotEngine(settings, macro_cfg, universe, mode, db, broker, fetcher, notifier)
