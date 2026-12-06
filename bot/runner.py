@@ -33,6 +33,7 @@ from bot.core.strategy_us_v3b import StrategyUsV3B, StrategyUsV4
 from bot.data.calendar_us import ET_TZ, is_nyse_trading_day, next_trading_day, now_bjt, now_et
 from bot.data.market_data import MarketDataFetcher
 from bot.exchange.base import BrokerAdapter
+from bot.exchange.binance_equity_probe import BinanceEquityProbe
 from bot.exchange.binance_futures import BinanceFuturesAdapter
 from bot.exchange.paper_broker import PaperBrokerAdapter
 from bot.notify.telegram_bot import TelegramNotifier
@@ -861,6 +862,21 @@ def run_inspect_binance(settings: Dict, universe: List[SymbolConfig]) -> Dict:
     return out
 
 
+def run_inspect_equity(settings: Dict, universe: List[SymbolConfig]) -> Dict:
+    """只读摸底币安普通美股现货（/sapi/v1/equity/*）与 bStocks 代币化现货覆盖率及权限。"""
+    net = settings.get("network", {})
+    probe = BinanceEquityProbe(
+        api_key=os.getenv("BINANCE_API_KEY", ""),
+        api_secret=os.getenv("BINANCE_API_SECRET", ""),
+        proxy_url=net.get("proxy_url", ""),
+        timeout_sec=int(net.get("timeout_sec", 20)),
+    )
+    out_path = BOT_DIR / "data" / "binance_equity_inspect_latest.json"
+    out = probe.run_full_probe(universe, out_path=out_path)
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+    return out
+
+
 def build_engine(settings: Dict, macro_cfg: Dict, universe: List[SymbolConfig], mode_override: Optional[str] = None) -> SopBotEngine:
     mode = mode_override or settings["execution"].get("mode", "paper")
     net = settings.get("network", {})
@@ -902,7 +918,7 @@ def main() -> None:
     parser.add_argument(
         "--job",
         type=str,
-        choices=["inspect_binance", "post_close", "market_open", "watchdog", "monthly_report"],
+        choices=["inspect_binance", "inspect_equity", "post_close", "market_open", "watchdog", "monthly_report"],
         default=None,
     )
     parser.add_argument("--dry-run", action="store_true", help="只算不落库不下单")
@@ -914,6 +930,9 @@ def main() -> None:
 
     if args.job == "inspect_binance":
         run_inspect_binance(settings, universe)
+        return
+    if args.job == "inspect_equity":
+        run_inspect_equity(settings, universe)
         return
 
     engine = build_engine(settings, macro_cfg, universe, args.mode)
