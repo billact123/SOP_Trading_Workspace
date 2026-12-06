@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
-from typing import Set
+from datetime import date, datetime, time as dtime, timedelta
+from typing import Optional, Set
 from zoneinfo import ZoneInfo
 
 ET_TZ = ZoneInfo("America/New_York")
@@ -129,3 +129,28 @@ def now_et() -> datetime:
 def now_bjt() -> datetime:
     """当前北京时间。"""
     return datetime.now(tz=BJT_TZ)
+
+
+def is_nyse_rth_now(dt_et: Optional[datetime] = None) -> bool:
+    """判断美东时间是否处于 NYSE 常规正盘（09:30-16:00 ET，早收盘日 09:30-13:00 ET）。"""
+    cur = dt_et or now_et()
+    d = cur.date()
+    if not is_nyse_trading_day(d):
+        return False
+    close_t = dtime(13, 0) if is_nyse_early_close(d) else dtime(16, 0)
+    t = cur.time().replace(tzinfo=None)
+    return dtime(9, 30) <= t < close_t
+
+
+def is_us_equity_23x5_open(dt_et: Optional[datetime] = None) -> bool:
+    """判断美东时间是否处于美股 23/5 活跃交易窗口（周日 20:00 ET 至周五 20:00 ET）。"""
+    cur = dt_et or now_et()
+    wd = cur.weekday()  # 0=Mon .. 5=Sat, 6=Sun
+    t = cur.time().replace(tzinfo=None)
+    if wd == 5:  # Saturday closed
+        return False
+    if wd == 4 and t >= dtime(20, 0):  # Friday >= 20:00 ET closed
+        return False
+    if wd == 6 and t < dtime(20, 0):  # Sunday < 20:00 ET closed
+        return False
+    return True

@@ -66,7 +66,9 @@ class BinanceEquityProbe:
         base = yahoo_ticker.strip().upper().replace("-", "").replace(".", "")
         return [f"{base}BUSDT", f"{base}BUSDC"]
 
-    def _safe_get(self, path: str, params: Optional[Dict[str, Any]] = None, signed: bool = False) -> Dict[str, Any]:
+    def _safe_request(
+        self, method: str, path: str, params: Optional[Dict[str, Any]] = None, signed: bool = False
+    ) -> Dict[str, Any]:
         payload = dict(params or {})
         if signed:
             payload["recvWindow"] = self.recv_window
@@ -80,11 +82,14 @@ class BinanceEquityProbe:
             req_params = payload or None
 
         try:
-            resp = self.session.get(url, params=req_params, timeout=self.timeout_sec)
-            try:
-                data = resp.json()
-            except Exception:
-                data = {"raw": resp.text[:300]}
+            resp = self.session.request(method, url, params=req_params, timeout=self.timeout_sec)
+            if not resp.text or not resp.text.strip():
+                data: Any = {}
+            else:
+                try:
+                    data = resp.json()
+                except Exception:
+                    data = {"raw": resp.text[:300]}
             if resp.status_code >= 400:
                 code = data.get("code", resp.status_code) if isinstance(data, dict) else resp.status_code
                 msg = data.get("msg", resp.text[:200]) if isinstance(data, dict) else str(data)[:200]
@@ -92,6 +97,9 @@ class BinanceEquityProbe:
             return {"ok": True, "http_status": resp.status_code, "data": data}
         except Exception as exc:
             return {"ok": False, "http_status": 0, "error_code": "NETWORK_ERR", "error_msg": str(exc)}
+
+    def _safe_get(self, path: str, params: Optional[Dict[str, Any]] = None, signed: bool = False) -> Dict[str, Any]:
+        return self._safe_request("GET", path, params=params, signed=signed)
 
     def _sync_time(self) -> None:
         res = self._safe_get("/api/v3/time")
@@ -290,15 +298,70 @@ class BinanceEquityProbe:
             "items": items,
         }
 
+    def probe_equity_quote(self, ticker: str = "NVDA") -> Dict[str, Any]:
+        """只读探测普通美股现货实时报价接口 /sapi/v1/equity/market/quote。"""
+        res = self._safe_get("/sapi/v1/equity/market/quote", {"symbol": ticker})
+        if not res.get("ok"):
+            return {
+                "ok": False,
+                "symbol": ticker,
+                "http_status": res.get("http_status"),
+                "error_code": res.get("error_code"),
+                "error_msg": res.get("error_msg"),
+            }
+        data = res.get("data")
+        if not isinstance(data, dict) or not data.get("bidPrice"):
+            return {"ok": True, "symbol": ticker, "market_open_quote": False, "raw": data}
+        return {
+            "ok": True,
+            "symbol": ticker,
+            "market_open_quote": True,
+            "bidPrice": data.get("bidPrice"),
+            "askPrice": data.get("askPrice"),
+        }
+
+    def probe_equity_wallets(self) -> Dict[str, Any]:
+        """若已配置密钥，只读验证资金账户/现货账户/未结算余额接口可达性。"""
+        if not self.api_key or not self.api_secret:
+            return {"checked": False, "reason": "未配置密钥，跳过钱包接口探测"}
+        self._sync_time()
+        f_res = self._safe_request("POST", "/sapi/v1/asset/get-funding-asset", signed=True)
+        s_res = self._safe_request("POST", "/sapi/v3/asset/getUserAsset", signed=True)
+        u_res = self._safe_request("GET", "/sapi/v1/equity/unsettled-balance", signed=True)
+
+        def _sum_stables(res_obj: Dict[str, Any]) -> Dict[str, float]:
+            totals = {"USDC": 0.0, "USDT": 0.0}
+            if not res_obj.get("ok") or not isinstance(res_obj.get("data"), list):
+                return totals
+            for r in res_obj["data"]:
+                if isinstance(r, dict):
+                    a = str(r.get("asset", "")).upper()
+                    if a in totals:
+                        totals[a] += float(r.get("free", 0.0) or 0.0) + float(r.get("locked", 0.0) or 0.0)
+            return {k: round(v, 4) for k, v in totals.items()}
+
+        return {
+            "checked": True,
+            "funding_wallet_ok": bool(f_res.get("ok")),
+            "funding_stables": _sum_stables(f_res),
+            "spot_wallet_ok": bool(s_res.get("ok")),
+            "spot_stables": _sum_stables(s_res),
+            "unsettled_balance_ok": bool(u_res.get("ok")),
+        }
+
     def run_full_probe(self, universe: List[SymbolConfig], out_path: Optional[Path] = None) -> Dict[str, Any]:
         eq_info = self.probe_equity_exchange_info(universe)
         eq_acc = self.probe_equity_account_read()
+        eq_quote = self.probe_equity_quote("NVDA")
+        eq_wallets = self.probe_equity_wallets()
         bstocks = self.probe_bstocks_spot(universe)
 
         out = {
             "inspected_at_bjt": now_bjt().strftime("%Y-%m-%d %H:%M:%S"),
             "equity_spot": eq_info,
             "equity_account_read": eq_acc,
+            "equity_quote_sample": eq_quote,
+            "equity_wallets": eq_wallets,
             "bstocks_spot": bstocks,
         }
         if out_path is not None:

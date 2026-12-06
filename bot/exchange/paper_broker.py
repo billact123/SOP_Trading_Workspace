@@ -7,19 +7,22 @@ from typing import Dict, List, Optional, Tuple
 
 from bot.core.models import AccountSnapshot, ContractSpec, ExecutionResult
 from bot.exchange.base import BrokerAdapter
-from bot.exchange.binance_futures import BinanceFuturesAdapter
 from bot.storage.state_db import StateDB
 
 
 class PaperBrokerAdapter(BrokerAdapter):
     """第 1 阶段纸面模拟撮合器：真实行情盘口 + 本地虚拟成交账本。"""
 
-    def __init__(self, db: StateDB, public_client: BinanceFuturesAdapter, initial_equity: float = 1000.0) -> None:
+    def __init__(self, db: StateDB, public_client: BrokerAdapter, initial_equity: float = 1000.0) -> None:
         self.db = db
         self.public = public_client
         self.initial_equity = initial_equity
         if not self.db.get_state("paper_wallet_balance"):
             self.db.set_state("paper_wallet_balance", f"{initial_equity:.6f}")
+
+    @property
+    def supports_native_stop_loss(self) -> bool:
+        return self.public.supports_native_stop_loss
 
     def _wallet_balance(self) -> float:
         return float(self.db.get_state("paper_wallet_balance", str(self.initial_equity)))
@@ -52,9 +55,14 @@ class PaperBrokerAdapter(BrokerAdapter):
             total_notional += p.qty * px
             upnl += (px - p.entry_price) * p.qty
         bal = self._wallet_balance()
+        if self.supports_native_stop_loss:
+            avail = max(0.0, bal + upnl - total_notional / 5.0)
+        else:
+            cost_basis = sum(p.entry_price * p.qty for p in open_pos.values())
+            avail = max(0.0, bal - cost_basis)
         return AccountSnapshot(
             total_margin_balance=bal + upnl,
-            available_balance=max(0.0, bal + upnl - total_notional / 5.0),
+            available_balance=avail,
             unrealized_pnl=upnl,
             total_notional=total_notional,
             open_positions_count=len(open_pos),
@@ -109,7 +117,7 @@ class PaperBrokerAdapter(BrokerAdapter):
         fee = ask1 * qty * 0.0005
         self._add_wallet_pnl(-fee)
         oid = f"PAPER_ENT_{uuid.uuid4().hex[:8]}"
-        sl_oid = f"PAPER_SL_{uuid.uuid4().hex[:8]}"
+        sl_oid = f"PAPER_SL_{uuid.uuid4().hex[:8]}" if self.supports_native_stop_loss else "CLIENT_GUARD"
         tp_oid = f"PAPER_TP_{uuid.uuid4().hex[:8]}" if engine == "B" else ""
         return ExecutionResult(
             success=True,
@@ -120,7 +128,7 @@ class PaperBrokerAdapter(BrokerAdapter):
             order_id=oid,
             sl_order_id=sl_oid,
             tp_order_id=tp_oid,
-            message=f"[纸面模拟] 按实时卖一价 {ask1:.4f} 成交并挂原生止损 {initial_sl:.4f}",
+            message=f"[纸面模拟] 按实时卖一价 {ask1:.4f} 成交并启用{'原生止损' if self.supports_native_stop_loss else '客户端止损守护'} {initial_sl:.4f}",
         )
 
     def replace_stop_loss_atomic(
@@ -133,13 +141,13 @@ class PaperBrokerAdapter(BrokerAdapter):
         sl_working_type: str = "CONTRACT_PRICE",
         sl_price_protect: bool = True,
     ) -> ExecutionResult:
-        new_oid = f"PAPER_SL_{uuid.uuid4().hex[:8]}"
+        new_oid = f"PAPER_SL_{uuid.uuid4().hex[:8]}" if self.supports_native_stop_loss else "CLIENT_GUARD"
         return ExecutionResult(
             success=True,
             symbol=symbol,
             action="PAPER_TRAIL_UPDATE",
             sl_order_id=new_oid,
-            message=f"[纸面模拟] 原子移损成功: 新SL={new_sl:.4f}",
+            message=f"[纸面模拟] {'原子移损' if self.supports_native_stop_loss else '客户端止损线更新'}成功: 新SL={new_sl:.4f}",
         )
 
     def close_position_protective(

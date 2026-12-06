@@ -30,10 +30,11 @@ from dotenv import load_dotenv
 from bot.core.models import PositionRecord, SignalCandidate, SymbolConfig
 from bot.core.portfolio import check_drawdown_breaker, compute_order_plan, rank_and_filter_candidates
 from bot.core.strategy_us_v3b import StrategyUsV3B, StrategyUsV4
-from bot.data.calendar_us import ET_TZ, is_nyse_trading_day, next_trading_day, now_bjt, now_et
+from bot.data.calendar_us import ET_TZ, is_nyse_trading_day, is_us_equity_23x5_open, next_trading_day, now_bjt, now_et
 from bot.data.market_data import MarketDataFetcher
 from bot.exchange.base import BrokerAdapter
 from bot.exchange.binance_equity_probe import BinanceEquityProbe
+from bot.exchange.binance_equity_spot import BinanceEquitySpotAdapter
 from bot.exchange.binance_futures import BinanceFuturesAdapter
 from bot.exchange.paper_broker import PaperBrokerAdapter
 from bot.notify.telegram_bot import TelegramNotifier
@@ -112,6 +113,81 @@ class SopBotEngine:
         scfg = settings.get("strategy_us_v4") or settings.get("strategy_us_v3b") or {}
         self.strategy_cfg = scfg
         self.strategy = StrategyUsV4(scfg) if "strategy_us_v4" in settings else StrategyUsV3B(scfg)
+        self._sl_breach_ticks: Dict[str, int] = {}
+
+    def run_client_sl_guard(self, force_session_open: bool = False) -> Dict:
+        """美股现货专属 15 秒高频客户端止损守护（仅在无服务端原生止损单时启用）。"""
+        if self.broker.supports_native_stop_loss:
+            return {"skipped": "native_stop_loss_enabled", "triggered": []}
+        open_pos = self.db.get_open_positions()
+        if not open_pos:
+            self._sl_breach_ticks.clear()
+            return {"skipped": "no_open_positions", "triggered": []}
+        if (not force_session_open) and (not is_us_equity_23x5_open()):
+            return {"skipped": "equity_market_closed", "triggered": []}
+
+        specs = self.broker.get_contract_specs(list(open_pos.keys()))
+        today_str = now_et().strftime("%Y-%m-%d")
+        exit_slip = float(self.settings.get("execution", {}).get("exit_slippage_pct", 0.0015))
+        triggered: List[Dict] = []
+
+        for sym, pos in open_pos.items():
+            try:
+                bid1, _ = self.broker.get_book_ticker(sym)
+            except Exception:
+                continue
+            if bid1 <= 0:
+                continue
+
+            # 1) 止损触发判定：浅击穿需连续 2 个采样周期确认，深击穿 (>0.5%) 单次立刻执行
+            if bid1 <= pos.cur_sl:
+                ticks = self._sl_breach_ticks.get(sym, 0) + 1
+                self._sl_breach_ticks[sym] = ticks
+                deep_breach = bid1 <= pos.cur_sl * 0.995
+                if ticks >= 2 or deep_breach:
+                    spec = specs.get(sym)
+                    if not spec:
+                        continue
+                    res = self.broker.close_position_protective(sym, pos.qty, spec, exit_slip)
+                    if res.success:
+                        fee_est = (pos.entry_price + res.avg_price) * pos.qty * 0.0005
+                        net_r = self.db.record_trade_history(pos, today_str, res.avg_price, fee_est, 0.0, "客户端实时止损触发")
+                        self.db.record_execution_fill(
+                            today_str, sym, pos.engine, "CLOSE", bid1, res.avg_price, pos.qty,
+                            res.avg_price * pos.qty * 0.0005, "客户端实时止损触发",
+                        )
+                        self.db.mark_position_closed(sym)
+                        self._sl_breach_ticks.pop(sym, None)
+                        triggered.append({"symbol": sym, "reason": "CLIENT_SL", "exit_price": res.avg_price, "net_r": round(net_r, 2)})
+                        self.notifier.send_message(
+                            f"🛡️ <b>[客户端止损触发] {sym} ({pos.cn_name}) · 引擎 {pos.engine}</b>\n"
+                            f"止损线 {pos.cur_sl:.2f} | 实时买一 {bid1:.2f} → 成交 {res.avg_price:.2f} ({net_r:+.2f}R)"
+                        )
+                continue
+
+            self._sl_breach_ticks[sym] = 0
+
+            # 2) 模拟盘引擎 B 固定止盈检测（实盘由交易所原生 GTC LIMIT SELL 执行）
+            if self.mode == "paper" and pos.tp_price and bid1 >= pos.tp_price:
+                spec = specs.get(sym)
+                if not spec:
+                    continue
+                res = self.broker.close_position_protective(sym, pos.qty, spec, exit_slip)
+                if res.success:
+                    fee_est = (pos.entry_price + res.avg_price) * pos.qty * 0.0005
+                    net_r = self.db.record_trade_history(pos, today_str, res.avg_price, fee_est, 0.0, "模拟盘引擎B止盈触发")
+                    self.db.record_execution_fill(
+                        today_str, sym, pos.engine, "CLOSE", bid1, res.avg_price, pos.qty,
+                        res.avg_price * pos.qty * 0.0005, "模拟盘引擎B止盈触发",
+                    )
+                    self.db.mark_position_closed(sym)
+                    triggered.append({"symbol": sym, "reason": "PAPER_TP", "exit_price": res.avg_price, "net_r": round(net_r, 2)})
+                    self.notifier.send_message(
+                        f"🎯 <b>[模拟盘止盈平仓] {sym} ({pos.cn_name}) · 引擎 {pos.engine}</b>\n"
+                        f"目标 {pos.tp_price:.2f} → 成交 {res.avg_price:.2f} ({net_r:+.2f}R)"
+                    )
+
+        return {"checked": len(open_pos), "triggered": triggered}
 
     def run_watchdog(self) -> Dict:
         """每 15 分钟全天候巡检：交易所对账、清理残单、裸仓自救。"""
@@ -146,34 +222,35 @@ class SopBotEngine:
                     f"已自动撤销残余对手挂单并释放槽位。"
                 )
 
-        # 2) 本地与交易所均有仓，检查是否存在无止损裸奔仓位
+        # 2) 本地与交易所均有仓，仅在支持原生止损的载体（如永续合约）上检查裸仓补挂
         specs = None
-        for sym, pos in self.db.get_open_positions().items():
-            if sym in ex_pos:
-                sym_orders = orders_by_sym.get(sym, [])
-                has_sl = any(o.get("type") == "STOP_MARKET" for o in sym_orders)
-                if not has_sl:
-                    if specs is None:
-                        specs = self.broker.get_contract_specs([sym])
-                    spec = specs.get(sym)
-                    if spec:
-                        res = self.broker.replace_stop_loss_atomic(
-                            sym,
-                            abs(float(ex_pos[sym]["qty"])),
-                            "",
-                            pos.cur_sl,
-                            spec,
-                            self.settings["execution"].get("sl_working_type", "CONTRACT_PRICE"),
-                            bool(self.settings["execution"].get("sl_price_protect", True)),
-                        )
-                        if res.success and res.sl_order_id:
-                            pos.sl_order_id = res.sl_order_id
-                            self.db.upsert_position(pos)
-                        rescued_syms.append(sym)
-                        self.notifier.send_message(
-                            f"🚨 <b>[裸仓止损补挂自救] {sym} ({pos.cn_name})</b>\n"
-                            f"巡检发现持仓缺少原生止损单，已自动补挂 SL={pos.cur_sl:.4f} ({res.message})"
-                        )
+        if self.broker.supports_native_stop_loss:
+            for sym, pos in self.db.get_open_positions().items():
+                if sym in ex_pos:
+                    sym_orders = orders_by_sym.get(sym, [])
+                    has_sl = any(o.get("type") == "STOP_MARKET" for o in sym_orders)
+                    if not has_sl:
+                        if specs is None:
+                            specs = self.broker.get_contract_specs([sym])
+                        spec = specs.get(sym)
+                        if spec:
+                            res = self.broker.replace_stop_loss_atomic(
+                                sym,
+                                abs(float(ex_pos[sym]["qty"])),
+                                "",
+                                pos.cur_sl,
+                                spec,
+                                self.settings["execution"].get("sl_working_type", "CONTRACT_PRICE"),
+                                bool(self.settings["execution"].get("sl_price_protect", True)),
+                            )
+                            if res.success and res.sl_order_id:
+                                pos.sl_order_id = res.sl_order_id
+                                self.db.upsert_position(pos)
+                            rescued_syms.append(sym)
+                            self.notifier.send_message(
+                                f"🚨 <b>[裸仓止损补挂自救] {sym} ({pos.cn_name})</b>\n"
+                                f"巡检发现持仓缺少原生止损单，已自动补挂 SL={pos.cur_sl:.4f} ({res.message})"
+                            )
 
         acc = self.broker.get_account_snapshot()
         peak = self.db.update_peak_equity(acc.total_margin_balance)
@@ -409,6 +486,9 @@ class SopBotEngine:
                     self.db.update_pending_signal_status(sig_id, "SKIPPED", rsn)
                 continue
 
+            eff_max_lev = float(cap_cfg.get("max_total_leverage", 2.5))
+            if not self.broker.supports_native_stop_loss:
+                eff_max_lev = min(eff_max_lev, 1.0)
             plan = compute_order_plan(
                 real_equity=acc.total_margin_balance,
                 capital_cap_usdt=float(cap_cfg.get("capital_cap_usdt", 1000.0)),
@@ -421,7 +501,7 @@ class SopBotEngine:
                 spec=spec,
                 risk_per_trade=float(cap_cfg.get("risk_per_trade", 0.01)),
                 max_single_notional_pct=float(cap_cfg.get("max_single_notional_pct", 0.35)),
-                max_total_leverage=float(cap_cfg.get("max_total_leverage", 2.5)),
+                max_total_leverage=eff_max_lev,
                 min_risk_ratio=float(cap_cfg.get("min_risk_ratio", 0.50)),
                 max_risk_ratio=float(cap_cfg.get("max_risk_ratio", 1.35)),
                 min_sd_atr=float(self.strategy_cfg.get("min_sd_atr", 0.0)),
@@ -688,8 +768,10 @@ class SopBotEngine:
             pos_cnt = len(self.db.get_open_positions())
             macro_raw = self.db.get_state("last_macro_json", "{}")
             macro = json.loads(macro_raw) if macro_raw else {}
+            venue_lbl = "永续合约" if self.broker.supports_native_stop_loss else "普通美股现货 (0%费率 · 客户端止损守护)"
             self.notifier.send_message(
                 f"📡 <b>[{self.strategy.name} 系统状态]</b>\n"
+                f"载体: <b>{venue_lbl}</b>\n"
                 f"模式: <code>{self.mode}</code> | 状态: {'🛑 暂停' if self.db.is_paused() else '🟢 运行中'}\n"
                 f"账户净值: <b>{acc.total_margin_balance:.2f}U</b> (高点 {peak:.2f}U | 回撤 {dd*100:.2f}%)\n"
                 f"当前持仓: {pos_cnt} 槽 | 名义仓位: {acc.total_notional:.1f}U\n"
@@ -878,23 +960,39 @@ def run_inspect_equity(settings: Dict, universe: List[SymbolConfig]) -> Dict:
 
 
 def build_engine(settings: Dict, macro_cfg: Dict, universe: List[SymbolConfig], mode_override: Optional[str] = None) -> SopBotEngine:
-    mode = mode_override or settings["execution"].get("mode", "paper")
+    exe_cfg = settings.get("execution", {})
+    mode = mode_override or exe_cfg.get("mode", "paper")
+    venue = str(exe_cfg.get("venue", "futures")).strip().lower()
     net = settings.get("network", {})
     proxy = net.get("proxy_url", "")
     timeout = int(net.get("timeout_sec", 20))
     db = StateDB(settings["storage"].get("db_path", "bot/data/sop_bot.db"))
-    public_bn = BinanceFuturesAdapter(proxy_url=proxy, timeout_sec=timeout)
-    if mode == "paper":
-        broker: BrokerAdapter = PaperBrokerAdapter(
-            db, public_bn, float(settings["capital"].get("paper_initial_equity", 1000.0))
+    api_key = os.getenv("BINANCE_API_KEY", "")
+    api_secret = os.getenv("BINANCE_API_SECRET", "")
+
+    if venue == "equity_spot":
+        live_client: BrokerAdapter = BinanceEquitySpotAdapter(
+            universe=universe,
+            api_key=api_key,
+            api_secret=api_secret,
+            proxy_url=proxy,
+            timeout_sec=timeout,
+            tokenize=bool(exe_cfg.get("equity_tokenize", False)),
         )
     else:
-        broker = BinanceFuturesAdapter(
-            api_key=os.getenv("BINANCE_API_KEY", ""),
-            api_secret=os.getenv("BINANCE_API_SECRET", ""),
+        live_client = BinanceFuturesAdapter(
+            api_key=api_key,
+            api_secret=api_secret,
             proxy_url=proxy,
             timeout_sec=timeout,
         )
+
+    if mode == "paper":
+        broker: BrokerAdapter = PaperBrokerAdapter(
+            db, live_client, float(settings["capital"].get("paper_initial_equity", 1000.0))
+        )
+    else:
+        broker = live_client
     md = settings.get("market_data", {})
     fetcher = MarketDataFetcher(
         proxy_url=proxy,
@@ -970,6 +1068,10 @@ def main() -> None:
         sched.add_job(engine.run_watchdog, IntervalTrigger(minutes=15, timezone=ET_TZ), id="watchdog", max_instances=1)
         sched.add_job(engine.process_telegram_updates, IntervalTrigger(seconds=5, timezone=ET_TZ), id="tg_poll", max_instances=1)
         sched.add_job(engine.run_monthly_report, CronTrigger(day=1, hour=9, minute=0, timezone=ET_TZ), id="monthly_report", max_instances=1)
+        if not engine.broker.supports_native_stop_loss:
+            sl_sec = int(settings.get("execution", {}).get("equity_sl_guard_interval_sec", 15))
+            sched.add_job(engine.run_client_sl_guard, IntervalTrigger(seconds=sl_sec, timezone=ET_TZ), id="client_sl_guard", max_instances=1)
+            logger.info("已启用普通美股现货客户端实时止损守护 (每 %d 秒轮询)", sl_sec)
         logger.info("%s 机器人守护进程已启动 (mode=%s, ET 16:05 / 09:32 / 15m watchdog / 5s tg_poll / 月度归因)", engine.strategy.name, engine.mode)
         sched.start()
         return

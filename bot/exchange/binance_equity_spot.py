@@ -1,0 +1,613 @@
+"""币安普通美股现货（/sapi/v1/equity/* · 非代币化 tokenize=false · 0%资金费率）生产级适配器。"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import logging
+import time
+import urllib.parse
+import uuid
+from typing import Any, Dict, List, Optional, Tuple
+
+import requests
+
+from bot.core.models import AccountSnapshot, ContractSpec, ExecutionResult, SymbolConfig
+from bot.core.portfolio import floor_to_step
+from bot.data.calendar_us import is_nyse_rth_now
+from bot.exchange.base import BrokerAdapter
+from bot.exchange.binance_futures import BinanceAPIError
+
+logger = logging.getLogger(__name__)
+
+
+class BinanceEquitySpotAdapter(BrokerAdapter):
+    """币安普通美股现货 REST API 适配器（强制 tokenize=false，零杠杆，配合客户端 15 秒止损守护）。"""
+
+    SPOT_BASE_URL = "https://api.binance.com"
+
+    def __init__(
+        self,
+        universe: List[SymbolConfig],
+        api_key: str = "",
+        api_secret: str = "",
+        proxy_url: str = "",
+        timeout_sec: int = 20,
+        recv_window: int = 5000,
+        tokenize: bool = False,
+    ) -> None:
+        self.universe = universe
+        self.api_key = api_key.strip()
+        self.api_secret = api_secret.strip()
+        self.timeout_sec = timeout_sec
+        self.recv_window = recv_window
+        self.tokenize = bool(tokenize)
+        self._time_offset_ms = 0
+        self._spec_cache: Dict[str, ContractSpec] = {}
+
+        # 建立内部符号 (NVDAUSDT / BRKBUSDT) <-> 美股现货代码 (NVDA / BRK.B) 双向映射
+        self._to_equity: Dict[str, str] = {}
+        self._from_equity: Dict[str, str] = {}
+        for u in universe:
+            eq_sym = u.yahoo.strip().upper().replace("-", ".")
+            self._to_equity[u.symbol.upper()] = eq_sym
+            self._from_equity[eq_sym] = u.symbol.upper()
+
+        self.session = requests.Session()
+        if self.api_key:
+            self.session.headers.update({"X-MBX-APIKEY": self.api_key})
+        if proxy_url:
+            self.session.proxies = {"http": proxy_url, "https": proxy_url}
+
+    @property
+    def supports_native_stop_loss(self) -> bool:
+        return False
+
+    def _equity_ticker(self, symbol: str) -> str:
+        s = symbol.strip().upper()
+        if s in self._to_equity:
+            return self._to_equity[s]
+        if s.endswith("USDT"):
+            base = s[:-4]
+            return "BRK.B" if base == "BRKB" else base
+        return s.replace("-", ".")
+
+    def _internal_symbol(self, eq_ticker: str) -> Optional[str]:
+        t = eq_ticker.strip().upper()
+        if t.startswith("EQ_"):
+            t = t[3:]
+        t_dot = t.replace("-", ".")
+        if t_dot in self._from_equity:
+            return self._from_equity[t_dot]
+        if t in self._from_equity:
+            return self._from_equity[t]
+        return None
+
+    @staticmethod
+    def _fmt_qty(val: float) -> str:
+        txt = f"{val:.9f}".rstrip("0").rstrip(".")
+        return txt if txt else "0"
+
+    @staticmethod
+    def _fmt_price(val: float) -> str:
+        return f"{round(val, 2):.2f}"
+
+    def sync_server_time(self) -> int:
+        data = self._market_get("/api/v3/time")
+        server_ms = int(data["serverTime"])
+        self._time_offset_ms = server_ms - int(time.time() * 1000)
+        return self._time_offset_ms
+
+    def _market_get(self, path: str, params: Optional[Dict[str, Any]] = None) -> Any:
+        url = f"{self.SPOT_BASE_URL}{path}"
+        last_err: Optional[Exception] = None
+        for attempt in range(1, 4):
+            try:
+                resp = self.session.get(url, params=params, timeout=self.timeout_sec)
+                if resp.status_code in (429, 418, 500, 502, 503, 504):
+                    time.sleep(0.6 * attempt)
+                    continue
+                if not resp.text or not resp.text.strip():
+                    return {}
+                data = resp.json()
+                if resp.status_code >= 400:
+                    code = int(data.get("code", resp.status_code)) if isinstance(data, dict) else resp.status_code
+                    msg = str(data.get("msg", resp.text)) if isinstance(data, dict) else resp.text
+                    raise BinanceAPIError(code, msg)
+                return data
+            except BinanceAPIError:
+                raise
+            except Exception as exc:
+                last_err = exc
+                time.sleep(0.5 * attempt)
+        raise RuntimeError(f"币安美股现货公开请求 {path} 失败: {last_err}")
+
+    def _signed_request(self, method: str, path: str, params: Optional[Dict[str, Any]] = None) -> Any:
+        if not self.api_key or not self.api_secret:
+            raise RuntimeError("美股现货实盘签名请求需要配置 BINANCE_API_KEY 与 BINANCE_API_SECRET")
+        payload = dict(params or {})
+        payload["recvWindow"] = self.recv_window
+        payload["timestamp"] = int(time.time() * 1000) + self._time_offset_ms
+
+        query = urllib.parse.urlencode(payload, doseq=True)
+        sig = hmac.new(self.api_secret.encode("utf-8"), query.encode("utf-8"), hashlib.sha256).hexdigest()
+        url = f"{self.SPOT_BASE_URL}{path}?{query}&signature={sig}"
+
+        last_err: Optional[Exception] = None
+        for attempt in range(1, 4):
+            try:
+                resp = self.session.request(method, url, timeout=self.timeout_sec)
+                if not resp.text or not resp.text.strip():
+                    data: Any = {}
+                else:
+                    data = resp.json()
+                if resp.status_code >= 400:
+                    code = int(data.get("code", resp.status_code)) if isinstance(data, dict) else resp.status_code
+                    msg = str(data.get("msg", resp.text)) if isinstance(data, dict) else resp.text
+                    if code == -1021:
+                        self.sync_server_time()
+                        payload["timestamp"] = int(time.time() * 1000) + self._time_offset_ms
+                        query = urllib.parse.urlencode(payload, doseq=True)
+                        sig = hmac.new(self.api_secret.encode("utf-8"), query.encode("utf-8"), hashlib.sha256).hexdigest()
+                        url = f"{self.SPOT_BASE_URL}{path}?{query}&signature={sig}"
+                        continue
+                    raise BinanceAPIError(code, msg)
+                return data
+            except BinanceAPIError:
+                raise
+            except Exception as exc:
+                last_err = exc
+                time.sleep(0.5 * attempt)
+        raise RuntimeError(f"币安美股现货签名请求 {method} {path} 失败: {last_err}")
+
+    def get_contract_specs(self, symbols: Optional[List[str]] = None) -> Dict[str, ContractSpec]:
+        raw = self._market_get("/sapi/v1/equity/market/exchangeInfo")
+        sym_list: List[Dict[str, Any]] = []
+        if isinstance(raw, list):
+            sym_list = [x for x in raw if isinstance(x, dict)]
+        elif isinstance(raw, dict):
+            if isinstance(raw.get("symbols"), list):
+                sym_list = [x for x in raw["symbols"] if isinstance(x, dict)]
+            elif isinstance(raw.get("data"), list):
+                sym_list = [x for x in raw["data"] if isinstance(x, dict)]
+
+        by_eq = {str(x.get("symbol", "")).upper(): x for x in sym_list if x.get("symbol")}
+        target_syms = [s.upper() for s in symbols] if symbols else [u.symbol.upper() for u in self.universe]
+
+        out: Dict[str, ContractSpec] = {}
+        for sym in target_syms:
+            eq_t = self._equity_ticker(sym)
+            info = by_eq.get(eq_t)
+            if not info:
+                continue
+            step_size = float(info.get("stepSize") or 1e-9)
+            min_qty = float(info.get("minQty") or step_size)
+            min_notional = float(info.get("minNotional") or 5.0)
+            tradability = str(info.get("tradability", "")).upper()
+            spec = ContractSpec(
+                symbol=sym,
+                status="TRADING" if tradability in ("BUY_SELL", "TRADING", "") else tradability,
+                contract_type="US_EQUITY_SPOT",
+                tick_size=0.01,
+                step_size=step_size,
+                min_qty=min_qty,
+                min_notional=min_notional,
+                price_precision=2,
+                qty_precision=9,
+            )
+            out[sym] = spec
+            self._spec_cache[sym] = spec
+        return out
+
+    def get_24h_quote_volumes(self) -> Dict[str, float]:
+        # 美股现货直连美国持牌券商主盘流动性，此处返回高基准值，由 max_spread_pct 负责盘口点差把关
+        return {u.symbol.upper(): 1_000_000_000.0 for u in self.universe}
+
+    def get_book_ticker(self, symbol: str) -> Tuple[float, float]:
+        eq_t = self._equity_ticker(symbol)
+        data = self._market_get("/sapi/v1/equity/market/quote", {"symbol": eq_t})
+        if not isinstance(data, dict) or not data.get("bidPrice") or not data.get("askPrice"):
+            raise RuntimeError(f"{symbol}({eq_t}) 美股现货当前休市或无实时报价")
+        bid1 = float(data["bidPrice"])
+        ask1 = float(data["askPrice"])
+        if bid1 <= 0 or ask1 <= 0:
+            raise RuntimeError(f"{symbol}({eq_t}) 美股现货报价异常: bid={bid1}, ask={ask1}")
+        return bid1, ask1
+
+    def get_last_price(self, symbol: str) -> float:
+        bid1, ask1 = self.get_book_ticker(symbol)
+        return (bid1 + ask1) / 2.0
+
+    def _fetch_wallet_rows(self) -> List[Dict[str, Any]]:
+        rows: List[Dict[str, Any]] = []
+        for path in ("/sapi/v1/asset/get-funding-asset", "/sapi/v3/asset/getUserAsset"):
+            try:
+                data = self._signed_request("POST", path)
+                if isinstance(data, list):
+                    rows.extend([x for x in data if isinstance(x, dict)])
+            except Exception as exc:
+                logger.warning("读取钱包余额 %s 异常: %s", path, exc)
+        return rows
+
+    def get_exchange_positions(self) -> Dict[str, Dict]:
+        rows = self._fetch_wallet_rows()
+        qty_by_sym: Dict[str, float] = {}
+        for r in rows:
+            asset = str(r.get("asset", "")).upper()
+            if not asset or asset in ("USDC", "USDT", "USD", "BUSD", "BNB"):
+                continue
+            internal = self._internal_symbol(asset)
+            if not internal:
+                continue
+            qty = float(r.get("free", 0.0) or 0.0) + float(r.get("locked", 0.0) or 0.0)
+            if qty > 1e-8:
+                qty_by_sym[internal] = qty_by_sym.get(internal, 0.0) + qty
+
+        out: Dict[str, Dict] = {}
+        for sym, qty in qty_by_sym.items():
+            try:
+                px = self.get_last_price(sym)
+            except Exception:
+                px = 0.0
+            out[sym] = {
+                "qty": qty,
+                "entryPrice": px,
+                "unRealizedProfit": 0.0,
+                "notional": qty * px,
+                "markPrice": px,
+            }
+        return out
+
+    def get_account_snapshot(self) -> AccountSnapshot:
+        rows = self._fetch_wallet_rows()
+        free_cash = 0.0
+        total_cash = 0.0
+        qty_by_sym: Dict[str, float] = {}
+
+        for r in rows:
+            asset = str(r.get("asset", "")).upper()
+            free_v = float(r.get("free", 0.0) or 0.0)
+            locked_v = float(r.get("locked", 0.0) or 0.0)
+            tot_v = free_v + locked_v
+            if asset in ("USDC", "USDT", "USD"):
+                free_cash += free_v
+                total_cash += tot_v
+            else:
+                internal = self._internal_symbol(asset)
+                if internal and tot_v > 1e-8:
+                    qty_by_sym[internal] = qty_by_sym.get(internal, 0.0) + tot_v
+
+        # 计入 T+1 卖出未结算稳定币现金，防止刚平仓时净值虚跌误触发回撤熔断
+        try:
+            unsettled = self._signed_request("GET", "/sapi/v1/equity/unsettled-balance")
+            u_rows = unsettled if isinstance(unsettled, list) else (unsettled.get("data", []) if isinstance(unsettled, dict) else [])
+            for ur in u_rows:
+                if not isinstance(ur, dict):
+                    continue
+                u_asset = str(ur.get("asset", "")).upper()
+                if u_asset in ("USDC", "USDT", "USD"):
+                    amt = float(ur.get("unsettledBalance", ur.get("amount", ur.get("balance", 0.0))) or 0.0)
+                    total_cash += amt
+        except Exception as exc:
+            logger.warning("读取未结算现金 /sapi/v1/equity/unsettled-balance 异常: %s", exc)
+
+        total_notional = 0.0
+        for sym, qty in qty_by_sym.items():
+            try:
+                px = self.get_last_price(sym)
+            except Exception:
+                px = 0.0
+            total_notional += qty * px
+
+        return AccountSnapshot(
+            total_margin_balance=total_cash + total_notional,
+            available_balance=free_cash,
+            unrealized_pnl=0.0,
+            total_notional=total_notional,
+            open_positions_count=len(qty_by_sym),
+        )
+
+    def get_open_orders(self, symbol: Optional[str] = None) -> List[Dict]:
+        data = self._signed_request("GET", "/sapi/v1/equity/order/open-orders")
+        raw_list = data if isinstance(data, list) else (data.get("data", []) if isinstance(data, dict) else [])
+        out: List[Dict] = []
+        for o in raw_list:
+            if not isinstance(o, dict):
+                continue
+            eq_sym = str(o.get("symbol", "")).upper()
+            internal = self._internal_symbol(eq_sym) or eq_sym
+            if symbol and internal != symbol.upper():
+                continue
+            out.append(
+                {
+                    "symbol": internal,
+                    "orderId": str(o.get("orderId", "")),
+                    "type": str(o.get("orderType", o.get("type", ""))).upper(),
+                    "side": str(o.get("side", "")).upper(),
+                    "price": float(o.get("limitPrice", o.get("price", 0.0)) or 0.0),
+                    "qty": float(o.get("qty", o.get("quantity", 0.0)) or 0.0),
+                    "status": str(o.get("status", "")).upper(),
+                }
+            )
+        return out
+
+    def ensure_account_settings(self, symbol: str, leverage: int = 5, margin_type: str = "CROSSED") -> None:
+        return None
+
+    def _place_equity_order(
+        self,
+        symbol: str,
+        side: str,
+        order_type: str,
+        qty: float,
+        price: Optional[float] = None,
+        time_in_force: str = "DAY",
+        trading_session: str = "RTH",
+    ) -> str:
+        params: Dict[str, Any] = {
+            "symbol": self._equity_ticker(symbol),
+            "side": side.upper(),
+            "orderType": order_type.upper(),
+            "quantity": self._fmt_qty(qty),
+            "timeInForce": time_in_force,
+            "tradingSession": trading_session,
+            "tokenize": "true" if self.tokenize else "false",
+            "clientOrderId": uuid.uuid4().hex,
+        }
+        if order_type.upper() == "LIMIT" and price is not None:
+            params["price"] = self._fmt_price(price)
+
+        resp = self._signed_request("POST", "/sapi/v1/equity/order/place", params)
+        if isinstance(resp, dict) and str(resp.get("status", "S")).upper() == "F":
+            raise BinanceAPIError(-1, f"美股现货下单被拒: {resp}")
+        oid = str(resp.get("orderId", "")) if isinstance(resp, dict) else ""
+        if not oid:
+            raise RuntimeError(f"美股现货下单未返回 orderId: {resp}")
+        return oid
+
+    def _poll_order_detail(self, order_id: str, timeout_sec: float = 3.5) -> Tuple[str, float, float]:
+        deadline = time.time() + timeout_sec
+        status, filled_qty, avg_px = "NEW", 0.0, 0.0
+        while time.time() <= deadline:
+            detail = self._signed_request("GET", "/sapi/v1/equity/order/detail", {"orderId": order_id})
+            if isinstance(detail, dict):
+                status = str(detail.get("status", "")).upper()
+                filled_qty = float(detail.get("filledQty", detail.get("executedQty", 0.0)) or 0.0)
+                avg_px = float(detail.get("avgFilledPrice", detail.get("limitPrice", 0.0)) or 0.0)
+                if status in ("FILLED", "CANCELED", "REJECTED", "EXPIRED"):
+                    break
+            time.sleep(0.35)
+        return status, filled_qty, avg_px
+
+    def _cancel_order(self, order_id: str) -> None:
+        try:
+            self._signed_request("POST", "/sapi/v1/equity/order/cancel", {"orderId": order_id})
+        except Exception as exc:
+            logger.warning("撤单 %s 异常（可能已成交）: %s", order_id, exc)
+
+    def open_position_with_protection(
+        self,
+        symbol: str,
+        engine: str,
+        qty: float,
+        initial_sl: float,
+        spec: ContractSpec,
+        entry_slippage_pct: float = 0.0015,
+        retry_slippage_pct: float = 0.0025,
+        pull_tp_r: float = 2.5,
+        sl_working_type: str = "CONTRACT_PRICE",
+        sl_price_protect: bool = True,
+    ) -> ExecutionResult:
+        rth = is_nyse_rth_now()
+        session = "RTH" if rth else "24H"
+        target_qty = floor_to_step(qty, spec.step_size)
+        filled_total = 0.0
+        weighted_notional = 0.0
+        last_oid = ""
+
+        for slip in (entry_slippage_pct, retry_slippage_pct):
+            rem = floor_to_step(target_qty - filled_total, spec.step_size)
+            if rem < spec.min_qty:
+                break
+            _, ask1 = self.get_book_ticker(symbol)
+            limit_px = round(ask1 * (1.0 + slip), 2)
+            oid = self._place_equity_order(
+                symbol=symbol,
+                side="BUY",
+                order_type="LIMIT",
+                qty=rem,
+                price=limit_px,
+                time_in_force="DAY",
+                trading_session=session,
+            )
+            last_oid = oid
+            st, fq, apx = self._poll_order_detail(oid, timeout_sec=3.5)
+            if st != "FILLED":
+                self._cancel_order(oid)
+                _, fq, apx = self._poll_order_detail(oid, timeout_sec=0.8)
+            if fq > 0:
+                filled_total += fq
+                weighted_notional += fq * (apx if apx > 0 else limit_px)
+            if filled_total >= target_qty * 0.99:
+                break
+
+        if filled_total < spec.min_qty:
+            return ExecutionResult(
+                success=False,
+                symbol=symbol,
+                action="EQUITY_OPEN_UNFILLED",
+                order_id=last_oid,
+                message=f"[美股现货] 保护性限价买单未成交 ({symbol})",
+            )
+
+        avg_entry = weighted_notional / filled_total
+        tp_oid = ""
+        if engine == "B":
+            tp_px = round(avg_entry + pull_tp_r * (avg_entry - initial_sl), 2)
+            try:
+                tp_oid = self._place_equity_order(
+                    symbol=symbol,
+                    side="SELL",
+                    order_type="LIMIT",
+                    qty=filled_total,
+                    price=tp_px,
+                    time_in_force="GTC",
+                    trading_session="24H",
+                )
+            except Exception as exc:
+                logger.warning("引擎 B 现货原生 GTC 止盈挂单失败 %s: %s", symbol, exc)
+
+        return ExecutionResult(
+            success=True,
+            symbol=symbol,
+            action="EQUITY_OPEN",
+            filled_qty=filled_total,
+            avg_price=avg_entry,
+            order_id=last_oid,
+            sl_order_id="CLIENT_GUARD",
+            tp_order_id=tp_oid,
+            message=f"[美股现货] 成交 {filled_total:.4f} 股 @ {avg_entry:.2f}（tokenize=false，客户端止损守护 {initial_sl:.2f}）",
+        )
+
+    def replace_stop_loss_atomic(
+        self,
+        symbol: str,
+        pos_qty: float,
+        old_sl_order_id: str,
+        new_sl: float,
+        spec: ContractSpec,
+        sl_working_type: str = "CONTRACT_PRICE",
+        sl_price_protect: bool = True,
+    ) -> ExecutionResult:
+        try:
+            bid1, _ = self.get_book_ticker(symbol)
+        except Exception:
+            bid1 = 0.0
+        if bid1 > 0 and bid1 <= new_sl:
+            close_res = self.close_position_protective(symbol, pos_qty, spec)
+            return ExecutionResult(
+                success=close_res.success,
+                symbol=symbol,
+                action="TRAIL_BREACHED_CLOSE",
+                filled_qty=close_res.filled_qty,
+                avg_price=close_res.avg_price,
+                message=f"[美股现货] 实时买一价 {bid1:.2f} 已破新止损 {new_sl:.2f}，立即平仓 ({close_res.message})",
+            )
+        return ExecutionResult(
+            success=True,
+            symbol=symbol,
+            action="CLIENT_SL_UPDATED",
+            sl_order_id="CLIENT_GUARD",
+            message=f"[美股现货] 客户端止损守护线已更新至 {new_sl:.2f}",
+        )
+
+    def close_position_protective(
+        self,
+        symbol: str,
+        pos_qty: float,
+        spec: ContractSpec,
+        exit_slippage_pct: float = 0.0015,
+    ) -> ExecutionResult:
+        self.cancel_all_orders(symbol)
+        rth = is_nyse_rth_now()
+        target_qty = floor_to_step(pos_qty, spec.step_size)
+        if target_qty < spec.min_qty:
+            return ExecutionResult(success=False, symbol=symbol, action="EQUITY_CLOSE_SKIP", message="平仓数量低于最小下单量")
+
+        bid1, _ = self.get_book_ticker(symbol)
+        if rth:
+            limit_px = round(bid1 * (1.0 - exit_slippage_pct), 2)
+            oid = self._place_equity_order(
+                symbol=symbol,
+                side="SELL",
+                order_type="LIMIT",
+                qty=target_qty,
+                price=limit_px,
+                time_in_force="DAY",
+                trading_session="RTH",
+            )
+            st, fq, apx = self._poll_order_detail(oid, timeout_sec=3.0)
+            if st != "FILLED":
+                self._cancel_order(oid)
+                _, fq, apx = self._poll_order_detail(oid, timeout_sec=0.8)
+            rem = floor_to_step(target_qty - fq, spec.step_size)
+            if rem >= spec.min_qty:
+                m_oid = self._place_equity_order(
+                    symbol=symbol,
+                    side="SELL",
+                    order_type="MARKET",
+                    qty=rem,
+                    time_in_force="DAY",
+                    trading_session="RTH",
+                )
+                _, mfq, mapx = self._poll_order_detail(m_oid, timeout_sec=3.5)
+                tot_q = fq + mfq
+                avg_px = ((fq * apx) + (mfq * (mapx if mapx > 0 else bid1))) / tot_q if tot_q > 0 else bid1
+                return ExecutionResult(
+                    success=tot_q > 0,
+                    symbol=symbol,
+                    action="EQUITY_CLOSE_MARKET_FALLBACK",
+                    filled_qty=tot_q,
+                    avg_price=avg_px,
+                    order_id=m_oid,
+                    message=f"[美股现货] 正盘市价兜底平仓 {tot_q:.4f} 股 @ {avg_px:.2f}",
+                )
+            return ExecutionResult(
+                success=fq > 0,
+                symbol=symbol,
+                action="EQUITY_CLOSE_LIMIT",
+                filled_qty=fq,
+                avg_price=apx if apx > 0 else limit_px,
+                order_id=oid,
+                message=f"[美股现货] 正盘限价平仓 {fq:.4f} 股 @ {apx if apx > 0 else limit_px:.2f}",
+            )
+
+        # 延长/夜盘（23/5）：美国夜盘禁止 MARKET 单，采用激进 LIMIT SELL 两档重试
+        filled_total = 0.0
+        weighted = 0.0
+        last_oid = ""
+        for slip in (max(exit_slippage_pct, 0.005), 0.015):
+            rem = floor_to_step(target_qty - filled_total, spec.step_size)
+            if rem < spec.min_qty:
+                break
+            cur_bid, _ = self.get_book_ticker(symbol)
+            limit_px = round(cur_bid * (1.0 - slip), 2)
+            oid = self._place_equity_order(
+                symbol=symbol,
+                side="SELL",
+                order_type="LIMIT",
+                qty=rem,
+                price=limit_px,
+                time_in_force="DAY",
+                trading_session="24H",
+            )
+            last_oid = oid
+            st, fq, apx = self._poll_order_detail(oid, timeout_sec=3.0)
+            if st != "FILLED":
+                self._cancel_order(oid)
+                _, fq, apx = self._poll_order_detail(oid, timeout_sec=0.8)
+            if fq > 0:
+                filled_total += fq
+                weighted += fq * (apx if apx > 0 else limit_px)
+
+        avg_px = weighted / filled_total if filled_total > 0 else bid1
+        return ExecutionResult(
+            success=filled_total > 0,
+            symbol=symbol,
+            action="EQUITY_CLOSE_EXTENDED",
+            filled_qty=filled_total,
+            avg_price=avg_px,
+            order_id=last_oid,
+            message=f"[美股现货] 延长时段限价平仓 {filled_total:.4f} 股 @ {avg_px:.2f}",
+        )
+
+    def cancel_all_orders(self, symbol: str) -> None:
+        try:
+            orders = self.get_open_orders(symbol)
+        except Exception as exc:
+            logger.warning("查询待撤挂单失败 %s: %s", symbol, exc)
+            return
+        for o in orders:
+            oid = o.get("orderId")
+            if oid:
+                self._cancel_order(str(oid))

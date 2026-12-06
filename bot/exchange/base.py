@@ -11,6 +11,11 @@ from bot.core.models import AccountSnapshot, ContractSpec, ExecutionResult
 class BrokerAdapter(ABC):
     """交易所统一接口。"""
 
+    @property
+    def supports_native_stop_loss(self) -> bool:
+        """是否支持交易所原生服务端 STOP_MARKET 止损单（永续合约 True，普通美股现货 False）。"""
+        return True
+
     @abstractmethod
     def get_contract_specs(self, symbols: Optional[List[str]] = None) -> Dict[str, ContractSpec]:
         """获取合约交易精度与最小下单量。"""

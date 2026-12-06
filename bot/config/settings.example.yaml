@@ -1,7 +1,12 @@
 # SOP_US_v3B 机器人配置文件模板（复制为 settings.yaml 后使用，密钥请放 bot/.env）
 execution:
+  # 交易载体: futures (币安美股永续合约) | equity_spot (币安普通美股现货·0%资金费率·tokenize=false)
+  venue: "futures"
   # 运行模式: paper (纸面模拟) | semi_auto (Telegram点按钮确认开仓) | live (全自动实盘)
   mode: "paper"
+  # 普通美股现货专属: 强制关闭代币化(避免bStocks Rebase) + 客户端实时止损守护轮询秒数
+  equity_tokenize: false
+  equity_sl_guard_interval_sec: 15
   entry_slippage_pct: 0.0015
   entry_retry_slippage_pct: 0.0025
   exit_slippage_pct: 0.0015
@@ -12,6 +17,7 @@ execution:
 
 capital:
   # 灰度阶段设为 1000.0，正式起步改为 10000.0，设为 0 表示按子账号全额净值复利
+  # [普通美股现货 10,000 USDC 推荐最优档]: risk_per_trade=0.015, max_single_notional_pct=0.50, max_total_leverage=1.0, max_dd_breaker_pct=0.20
   capital_cap_usdt: 1000.0
   paper_initial_equity: 1000.0
   risk_per_trade: 0.01
