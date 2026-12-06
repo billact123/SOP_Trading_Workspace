@@ -193,7 +193,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 min_qty=min_qty,
                 min_notional=min_notional,
                 price_precision=2,
-                qty_precision=9,
+                quantity_precision=9,
             )
             out[sym] = spec
             self._spec_cache[sym] = spec

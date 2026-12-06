@@ -117,7 +117,7 @@ class SopBotEngine:
 
     def run_client_sl_guard(self, force_session_open: bool = False) -> Dict:
         """美股现货专属 15 秒高频客户端止损守护（仅在无服务端原生止损单时启用）。"""
-        if self.broker.supports_native_stop_loss:
+        if getattr(self.broker, "supports_native_stop_loss", True):
             return {"skipped": "native_stop_loss_enabled", "triggered": []}
         open_pos = self.db.get_open_positions()
         if not open_pos:
@@ -224,7 +224,7 @@ class SopBotEngine:
 
         # 2) 本地与交易所均有仓，仅在支持原生止损的载体（如永续合约）上检查裸仓补挂
         specs = None
-        if self.broker.supports_native_stop_loss:
+        if getattr(self.broker, "supports_native_stop_loss", True):
             for sym, pos in self.db.get_open_positions().items():
                 if sym in ex_pos:
                     sym_orders = orders_by_sym.get(sym, [])
@@ -487,7 +487,7 @@ class SopBotEngine:
                 continue
 
             eff_max_lev = float(cap_cfg.get("max_total_leverage", 2.5))
-            if not self.broker.supports_native_stop_loss:
+            if not getattr(self.broker, "supports_native_stop_loss", True):
                 eff_max_lev = min(eff_max_lev, 1.0)
             plan = compute_order_plan(
                 real_equity=acc.total_margin_balance,
@@ -768,7 +768,7 @@ class SopBotEngine:
             pos_cnt = len(self.db.get_open_positions())
             macro_raw = self.db.get_state("last_macro_json", "{}")
             macro = json.loads(macro_raw) if macro_raw else {}
-            venue_lbl = "永续合约" if self.broker.supports_native_stop_loss else "普通美股现货 (0%费率 · 客户端止损守护)"
+            venue_lbl = "永续合约" if getattr(self.broker, "supports_native_stop_loss", True) else "普通美股现货 (0%费率 · 客户端止损守护)"
             self.notifier.send_message(
                 f"📡 <b>[{self.strategy.name} 系统状态]</b>\n"
                 f"载体: <b>{venue_lbl}</b>\n"
@@ -1068,7 +1068,7 @@ def main() -> None:
         sched.add_job(engine.run_watchdog, IntervalTrigger(minutes=15, timezone=ET_TZ), id="watchdog", max_instances=1)
         sched.add_job(engine.process_telegram_updates, IntervalTrigger(seconds=5, timezone=ET_TZ), id="tg_poll", max_instances=1)
         sched.add_job(engine.run_monthly_report, CronTrigger(day=1, hour=9, minute=0, timezone=ET_TZ), id="monthly_report", max_instances=1)
-        if not engine.broker.supports_native_stop_loss:
+        if not getattr(engine.broker, "supports_native_stop_loss", True):
             sl_sec = int(settings.get("execution", {}).get("equity_sl_guard_interval_sec", 15))
             sched.add_job(engine.run_client_sl_guard, IntervalTrigger(seconds=sl_sec, timezone=ET_TZ), id="client_sl_guard", max_instances=1)
             logger.info("已启用普通美股现货客户端实时止损守护 (每 %d 秒轮询)", sl_sec)
