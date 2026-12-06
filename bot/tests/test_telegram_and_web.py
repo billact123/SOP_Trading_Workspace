@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import base64
+import json
+import logging
 import threading
 import urllib.error
 import urllib.request
@@ -10,10 +12,10 @@ from pathlib import Path
 
 import pytest
 
-from bot.core.models import AccountSnapshot, ContractSpec, SignalCandidate
+from bot.core.models import AccountSnapshot, ContractSpec, ExecutionResult, PositionRecord, SignalCandidate
 from bot.core.portfolio import compute_order_plan
 from bot.notify.telegram_bot import TelegramNotifier
-from bot.runner import SopBotEngine
+from bot.runner import SopBotEngine, setup_logging
 from bot.storage.state_db import StateDB
 from bot.web.dashboard import create_dashboard_server
 
@@ -129,6 +131,131 @@ def test_web_dashboard_requires_password_and_enforces_basic_auth(tmp_path: Path)
             body = r.read().decode("utf-8")
             assert "SOP_US_v4" in body
             assert "只读隔离" in body
+            assert "本月归因" in body
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_setup_logging_silences_apscheduler_heartbeat(tmp_path: Path):
+    """验证 setup_logging 自动将 APScheduler 5 秒轮询心跳日志静音至 WARNING。"""
+    setup_logging(str(tmp_path / "logs"))
+    assert logging.getLogger("apscheduler.executors.default").level == logging.WARNING
+    assert logging.getLogger("apscheduler.scheduler").level == logging.WARNING
+
+
+def test_monthly_attribution_and_telegram_monthly(tmp_path: Path):
+    """验证成交滑点记录、月度归因聚合与 Telegram /monthly 指令闭环。"""
+    db = StateDB(str(tmp_path / "monthly.db"))
+    pos = PositionRecord(
+        symbol="NVDAUSDT",
+        cn_name="英伟达",
+        engine="A",
+        qty=2.0,
+        entry_price=140.0,
+        initial_sl=130.0,
+        cur_sl=135.0,
+        tp_price=None,
+        peak_fav=152.0,
+        sl_order_id="sl1",
+        tp_order_id="",
+        entry_date="2026-12-01",
+    )
+    db.record_trade_history(pos, "2026-12-05", 150.0, 0.29, 0.11, "追踪止损平仓")
+    slip_open = db.record_execution_fill("2026-12-01", "NVDAUSDT", "A", "OPEN", 140.0, 140.14, 2.0, 0.14, "开仓")
+    assert abs(slip_open - 10.0) < 1e-6
+
+    m = db.get_monthly_attribution("2026-12")
+    assert m["trade_count"] == 1
+    assert m["win_count"] == 1
+    assert abs(m["net_pnl_usdt"] - 19.6) < 1e-6
+    assert m["fill_count"] == 1
+    assert abs(m["avg_slippage_bps"] - 10.0) < 1e-6
+
+    settings = {
+        "execution": {"mode": "paper"},
+        "capital": {"capital_cap_usdt": 1000.0},
+        "strategy_us_v4": {"min_atr_pct": 2.5},
+    }
+    eng = SopBotEngine(settings, {}, [], "paper", db, _DummyBroker(), None, TelegramNotifier(bot_token="", chat_id=""))
+    assert eng.handle_telegram_update({"message": {"text": "/monthly 2026-12"}}) == "MONTHLY"
+
+
+class _DummyFlattenBroker(_DummyBroker):
+    def __init__(self) -> None:
+        self.closed_symbols: list[str] = []
+        self.live_positions = {"NVDAUSDT": {"qty": 2.0, "entryPrice": 140.0, "unRealizedProfit": 10.0, "notional": 290.0}}
+
+    def get_exchange_positions(self):
+        return dict(self.live_positions)
+
+    def get_contract_specs(self, symbols=None):
+        return {
+            "NVDAUSDT": ContractSpec(
+                symbol="NVDAUSDT",
+                status="TRADING",
+                contract_type="TRADIFI_PERPETUAL",
+                tick_size=0.01,
+                step_size=0.01,
+                min_qty=0.01,
+                min_notional=5.0,
+            )
+        }
+
+    def get_book_ticker(self, symbol: str):
+        return (145.0, 145.05)
+
+    def close_position_protective(self, symbol: str, pos_qty: float, spec: ContractSpec, exit_slippage_pct: float = 0.0015):
+        self.closed_symbols.append(symbol)
+        self.live_positions.pop(symbol, None)
+        return ExecutionResult(success=True, symbol=symbol, action="CLOSE", filled_qty=pos_qty, avg_price=144.95, message="已平仓")
+
+
+def test_telegram_flatten_two_step_confirmation_and_cancel(tmp_path: Path):
+    """验证 /flatten 空仓拦截、取消不平仓、确认后全平并自动暂停、令牌一次性防重放。"""
+    db = StateDB(str(tmp_path / "flatten.db"))
+    settings = {
+        "execution": {"mode": "semi_auto", "exit_slippage_pct": 0.0015},
+        "capital": {"capital_cap_usdt": 1000.0},
+        "strategy_us_v4": {"min_atr_pct": 2.5},
+    }
+    broker = _DummyFlattenBroker()
+    broker.live_positions.clear()
+    eng = SopBotEngine(settings, {}, [], "semi_auto", db, broker, None, TelegramNotifier(bot_token="", chat_id=""))
+
+    # 1) 空仓直接返回 FLATTEN_EMPTY
+    assert eng.handle_telegram_update({"message": {"text": "/flatten"}}) == "FLATTEN_EMPTY"
+
+    # 2) 写入 1 笔持仓后触发二次确认并点击取消
+    broker.live_positions["NVDAUSDT"] = {"qty": 2.0, "entryPrice": 140.0, "unRealizedProfit": 10.0, "notional": 290.0}
+    db.upsert_position(
+        PositionRecord(
+            symbol="NVDAUSDT",
+            cn_name="英伟达",
+            engine="A",
+            qty=2.0,
+            entry_price=140.0,
+            initial_sl=130.0,
+            cur_sl=135.0,
+            tp_price=None,
+            peak_fav=146.0,
+            sl_order_id="sl1",
+            tp_order_id="",
+            entry_date="2026-12-01",
+        )
+    )
+    assert eng.handle_telegram_update({"message": {"text": "/flatten"}}) == "FLATTEN_PROMPTED"
+    tok1 = json.loads(db.get_state("pending_flatten_json"))["token"]
+    assert eng.handle_telegram_update({"callback_query": {"id": "c1", "data": f"FLATTEN_CANCEL:{tok1}", "message": {"message_id": 20}}}) == "FLATTEN_CANCELLED"
+    assert db.is_paused() is False
+    assert "NVDAUSDT" in db.get_open_positions()
+
+    # 3) 重新 /flatten 并点击确认：自动暂停、清空持仓、写账本与滑点，重放失效
+    assert eng.handle_telegram_update({"message": {"text": "/flatten"}}) == "FLATTEN_PROMPTED"
+    tok2 = json.loads(db.get_state("pending_flatten_json"))["token"]
+    assert eng.handle_telegram_update({"callback_query": {"id": "c2", "data": f"FLATTEN_CONFIRM:{tok2}", "message": {"message_id": 21}}}) == "FLATTENED"
+    assert db.is_paused() is True
+    assert broker.closed_symbols == ["NVDAUSDT"]
+    assert len(db.get_open_positions()) == 0
+    assert len(db.get_recent_trades(10)) == 1
+    assert eng.handle_telegram_update({"callback_query": {"id": "c3", "data": f"FLATTEN_CONFIRM:{tok2}", "message": {"message_id": 21}}}) == "FLATTEN_EXPIRED"

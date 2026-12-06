@@ -121,6 +121,22 @@ class StateDB:
                     payload_json TEXT NOT NULL,
                     result_json TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS execution_fills (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ts TEXT NOT NULL,
+                    trade_date TEXT NOT NULL,
+                    symbol TEXT NOT NULL,
+                    engine TEXT NOT NULL,
+                    side TEXT NOT NULL,
+                    expected_price REAL NOT NULL,
+                    filled_price REAL NOT NULL,
+                    slippage_bps REAL NOT NULL,
+                    qty REAL NOT NULL,
+                    notional_usdt REAL NOT NULL,
+                    fee_usdt REAL NOT NULL DEFAULT 0.0,
+                    note TEXT NOT NULL DEFAULT ''
+                );
                 """
             )
 
@@ -272,13 +288,6 @@ class StateDB:
                 (status, reason, reason, sig_id),
             )
 
-    def set_signal_approval(self, sig_id: int, approval_status: str) -> None:
-        with self._connect() as conn:
-            conn.execute(
-                "UPDATE pending_signals SET approval_status = ? WHERE id = ?",
-                (approval_status, sig_id),
-            )
-
     # --- trade_history / equity_snapshots / audit_logs ---
     def record_trade_history(
         self,
@@ -385,3 +394,98 @@ class StateDB:
                 "SELECT * FROM audit_logs ORDER BY id DESC LIMIT ?", (limit,)
             ).fetchall()
             return [dict(r) for r in rows]
+
+    # --- execution_fills & 月度实盘归因统计 ---
+    def record_execution_fill(
+        self,
+        trade_date: str,
+        symbol: str,
+        engine: str,
+        side: str,
+        expected_price: float,
+        filled_price: float,
+        qty: float,
+        fee_usdt: float = 0.0,
+        note: str = "",
+    ) -> float:
+        """记录实盘/模拟成交滑点（bps，正数表示不利滑点），用于月度归因。"""
+        side_u = side.upper()
+        if expected_price > 0:
+            if side_u == "OPEN":
+                slip_bps = ((filled_price - expected_price) / expected_price) * 10000.0
+            else:
+                slip_bps = ((expected_price - filled_price) / expected_price) * 10000.0
+        else:
+            slip_bps = 0.0
+        notional = abs(filled_price * qty)
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO execution_fills(
+                    ts, trade_date, symbol, engine, side, expected_price, filled_price,
+                    slippage_bps, qty, notional_usdt, fee_usdt, note
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    _utc_now(), trade_date, symbol, engine, side_u, expected_price, filled_price,
+                    slip_bps, qty, notional, fee_usdt, note,
+                ),
+            )
+        return slip_bps
+
+    def get_monthly_attribution(self, year_month: Optional[str] = None) -> Dict[str, Any]:
+        """按月份汇总平仓盈亏、手续费/资金费、实盘成交滑点与净值回撤。"""
+        ym = year_month or datetime.now(tz=timezone.utc).strftime("%Y-%m")
+        like_pat = f"{ym}%"
+        with self._connect() as conn:
+            tr_rows = conn.execute(
+                "SELECT * FROM trade_history WHERE exit_date LIKE ?", (like_pat,)
+            ).fetchall()
+            fill_rows = conn.execute(
+                "SELECT * FROM execution_fills WHERE trade_date LIKE ?", (like_pat,)
+            ).fetchall()
+            eq_rows = conn.execute(
+                "SELECT * FROM equity_snapshots WHERE ts LIKE ? ORDER BY id ASC", (like_pat,)
+            ).fetchall()
+
+        trade_count = len(tr_rows)
+        win_count = sum(1 for r in tr_rows if float(r["net_pnl_usdt"]) > 0)
+        win_rate_pct = (win_count / trade_count * 100.0) if trade_count > 0 else 0.0
+        gross_pnl = sum(float(r["gross_pnl_usdt"]) for r in tr_rows)
+        fee_usdt = sum(float(r["fee_usdt"]) for r in tr_rows)
+        funding_usdt = sum(float(r["funding_usdt"]) for r in tr_rows)
+        net_pnl = sum(float(r["net_pnl_usdt"]) for r in tr_rows)
+        sum_net_r = sum(float(r["net_r"]) for r in tr_rows)
+        avg_net_r = (sum_net_r / trade_count) if trade_count > 0 else 0.0
+
+        fill_count = len(fill_rows)
+        slips = [float(r["slippage_bps"]) for r in fill_rows]
+        avg_slip = (sum(slips) / fill_count) if fill_count > 0 else 0.0
+        max_slip = max(slips) if slips else 0.0
+        total_notional = sum(float(r["notional_usdt"]) for r in fill_rows)
+
+        start_eq = float(eq_rows[0]["real_equity"]) if eq_rows else 0.0
+        end_eq = float(eq_rows[-1]["real_equity"]) if eq_rows else 0.0
+        month_ret_pct = ((end_eq / start_eq - 1.0) * 100.0) if start_eq > 0 else 0.0
+        max_dd_pct = max((float(r["dd_pct"]) for r in eq_rows), default=0.0)
+
+        return {
+            "year_month": ym,
+            "trade_count": trade_count,
+            "win_count": win_count,
+            "win_rate_pct": round(win_rate_pct, 1),
+            "gross_pnl_usdt": round(gross_pnl, 2),
+            "fee_usdt": round(fee_usdt, 2),
+            "funding_usdt": round(funding_usdt, 2),
+            "net_pnl_usdt": round(net_pnl, 2),
+            "sum_net_r": round(sum_net_r, 2),
+            "avg_net_r": round(avg_net_r, 2),
+            "fill_count": fill_count,
+            "avg_slippage_bps": round(avg_slip, 2),
+            "max_slippage_bps": round(max_slip, 2),
+            "total_notional_usdt": round(total_notional, 2),
+            "start_equity": round(start_eq, 2),
+            "end_equity": round(end_eq, 2),
+            "month_ret_pct": round(month_ret_pct, 2),
+            "max_dd_pct": round(max_dd_pct, 2),
+        }

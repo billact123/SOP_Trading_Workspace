@@ -70,6 +70,24 @@ class TelegramNotifier:
         )
         return self.send_message(text, reply_markup=markup)
 
+    def send_flatten_confirmation(self, token: str, summary_lines: List[str]) -> bool:
+        """发送紧急一键全平二次确认卡片（5 分钟内有效，防手滑误触）。"""
+        markup = {
+            "inline_keyboard": [
+                [
+                    {"text": "🚨 确认市价全平并暂停", "callback_data": f"FLATTEN_CONFIRM:{token}"},
+                    {"text": "❎ 取消操作", "callback_data": f"FLATTEN_CANCEL:{token}"},
+                ]
+            ]
+        }
+        detail = "\n".join(summary_lines)
+        text = (
+            "🚨 <b>[紧急全平二次确认]</b>\n"
+            f"{detail}\n"
+            "⚠️ 确认后将立刻撤销挂单、市价清空全部持仓，并自动暂停新开仓（5 分钟内点击有效）。"
+        )
+        return self.send_message(text, reply_markup=markup)
+
     def poll_updates(self, offset: Optional[int] = None) -> List[Dict]:
         """拉取白名单用户发送的远程控制指令（/status /positions /pause /resume）或审批回调。"""
         if not self.enabled:

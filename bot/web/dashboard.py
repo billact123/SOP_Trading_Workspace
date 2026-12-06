@@ -17,6 +17,7 @@ import json
 import os
 import secrets
 import sqlite3
+from datetime import datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -34,6 +35,7 @@ def _read_db_overview(db_path: Path) -> Dict[str, Any]:
             "pending": [],
             "trades": [],
             "equity": [],
+            "monthly": {},
         }
 
     uri = f"file:{db_path.resolve().as_posix()}?mode=ro"
@@ -50,6 +52,21 @@ def _read_db_overview(db_path: Path) -> Dict[str, Any]:
         pending = [dict(r) for r in conn.execute("SELECT * FROM pending_signals ORDER BY id DESC LIMIT 20").fetchall()]
         trades = [dict(r) for r in conn.execute("SELECT * FROM trade_history ORDER BY id DESC LIMIT 30").fetchall()]
         equity = [dict(r) for r in reversed(conn.execute("SELECT * FROM equity_snapshots ORDER BY id DESC LIMIT 120").fetchall())]
+        ym = datetime.now(tz=timezone.utc).strftime("%Y-%m")
+        m_trades = conn.execute("SELECT * FROM trade_history WHERE exit_date LIKE ?", (f"{ym}%",)).fetchall()
+        try:
+            m_fills = conn.execute("SELECT * FROM execution_fills WHERE trade_date LIKE ?", (f"{ym}%",)).fetchall()
+        except sqlite3.OperationalError:
+            m_fills = []
+        slips = [float(r["slippage_bps"]) for r in m_fills]
+        monthly = {
+            "year_month": ym,
+            "trade_count": len(m_trades),
+            "net_pnl_usdt": round(sum(float(r["net_pnl_usdt"]) for r in m_trades), 2),
+            "cost_usdt": round(sum(float(r["fee_usdt"]) + float(r["funding_usdt"]) for r in m_trades), 2),
+            "fill_count": len(m_fills),
+            "avg_slippage_bps": round(sum(slips) / len(slips), 2) if slips else 0.0,
+        }
         return {
             "db_ready": True,
             "state": state,
@@ -58,6 +75,7 @@ def _read_db_overview(db_path: Path) -> Dict[str, Any]:
             "pending": pending,
             "trades": trades,
             "equity": equity,
+            "monthly": monthly,
         }
     finally:
         conn.close()
@@ -102,6 +120,7 @@ def render_dashboard_html(overview: Dict[str, Any], logs: List[str]) -> str:
     paused = st.get("paused", "0") == "1"
     eq_list = overview.get("equity", [])
     latest_eq = eq_list[-1] if eq_list else {}
+    monthly = overview.get("monthly", {})
 
     pos_rows = "".join(
         f"<tr><td>{html.escape(str(p['symbol']))}</td><td>{html.escape(str(p['cn_name']))}</td>"
@@ -151,6 +170,7 @@ pre{{background:#0f172a;padding:12px;border-radius:8px;overflow:auto;max-height:
   <div class="card"><div class="muted">账户净值 / 回撤</div><div class="kpi">{float(latest_eq.get('real_equity', 0.0)):.2f} U</div><div class="muted">回撤 {float(latest_eq.get('dd_pct', 0.0)):.2f}% | 杠杆 {float(latest_eq.get('leverage', 0.0)):.2f}x</div></div>
   <div class="card"><div class="muted">大盘四态宏观</div><div class="kpi" style="font-size:16px">{html.escape(str(macro.get('regime_text', '待收盘更新')))}</div><div class="muted">QQQ={macro.get('qqq_close', '-')} | VIX={macro.get('vix_close', '-')}</div></div>
   <div class="card"><div class="muted">持仓槽位</div><div class="kpi">{len(overview.get('positions', []))} / 8 槽</div><div class="muted">最近收盘: {html.escape(str(st.get('last_post_close_date', '-')))}</div></div>
+  <div class="card"><div class="muted">本月归因 ({html.escape(str(monthly.get('year_month', '-')))})</div><div class="kpi">{float(monthly.get('net_pnl_usdt', 0.0)):+.2f} U</div><div class="muted">平仓 {int(monthly.get('trade_count', 0))} 笔 | 费 {float(monthly.get('cost_usdt', 0.0)):.2f}U | 滑点 {float(monthly.get('avg_slippage_bps', 0.0)):+.1f}bps</div></div>
 </div>
 <h2>净值曲线</h2><div class="card">{_render_equity_svg(eq_list)}</div>
 <h2>当前持仓与止损挂单</h2><table><thead><tr><th>标的</th><th>名称</th><th>引擎</th><th>数量</th><th>均价</th><th>当前止损</th><th>止盈</th><th>持仓</th></tr></thead><tbody>{pos_rows}</tbody></table>
