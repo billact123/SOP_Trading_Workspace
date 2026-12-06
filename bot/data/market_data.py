@@ -284,7 +284,11 @@ class MarketDataFetcher:
         resp = None
         for attempt in range(1, 4):
             try:
-                resp = self.session.get(url, timeout=max(30, self.timeout_sec))
+                resp = self.session.get(
+                    url,
+                    headers={"User-Agent": "SOP-US-v4-Bot/1.0"},
+                    timeout=max(30, self.timeout_sec),
+                )
                 resp.raise_for_status()
                 break
             except Exception as exc:
@@ -407,21 +411,30 @@ class MarketDataFetcher:
         vix_bars, notes["VIX"] = self.fetch_and_validate(
             macro_cfg["vix"]["yahoo"], "", strict_vix_range=True
         )
+        logger.info(
+            "[行情进度] 宏观基准就绪: QQQ(%s), SPY(%s), VIX(%s)",
+            notes["QQQ"],
+            notes["SPY"],
+            notes["VIX"],
+        )
         time.sleep(self.request_delay_sec)
 
         bars_by_symbol: Dict[str, List[Bar]] = {}
-        for cfg in universe:
+        for idx, cfg in enumerate(universe, 1):
             if cfg.yahoo == "QQQ":
                 bars_by_symbol[cfg.symbol] = qqq_bars
                 notes[cfg.symbol] = notes["QQQ"]
+                logger.info("[行情进度] %d/%d %s -> 复用QQQ基准", idx, len(universe), cfg.symbol)
                 continue
             if cfg.yahoo == "SPY":
                 bars_by_symbol[cfg.symbol] = spy_bars
                 notes[cfg.symbol] = notes["SPY"]
+                logger.info("[行情进度] %d/%d %s -> 复用SPY基准", idx, len(universe), cfg.symbol)
                 continue
             bars, note = self.fetch_and_validate(cfg.yahoo, cfg.stooq)
             bars_by_symbol[cfg.symbol] = bars
             notes[cfg.symbol] = note
+            logger.info("[行情进度] %d/%d %s -> %s", idx, len(universe), cfg.symbol, note)
             time.sleep(self.request_delay_sec)
 
         return qqq_bars, spy_bars, vix_bars, bars_by_symbol, notes

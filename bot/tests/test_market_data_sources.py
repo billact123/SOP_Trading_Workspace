@@ -66,9 +66,11 @@ def test_fred_vix_parsing_and_fallback(tmp_path):
     )
 
     called_urls = []
+    called_headers = []
 
-    def fake_get(url, params=None, timeout=None):
+    def fake_get(url, params=None, headers=None, timeout=None):
         called_urls.append(url)
+        called_headers.append(headers or {})
         if "fred.stlouisfed.org" in url:
             return _mock_resp(text=fred_csv)
         raise AssertionError(f"Unexpected URL: {url}")
@@ -76,6 +78,7 @@ def test_fred_vix_parsing_and_fallback(tmp_path):
     fetcher.session.get = fake_get
     bars, note = fetcher.fetch_and_validate("^VIX", "", strict_vix_range=True)
     assert any("cosd=" in u for u in called_urls)
+    assert called_headers and called_headers[0].get("User-Agent") == "SOP-US-v4-Bot/1.0"
     assert len(bars) == 2
     assert bars[0].date_str == "2026-12-02"
     assert bars[1].date_str == "2026-12-04"
@@ -104,7 +107,7 @@ def test_vix_out_of_range_raises(tmp_path):
         provider="auto",
         twelvedata_api_key="",
     )
-    fetcher.session.get = lambda url, params=None, timeout=None: _mock_resp(
+    fetcher.session.get = lambda url, params=None, headers=None, timeout=None: _mock_resp(
         text="DATE,VIXCLS\n2026-12-04,2.0\n"
     )
     with pytest.raises(DataIntegrityError):
