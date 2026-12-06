@@ -6,7 +6,7 @@
 
 ## 1. 目录结构
 
-- `bot/` — **`SOP_US_v4` 币安美股永续 24H 全自动交易机器人**（2026-12-06 升级至 `SOP_US_v4` 稳健全能王，集成 `sd≥0.5ATR` 护栏、早警 `RS≥+15%`、突破放量 `≥1.2×`、引擎 C `RSI2≤3`、Telegram 5 秒双向轮询与半自动审批/二次确认 `/flatten` 全平/月度 `/monthly` 归因、APScheduler 心跳日志静音、物理隔离只读 Web 监控看板 `bot/web/dashboard.py`、Docker 双容器编排与阿里云/腾讯云东京或新加坡 `init_vps.sh` 一键初始化脚本）
+- `bot/` — **`SOP_US_v4` 币安美股双载体全自动交易机器人**（2026-12-06 升级至 `SOP_US_v4` 稳健全能王 + **双载体热切换**：支持 `futures` 币安美股永续合约与 `equity_spot` 币安普通美股现货 `/sapi/v1/equity/*` · `tokenize=false` · `0%` 资金费率 · `15s` 客户端实时止损守护 · `inspect_equity` 只读实盘探测；集成 `sd≥0.5ATR` 护栏、早警 `RS≥+15%`、突破放量 `≥1.2×`、引擎 C `RSI2≤3`、Telegram 5 秒双向轮询与半自动审批/二次确认 `/flatten` 全平/月度 `/monthly` 归因、APScheduler 心跳日志静音、物理隔离只读 Web 监控看板 `bot/web/dashboard.py`、Docker 双容器编排，东京 VPS `30/30` 单元测试通过）
 - `pine/` — Pine Script v5 源码备份（云端主版本也在 TradingView Personal Scripts）
   - **`SOP_US_v4_币安24H全自动版.pine`**：2026-12-06 经 6 大方向 37 项单变量消融 + 五重反过拟合门禁认证通过的稳健全能王升级版（`+648.7%` / 最大回撤 `12.49%` / 卡尔玛 `1.80` / 夏普 `1.35` / `9/10` 年正收益 / 2022 熊市 `-4.1%`，纯多头 + 深熊空仓避险；内置 `sd≥0.5ATR` 护栏、早警 `RS≥+15%`、突破放量 `≥1.2×` 独立开关及引擎 C `RSI2≤3`）
   - **`SOP_US_v3B_币安24H实盘版.pine`**：2026-12-04 基于 `SOP_US_v3` 另存的币安 24H 合约实盘友好版（简称 `SOP 美股v3B`，已部署至 **`测试版4`** 前台并隐藏其余全部指标，原 `SOP 美股v3` 隐藏保留）：零改动核心策略逻辑，默认采用 10 年 24H 实证最优高弹性门槛 **`ATR14/收盘价 ≥ 2.5%`**（`+525.41%` 含 30% 滑点 / `PF 1.96` / `DD 18.07%` / `9/10` 年正收益），新增「币安 24H 连续撮合挂单结算 (`use_24h_fill=true`)」、「同票默认防币安合仓 (`split_c_slot=false`)」、出场标签直出 `入场价 → 落点价 (R)`，并补齐「引擎 A 追踪止损上移改单」与「引擎 C 站上 SMA5/满 10 天平仓」手机预警推送
@@ -54,6 +54,7 @@
   - `walkthrough.md`：`v3` A/B 测试实盘对比与 2026-12-01~02 统一收尾记录
   - `images/`：`test3_v3c_templates_overview.png`、`test3_v3c_alerts_verified.png`、`test3_v3c_clean_overview.png`、`test3_v3c_clean_polished.png`、`test3_20261201_alerts_verified.png`、`test3_20261201_v21_alerts_verified.png`、**`test3_20261202_unified_verified.png`**、**`test4_v4_btcusdt_verified_20261202.png`**、**`test4_v5_alerts_verified_20261203.png`**、**`test4_v6_verified_20261203.png`**、**`test4_v6_alerts_verified_20261203.png`**
 - `backtest/` — 本地零第三方依赖回测引擎
+  - **美股 `SOP_US_v4` 10 年风险缩放与现货 vs 合约对比（2026-12-06，Windows PowerShell 5.1 + 内联 C#）**：`run_v4_risk_scaling.ps1`、`results_v4_risk_scaling.json`（零未来函数校验通过；普通美股现货 `SPOT_150` `1.5%` 风险/`1.0×` 零杠杆：`+1,412.8%` / 年化 `31.5%` / 回撤 `15.92%` / 卡尔玛 `1.98` / 夏普 `1.48`；永续合约 `FUT_200` `2.0%` 风险/峰值 `2.13×`：`+2,754.0%` / 回撤 `23.91%`，`15%` 高费率压测 `+1,798.7%` / 回撤 `25.49%`）
   - **美股全天候 `SOP_US_v1/v2` 10 年 37 标的研发与 1:1 验算（Windows PowerShell 5.1 + 内联 C#）**：`fetch_us_core_10y.ps1`、`fetch_us_v2_expand.ps1`、`run_backtest_us_core.ps1`、`run_backtest_us_highwr.ps1`、`run_backtest_us_integration.ps1`、`run_backtest_us_v2.ps1`、`run_verify_us_v2_pine.ps1`、`results_us_*.json`、`results_verify_us_v2_pine.json`、`data/us_core_10y/`、`data/us_v2_expand/`
   - **`SOP v5` vs `SOP v6` 21 观察池全历史对比（Windows PowerShell 5.1 + 内联 C#）**：`fetch_v5_vs_v6_full.ps1`、`run_backtest_v5_vs_v6.ps1`、`results_v5_vs_v6_full.json`、`data/v5_vs_v6_full/`
   - **6 年长周期双赛道 `SOP v7` 研究与 `SOP v6` 压测（Windows PowerShell 5.1 + 内联 C#）**：`fetch_v6_longterm_data.ps1`、`run_backtest_v6_longterm.ps1`、`results_v6_longterm.json`、`run_backtest_v7_research.ps1`、`results_v7_research.json`、`data/v6_longterm/`（加密 10 币 `4H` 5.9 年 + 美股 20 & ETF 8 `4H` 2.9 年 & `1D` 6 年）
@@ -84,7 +85,11 @@
 
 ---
 
-## 3. 当前实盘生效配置快照（2026-12-03 路线 A 迁移完成）
+## 3. 当前实盘生效配置快照（2026-12-06 核验更新）
+
+### 东京 VPS `SOP_US_v4` 美股自动化机器人（2026-12-06 核验）
+- **部署形态**：东京轻量服务器 Docker 双容器（`sop-us-v4-bot` + 物理隔离只读 `sop-us-v4-web`），全量单测 **`30 passed in 6.87s`**；`美股SOP` 子账号只读 API 实盘探测 `inspect_equity` 全绿灯（币安普通美股现货 `34/34` 在线且全支持夜盘与碎股、`open-orders`/`quote`/`funding`/`spot`/`unsettled-balance` 全通；`bStocks` 因 17+ 标的流动性枯竭已实证淘汰）。
+- **当前运行参数**：`venue: "equity_spot"` + `mode: "paper"`（`10,000 USDC` `SPOT_150` 最优档：`risk_per_trade=0.015`、`max_single_notional_pct=0.50`、`max_total_leverage=1.0`、`max_dd_breaker_pct=0.20`、`15s` 客户端止损守护），Telegram `/status` 已核验生效；空仓时改 `settings.yaml` 即可 1 分钟热切换回 `futures` 永续合约。
 
 ### `SOP v6` 状态自适应实盘、加密主力观察池与 6 条 `4H` 预警（`测试版4`, `ckt1ey0k`, 2026-12-03 核验）
 - **布局与指标**：单屏前台显示 **`SOP v6 状态自适应版` (`SOP v6 自适应`)** + **隐藏保留**原 **`SOP v5 智选`** 与 **`SOP v4 极简`**（`Autosave = OFF`，已保存于 `BINANCE:BTCUSDT.P` `4H` 并核验 0 报错与 8 行中文看板；`SOP v6` 默认 `智能品类 + 状态自适应 (v6实证最优)` + `省心挂单 (美股2D/加密单一)` + `布林半宽 ≥ 1.6×有效ATR` + `加密 4H EMA200 状态盾`）。
@@ -127,12 +132,14 @@
 
 ## 5. 本地回测常用命令
 
-### `SOP_US_v3B` 自动化机器人（Python 3.12 独立 `.venv`）
+### `SOP_US_v4` 自动化机器人（Python 3.12 / 东京 VPS Docker）
 ```powershell
 bot\.venv\Scripts\python.exe -m pytest bot/tests -v
 bot\.venv\Scripts\python.exe -m bot.runner --job inspect_binance
+bot\.venv\Scripts\python.exe -m bot.runner --job inspect_equity
 bot\.venv\Scripts\python.exe -m bot.runner --mode paper --job post_close --dry-run
 bot\.venv\Scripts\python.exe -m bot.runner --mode paper --daemon
+powershell -ExecutionPolicy Bypass -File backtest\run_v4_risk_scaling.ps1
 ```
 
 ### 币安合约统一 `4H` (`SOP v4`, Windows PowerShell 5.1 + 内联 C#)
