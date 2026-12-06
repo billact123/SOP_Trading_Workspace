@@ -20,12 +20,26 @@ from bot.web.dashboard import create_dashboard_server
 
 class _DummyBroker:
     def get_account_snapshot(self) -> AccountSnapshot:
-        return AccountSnapshot(total_margin_balance=1000.0, available_balance=900.0, total_notional=120.0)
+        return AccountSnapshot(
+            total_margin_balance=1000.0,
+            available_balance=900.0,
+            total_notional=120.0,
+            unrealized_pnl=0.0,
+            open_positions_count=0,
+        )
 
 
 def test_min_sd_atr_blocks_extreme_gap_near_sl():
     """验证 min_sd_atr=0.5 彻底拦截次日开盘贴近止损的异常高杠杆单。"""
-    spec = ContractSpec(symbol="AMZNUSDT", status="TRADING", step_size=0.1, min_qty=0.1, min_notional=5.0, tick_size=0.01)
+    spec = ContractSpec(
+        symbol="AMZNUSDT",
+        status="TRADING",
+        contract_type="TRADIFI_PERPETUAL",
+        step_size=0.1,
+        min_qty=0.1,
+        min_notional=5.0,
+        tick_size=0.01,
+    )
     plan = compute_order_plan(
         real_equity=10000.0,
         capital_cap_usdt=10000.0,
