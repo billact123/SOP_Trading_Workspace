@@ -7,7 +7,7 @@ import io
 import logging
 import os
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -81,6 +81,7 @@ class MarketDataFetcher:
             try:
                 resp = self.session.get(url, params=params, timeout=self.timeout_sec)
                 if resp.status_code == 429:
+                    last_err = RuntimeError(f"HTTP 429 Too Many Requests ({ticker})")
                     time.sleep(1.2 * attempt)
                     continue
                 resp.raise_for_status()
@@ -211,8 +212,11 @@ class MarketDataFetcher:
                 self._wait_twelvedata_slot()
                 resp = self.session.get(self.TWELVEDATA_URL, params=params, timeout=self.timeout_sec)
                 if resp.status_code == 429:
+                    last_err = RuntimeError(f"TwelveData HTTP 429 ({sym})")
                     time.sleep(62.0)
                     continue
+                if resp.status_code in (400, 401, 403, 404):
+                    raise RuntimeError(f"TwelveData HTTP {resp.status_code} ({sym})")
                 resp.raise_for_status()
                 data = resp.json()
                 if data.get("status") == "error":
@@ -267,14 +271,27 @@ class MarketDataFetcher:
             except RuntimeError:
                 raise
             except Exception as exc:
-                last_err = exc
+                err_txt = str(exc).replace(self.twelvedata_api_key, "***")
+                last_err = RuntimeError(err_txt)
                 time.sleep(1.0 * attempt)
         raise RuntimeError(f"TwelveData 拉取 {sym} 失败: {last_err}")
 
     def fetch_fred_vix_daily(self, max_rows: int = 400) -> List[Bar]:
-        """从美国美联储 FRED 官方公开源拉取 CBOE VIX 日线收盘序列 (VIXCLS)。"""
-        resp = self.session.get(self.FRED_VIX_URL, timeout=self.timeout_sec)
-        resp.raise_for_status()
+        """从美国美联储 FRED 官方公开源拉取近 2 年 CBOE VIX 日线收盘序列 (VIXCLS)。"""
+        cosd = (datetime.now(timezone.utc) - timedelta(days=760)).strftime("%Y-%m-%d")
+        url = f"{self.FRED_VIX_URL}&cosd={cosd}"
+        last_err: Optional[Exception] = None
+        resp = None
+        for attempt in range(1, 4):
+            try:
+                resp = self.session.get(url, timeout=max(30, self.timeout_sec))
+                resp.raise_for_status()
+                break
+            except Exception as exc:
+                last_err = exc
+                time.sleep(1.5 * attempt)
+        if resp is None:
+            raise RuntimeError(f"FRED VIXCLS 拉取失败: {last_err}")
         reader = csv.DictReader(io.StringIO(resp.text))
         bars: List[Bar] = []
         seen_dates = set()
@@ -324,18 +341,18 @@ class MarketDataFetcher:
             bars: Optional[List[Bar]] = None
             src = ""
             errs: List[str] = []
-            if use_td:
-                try:
-                    bars = self.fetch_twelvedata_daily(yahoo_ticker)
-                    src = "TwelveData"
-                except Exception as exc:
-                    errs.append(f"TwelveData:{exc}")
-            if bars is None and self.provider != "yahoo":
+            if self.provider != "yahoo":
                 try:
                     bars = self.fetch_fred_vix_daily()
                     src = "FRED"
                 except Exception as exc:
                     errs.append(f"FRED:{exc}")
+            if bars is None and use_td:
+                try:
+                    bars = self.fetch_twelvedata_daily(yahoo_ticker)
+                    src = "TwelveData"
+                except Exception as exc:
+                    errs.append(f"TwelveData:{exc}")
             if bars is None:
                 try:
                     bars = self.fetch_yahoo_daily(yahoo_ticker)

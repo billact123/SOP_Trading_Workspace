@@ -65,20 +65,37 @@ def test_fred_vix_parsing_and_fallback(tmp_path):
         "2026-12-04,14.25\n"
     )
 
+    called_urls = []
+
     def fake_get(url, params=None, timeout=None):
-        if "twelvedata.com" in url:
-            return _mock_resp(json_data={"status": "error", "code": 403, "message": "VIX is not available on Basic plan"})
+        called_urls.append(url)
         if "fred.stlouisfed.org" in url:
             return _mock_resp(text=fred_csv)
         raise AssertionError(f"Unexpected URL: {url}")
 
     fetcher.session.get = fake_get
     bars, note = fetcher.fetch_and_validate("^VIX", "", strict_vix_range=True)
+    assert any("cosd=" in u for u in called_urls)
     assert len(bars) == 2
     assert bars[0].date_str == "2026-12-02"
     assert bars[1].date_str == "2026-12-04"
     assert bars[1].close == pytest.approx(14.25)
     assert "FRED:14.25" in note
+
+
+def test_twelvedata_error_redacts_api_key(tmp_path):
+    secret = "super_secret_td_key_12345"
+    fetcher = MarketDataFetcher(
+        cache_dir=str(tmp_path),
+        provider="auto",
+        twelvedata_api_key=secret,
+        twelvedata_rpm=100,
+    )
+    fetcher.session.get = lambda url, params=None, timeout=None: _mock_resp(status_code=404)
+    with pytest.raises(RuntimeError) as exc_info:
+        fetcher.fetch_twelvedata_daily("VIX")
+    assert secret not in str(exc_info.value)
+    assert "HTTP 404" in str(exc_info.value)
 
 
 def test_vix_out_of_range_raises(tmp_path):
