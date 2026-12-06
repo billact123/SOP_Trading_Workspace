@@ -92,3 +92,37 @@ class TelegramNotifier:
         except Exception as exc:
             logger.warning("拉取 Telegram 指令失败: %s", exc)
             return []
+
+    def answer_callback_query(self, callback_query_id: str, text: str = "已收到") -> bool:
+        """响应 Telegram 内联按钮回调，消除手机端按钮转圈。"""
+        if not self.enabled or not callback_query_id:
+            return False
+        url = f"https://api.telegram.org/bot{self.bot_token}/answerCallbackQuery"
+        try:
+            resp = self.session.post(
+                url,
+                json={"callback_query_id": callback_query_id, "text": text},
+                timeout=self.timeout_sec,
+            )
+            resp.raise_for_status()
+            return True
+        except Exception as exc:
+            logger.warning("answerCallbackQuery 失败: %s", exc)
+            return False
+
+    def clear_inline_buttons(self, message_id: int) -> bool:
+        """审批完成后清除按钮，防止重复点击。"""
+        if not self.enabled or not message_id:
+            return False
+        url = f"https://api.telegram.org/bot{self.bot_token}/editMessageReplyMarkup"
+        try:
+            resp = self.session.post(
+                url,
+                json={"chat_id": self.chat_id, "message_id": message_id, "reply_markup": {"inline_keyboard": []}},
+                timeout=self.timeout_sec,
+            )
+            resp.raise_for_status()
+            return True
+        except Exception as exc:
+            logger.warning("clear_inline_buttons 失败: %s", exc)
+            return False

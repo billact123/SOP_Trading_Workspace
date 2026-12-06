@@ -24,14 +24,18 @@ capital:
   min_risk_ratio: 0.50
   max_risk_ratio: 1.35
 
-strategy_us_v3b:
+strategy_us_v4:
+  # SOP_US_v4 稳健全能王（10年认证 +648.7% / 回撤12.49% / 夏普1.35 / 纯多头+深熊空仓）
   min_atr_pct: 2.5
+  min_sd_atr: 0.5
+  reg1_min_rs: 0.15
+  a_vol_mult: 1.2
   dc_len: 40
   dc_sl_atr: 2.0
   dc_trail_atr: 3.5
   pull_rsi_cut: 40.0
   pull_tp_r: 2.5
-  c_rsi2_thr: 5.0
+  c_rsi2_thr: 3.0
   c_sl_atr: 3.0
   c_max_hold: 10
   vix_warn_thr: 28.0
@@ -41,6 +45,10 @@ strategy_us_v3b:
   cap_b: 2
   cap_c: 2
   anti_merge: true
+
+web_dashboard:
+  host: "0.0.0.0"
+  port: 8080
 
 liquidity:
   min_24h_vol_usdt: 5000000.0

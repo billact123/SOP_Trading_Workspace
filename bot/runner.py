@@ -27,7 +27,7 @@ from dotenv import load_dotenv
 
 from bot.core.models import PositionRecord, SignalCandidate, SymbolConfig
 from bot.core.portfolio import check_drawdown_breaker, compute_order_plan, rank_and_filter_candidates
-from bot.core.strategy_us_v3b import StrategyUsV3B
+from bot.core.strategy_us_v3b import StrategyUsV3B, StrategyUsV4
 from bot.data.calendar_us import ET_TZ, is_nyse_trading_day, next_trading_day, now_bjt, now_et
 from bot.data.market_data import MarketDataFetcher
 from bot.exchange.base import BrokerAdapter
@@ -103,7 +103,9 @@ class SopBotEngine:
         self.broker = broker
         self.fetcher = fetcher
         self.notifier = notifier
-        self.strategy = StrategyUsV3B(settings.get("strategy_us_v3b", {}))
+        scfg = settings.get("strategy_us_v4") or settings.get("strategy_us_v3b") or {}
+        self.strategy_cfg = scfg
+        self.strategy = StrategyUsV4(scfg) if "strategy_us_v4" in settings else StrategyUsV3B(scfg)
 
     def run_watchdog(self) -> Dict:
         """每 15 分钟全天候巡检：交易所对账、清理残单、裸仓自救。"""
@@ -239,7 +241,7 @@ class SopBotEngine:
                 self.db.increment_hold_days(sym)
 
         # 3) 按 RS63 排序并按 8 槽配额筛选候选单
-        scfg = self.settings["strategy_us_v3b"]
+        scfg = self.strategy_cfg
         ranked = rank_and_filter_candidates(
             eval_res.new_candidates,
             active_pos,
@@ -254,10 +256,22 @@ class SopBotEngine:
             approval = "PENDING_APPROVAL" if self.mode == "semi_auto" else "AUTO"
             self.db.save_pending_signals(ranked, exec_date, approval_status=approval)
             self.db.set_state("last_post_close_date", sig_date)
+            self.db.set_state("last_macro_json", json.dumps(eval_res.macro.__dict__, ensure_ascii=False))
+            self._record_equity_snapshot()
+            if self.mode == "semi_auto" and ranked:
+                for p in self.db.get_pending_signals(exec_date):
+                    if p.get("approval_status") == "PENDING_APPROVAL":
+                        detail = (
+                            f"参考收盘 {float(p['signal_close']):.2f} | 初始止损 {float(p['initial_sl']):.2f}\n"
+                            f"ATR%={float(p['atr_pct']):.1f}% | RS超额={float(p['rs63'])*100:+.1f}% | 计划执行日 {exec_date}"
+                        )
+                        self.notifier.send_semi_auto_approval(
+                            int(p["id"]), p["symbol"], p["cn_name"], p["engine"], detail
+                        )
 
         # 4) 推送晚间中文战报
         lines = [
-            f"📊 <b>[SOP_US_v3B 收盘扫描] {sig_date} ({'演练' if dry_run else self.mode})</b>",
+            f"📊 <b>[{self.strategy.name} 收盘扫描] {sig_date} ({'演练' if dry_run else self.mode})</b>",
             f"大盘四态: <b>{eval_res.macro.regime_text}</b> (QQQ={eval_res.macro.qqq_close:.2f}, VIX={eval_res.macro.vix_close:.2f})",
             f"当前持仓: {len(active_pos)} 槽 | 追踪移损: {len(eval_res.trailing_updates)} | 引擎C待平: {len(eval_res.exit_plans)} | 次日候选: {len(ranked)}",
         ]
@@ -389,6 +403,7 @@ class SopBotEngine:
                 max_total_leverage=float(cap_cfg.get("max_total_leverage", 2.5)),
                 min_risk_ratio=float(cap_cfg.get("min_risk_ratio", 0.50)),
                 max_risk_ratio=float(cap_cfg.get("max_risk_ratio", 1.35)),
+                min_sd_atr=float(self.strategy_cfg.get("min_sd_atr", 0.0)),
             )
             if not plan.accepted:
                 skipped.append({"symbol": sym, "reason": plan.reject_reason})
@@ -412,14 +427,14 @@ class SopBotEngine:
                 spec=spec,
                 entry_slippage_pct=float(exe_cfg.get("entry_slippage_pct", 0.0015)),
                 retry_slippage_pct=float(exe_cfg.get("entry_retry_slippage_pct", 0.0025)),
-                pull_tp_r=float(self.settings["strategy_us_v3b"].get("pull_tp_r", 2.5)),
+                pull_tp_r=float(self.strategy_cfg.get("pull_tp_r", 2.5)),
                 sl_working_type=str(exe_cfg.get("sl_working_type", "CONTRACT_PRICE")),
                 sl_price_protect=bool(exe_cfg.get("sl_price_protect", True)),
             )
             self.db.log_audit("OPEN", sym, plan.__dict__, res.__dict__)
             if res.success:
                 tp_px = (
-                    res.avg_price + float(self.settings["strategy_us_v3b"].get("pull_tp_r", 2.5)) * (res.avg_price - plan.initial_sl)
+                    res.avg_price + float(self.strategy_cfg.get("pull_tp_r", 2.5)) * (res.avg_price - plan.initial_sl)
                     if eng == "B"
                     else None
                 )
@@ -451,8 +466,131 @@ class SopBotEngine:
 
         if not dry_run:
             self.db.set_state("last_market_open_date", exec_date)
+            self._record_equity_snapshot()
 
         return {"exec_date": exec_date, "closed_c": closed_c, "opened": opened, "skipped": skipped}
+
+    def _record_equity_snapshot(self) -> None:
+        """持久化当前净值与回撤快照，供只读 Web 看板与 /status 指令读取。"""
+        try:
+            acc = self.broker.get_account_snapshot()
+            cap = float(self.settings["capital"].get("capital_cap_usdt", 1000.0))
+            eff = min(acc.total_margin_balance, cap) if (cap and cap > 0) else acc.total_margin_balance
+            peak = self.db.update_peak_equity(acc.total_margin_balance)
+            _, dd = check_drawdown_breaker(acc.total_margin_balance, peak, 0.15)
+            lev = (acc.total_notional / eff) if eff > 0 else 0.0
+            active_cnt = len(self.db.get_open_positions())
+            self.db.record_equity_snapshot(
+                acc.total_margin_balance, eff, peak, dd * 100.0, acc.total_notional, lev, active_cnt
+            )
+        except Exception as exc:
+            logger.warning("记录净值快照失败: %s", exc)
+
+    def handle_telegram_update(self, upd: Dict) -> str:
+        """处理单条白名单 Telegram 回调或文本指令。"""
+        cb = upd.get("callback_query")
+        if cb:
+            data = str(cb.get("data", ""))
+            cb_id = str(cb.get("id", ""))
+            msg_id = int(cb.get("message", {}).get("message_id", 0) or 0)
+            if ":" in data:
+                action, raw_id = data.split(":", 1)
+                if action in ("APPROVE", "REJECT") and raw_id.isdigit():
+                    sig_id = int(raw_id)
+                    new_st = "APPROVED" if action == "APPROVE" else "REJECTED"
+                    ok = self.db.set_signal_approval(sig_id, new_st)
+                    sig = self.db.get_pending_signal_by_id(sig_id)
+                    sym_lbl = f"{sig['symbol']}({sig['cn_name']})" if sig else f"#{sig_id}"
+                    reply = f"{'✅ 已批准' if action == 'APPROVE' else '❌ 已跳过'} {sym_lbl}" if ok else f"⚠️ 信号 #{sig_id} 已处理或过期"
+                    self.notifier.answer_callback_query(cb_id, reply)
+                    if msg_id:
+                        self.notifier.clear_inline_buttons(msg_id)
+                    self.notifier.send_message(f"<b>[半自动审批结果]</b> {reply}")
+                    return new_st
+            self.notifier.answer_callback_query(cb_id, "未知操作")
+            return "UNKNOWN_CB"
+
+        msg = upd.get("message") or {}
+        text = str(msg.get("text", "")).strip()
+        if not text.startswith("/"):
+            return "IGNORED"
+        cmd = text.split()[0].lower()
+
+        if cmd == "/pause":
+            self.db.set_paused(True)
+            self.notifier.send_message("🛑 <b>已暂停新开仓</b>（已有持仓仍由币安原生止损保护）。发送 /resume 恢复。")
+            return "PAUSED"
+        if cmd == "/resume":
+            self.db.set_paused(False)
+            self.notifier.send_message("▶️ <b>已恢复新开仓</b>，次日开盘将按策略队列正常执行。")
+            return "RESUMED"
+        if cmd == "/status":
+            acc = self.broker.get_account_snapshot()
+            peak = self.db.get_peak_equity(acc.total_margin_balance)
+            _, dd = check_drawdown_breaker(acc.total_margin_balance, peak, 0.15)
+            pos_cnt = len(self.db.get_open_positions())
+            macro_raw = self.db.get_state("last_macro_json", "{}")
+            macro = json.loads(macro_raw) if macro_raw else {}
+            self.notifier.send_message(
+                f"📡 <b>[{self.strategy.name} 系统状态]</b>\n"
+                f"模式: <code>{self.mode}</code> | 状态: {'🛑 暂停' if self.db.is_paused() else '🟢 运行中'}\n"
+                f"账户净值: <b>{acc.total_margin_balance:.2f}U</b> (高点 {peak:.2f}U | 回撤 {dd*100:.2f}%)\n"
+                f"当前持仓: {pos_cnt} 槽 | 名义仓位: {acc.total_notional:.1f}U\n"
+                f"大盘宏观: {macro.get('regime_text', '待收盘更新')}"
+            )
+            return "STATUS"
+        if cmd == "/positions":
+            pos_map = self.db.get_open_positions()
+            if not pos_map:
+                self.notifier.send_message("📭 当前无持仓。")
+            else:
+                lines = [f"📦 <b>当前持仓 ({len(pos_map)} 槽)</b>"]
+                for p in pos_map.values():
+                    tp_txt = f" | 盈={p.tp_price:.2f}" if p.tp_price else ""
+                    lines.append(f"• [{p.engine}] {p.symbol}({p.cn_name}) 均价={p.entry_price:.2f} 损={p.cur_sl:.2f}{tp_txt} ({p.hold_days}天)")
+                self.notifier.send_message("\n".join(lines))
+            return "POSITIONS"
+        if cmd == "/pending":
+            rows = [r for r in self.db.get_recent_pending_signals(15) if r.get("status") == "PENDING"]
+            if not rows:
+                self.notifier.send_message("📭 当前无待执行开仓信号。")
+            else:
+                lines = [f"📝 <b>待执行开仓队列 ({len(rows)} 笔)</b>"]
+                for r in rows:
+                    lines.append(f"• #{r['id']} [{r['engine']}] {r['symbol']}({r['cn_name']}) {r['exec_date']} [{r['approval_status']}]")
+                self.notifier.send_message("\n".join(lines))
+            return "PENDING"
+        if cmd == "/help":
+            self.notifier.send_message(
+                "🤖 <b>SOP_US_v4 远程指令清单</b>\n"
+                "/status — 查看净值、回撤、大盘宏观与运行状态\n"
+                "/positions — 查看当前持仓与止损/止盈挂单\n"
+                "/pending — 查看待开仓信号队列与审批状态\n"
+                "/pause — 紧急暂停新开仓（不影响已有止损）\n"
+                "/resume — 恢复新开仓"
+            )
+            return "HELP"
+        return "UNKNOWN_CMD"
+
+    def process_telegram_updates(self) -> int:
+        """守护进程定时轮询 Telegram 白名单消息与半自动审批按钮。"""
+        raw_off = self.db.get_state("last_tg_offset", "")
+        offset = int(raw_off) + 1 if raw_off.isdigit() else None
+        updates = self.notifier.poll_updates(offset=offset)
+        handled = 0
+        max_uid = None
+        for upd in updates:
+            uid = upd.get("update_id")
+            if isinstance(uid, int):
+                max_uid = uid if (max_uid is None or uid > max_uid) else max_uid
+            try:
+                self.handle_telegram_update(upd)
+                handled += 1
+            except Exception as exc:
+                logger.warning("处理 Telegram 指令异常: %s", exc)
+        if max_uid is not None:
+            self.db.set_state("last_tg_offset", str(max_uid))
+        return handled
 
 
 def run_inspect_binance(settings: Dict, universe: List[SymbolConfig]) -> Dict:
@@ -618,10 +756,11 @@ def main() -> None:
             if is_nyse_trading_day(now_et().date()):
                 engine.run_market_open(dry_run=args.dry_run)
 
-        sched.add_job(_guarded_post_close, CronTrigger(hour=16, minute=5, timezone=ET_TZ), id="post_close")
-        sched.add_job(_guarded_market_open, CronTrigger(hour=9, minute=32, timezone=ET_TZ), id="market_open")
-        sched.add_job(engine.run_watchdog, IntervalTrigger(minutes=15, timezone=ET_TZ), id="watchdog")
-        logger.info("SOP_US_v3B 机器人守护进程已启动 (mode=%s, ET 16:05 / 09:32 / 15m watchdog)", engine.mode)
+        sched.add_job(_guarded_post_close, CronTrigger(hour=16, minute=5, timezone=ET_TZ), id="post_close", max_instances=1)
+        sched.add_job(_guarded_market_open, CronTrigger(hour=9, minute=32, timezone=ET_TZ), id="market_open", max_instances=1)
+        sched.add_job(engine.run_watchdog, IntervalTrigger(minutes=15, timezone=ET_TZ), id="watchdog", max_instances=1)
+        sched.add_job(engine.process_telegram_updates, IntervalTrigger(seconds=5, timezone=ET_TZ), id="tg_poll", max_instances=1)
+        logger.info("%s 机器人守护进程已启动 (mode=%s, ET 16:05 / 09:32 / 15m watchdog / 5s tg_poll)", engine.strategy.name, engine.mode)
         sched.start()
         return
 

@@ -83,6 +83,7 @@ def compute_order_plan(
     max_total_leverage: float = 2.5,
     min_risk_ratio: float = 0.50,
     max_risk_ratio: float = 1.35,
+    min_sd_atr: float = 0.0,
 ) -> OrderPlan:
     """严格执行 6 步算仓与四重风控截断（含 1,000U 小资金精度防畸变校验）。"""
     effective_equity = (
@@ -101,6 +102,13 @@ def compute_order_plan(
             symbol=symbol,
             engine=engine,
             reject_reason=f"隔夜跳空跌穿止损(估价{entry_est:.4f} <= SL {initial_sl:.4f})",
+        )
+    if min_sd_atr > 0 and stop_dist < min_sd_atr * atr14:
+        return OrderPlan(
+            accepted=False,
+            symbol=symbol,
+            engine=engine,
+            reject_reason=f"开盘跳空逼近止损(止损距{stop_dist:.4f} < {min_sd_atr:.1f}xATR {min_sd_atr * atr14:.4f})",
         )
     if stop_dist > 5.0 * atr14:
         return OrderPlan(

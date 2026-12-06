@@ -343,3 +343,45 @@ class StateDB:
                     json.dumps(result, ensure_ascii=False, default=str),
                 ),
             )
+
+    # --- Telegram 审批与 Web 只读看板查询接口 ---
+    def set_signal_approval(self, sig_id: int, approval_status: str) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute(
+                "UPDATE pending_signals SET approval_status = ? WHERE id = ? AND status = 'PENDING'",
+                (approval_status, sig_id),
+            )
+            return cur.rowcount > 0
+
+    def get_pending_signal_by_id(self, sig_id: int) -> Optional[Dict[str, Any]]:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM pending_signals WHERE id = ?", (sig_id,)).fetchone()
+            return dict(row) if row else None
+
+    def get_recent_pending_signals(self, limit: int = 30) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM pending_signals ORDER BY id DESC LIMIT ?", (limit,)
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_recent_trades(self, limit: int = 50) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM trade_history ORDER BY id DESC LIMIT ?", (limit,)
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_recent_equity_snapshots(self, limit: int = 180) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM equity_snapshots ORDER BY id DESC LIMIT ?", (limit,)
+            ).fetchall()
+            return [dict(r) for r in reversed(rows)]
+
+    def get_recent_audit_logs(self, limit: int = 50) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM audit_logs ORDER BY id DESC LIMIT ?", (limit,)
+            ).fetchall()
+            return [dict(r) for r in rows]

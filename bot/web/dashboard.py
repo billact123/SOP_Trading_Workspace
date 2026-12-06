@@ -1,0 +1,250 @@
+"""SOP_US_v4 物理隔离只读 Web 监控看板（零外部依赖 · HTTP Basic Auth · SQLite 只读模式）。
+
+安全设计红线:
+1. 仅使用 Python 标准库 http.server + sqlite3(mode=ro)，零交易权限，不导入任何交易所模块。
+2. 强制要求设置 WEB_DASHBOARD_PASS，未设置密码直接拒绝启动，杜绝公网裸奔。
+3. Docker 部署时以 :ro 物理只读挂载 bot/data 与 bot/logs，且容器不注入任何币安 API 密钥。
+
+启动方式:
+  WEB_DASHBOARD_USER=admin WEB_DASHBOARD_PASS=你的强密码 python -m bot.web.dashboard
+"""
+
+from __future__ import annotations
+
+import base64
+import html
+import json
+import os
+import secrets
+import sqlite3
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+
+def _read_db_overview(db_path: Path) -> Dict[str, Any]:
+    """以 SQLite 只读 URI 模式读取监控总览，绝不创建或写入数据库。"""
+    if not db_path.exists():
+        return {
+            "db_ready": False,
+            "state": {},
+            "macro": {},
+            "positions": [],
+            "pending": [],
+            "trades": [],
+            "equity": [],
+        }
+
+    uri = f"file:{db_path.resolve().as_posix()}?mode=ro"
+    conn = sqlite3.connect(uri, uri=True, timeout=5.0)
+    conn.row_factory = sqlite3.Row
+    try:
+        state = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM bot_state").fetchall()}
+        macro_raw = state.get("last_macro_json", "{}")
+        try:
+            macro = json.loads(macro_raw)
+        except Exception:
+            macro = {}
+        positions = [dict(r) for r in conn.execute("SELECT * FROM positions WHERE status = 'OPEN' ORDER BY entry_date DESC").fetchall()]
+        pending = [dict(r) for r in conn.execute("SELECT * FROM pending_signals ORDER BY id DESC LIMIT 20").fetchall()]
+        trades = [dict(r) for r in conn.execute("SELECT * FROM trade_history ORDER BY id DESC LIMIT 30").fetchall()]
+        equity = [dict(r) for r in reversed(conn.execute("SELECT * FROM equity_snapshots ORDER BY id DESC LIMIT 120").fetchall())]
+        return {
+            "db_ready": True,
+            "state": state,
+            "macro": macro,
+            "positions": positions,
+            "pending": pending,
+            "trades": trades,
+            "equity": equity,
+        }
+    finally:
+        conn.close()
+
+
+def _read_tail_logs(log_dir: Path, max_lines: int = 80) -> List[str]:
+    if not log_dir.exists():
+        return []
+    files = sorted(log_dir.glob("sop_bot_*.log"), key=lambda p: p.stat().st_mtime, reverse=True)
+    if not files:
+        return []
+    try:
+        lines = files[0].read_text(encoding="utf-8", errors="replace").splitlines()
+        return lines[-max_lines:]
+    except Exception:
+        return []
+
+
+def _render_equity_svg(equity: List[Dict[str, Any]]) -> str:
+    if len(equity) < 2:
+        return '<div class="muted">暂无足够净值快照，首个收盘/巡检周期后自动绘制。</div>'
+    vals = [float(x["real_equity"]) for x in equity]
+    mn, mx = min(vals), max(vals)
+    span = max(mx - mn, 1e-6)
+    w, h, pad = 640, 160, 14
+    pts = []
+    for idx, v in enumerate(vals):
+        x = pad + (w - 2 * pad) * idx / (len(vals) - 1)
+        y = h - pad - (h - 2 * pad) * (v - mn) / span
+        pts.append(f"{x:.1f},{y:.1f}")
+    return (
+        f'<svg viewBox="0 0 {w} {h}" style="width:100%;height:160px;background:#0f172a;border-radius:8px">'
+        f'<polyline fill="none" stroke="#22c55e" stroke-width="2.2" points="{" ".join(pts)}" />'
+        f'<text x="12" y="18" fill="#94a3b8" font-size="11">最高 {mx:.2f}U | 最低 {mn:.2f}U | 最新 {vals[-1]:.2f}U</text>'
+        f"</svg>"
+    )
+
+
+def render_dashboard_html(overview: Dict[str, Any], logs: List[str]) -> str:
+    st = overview.get("state", {})
+    macro = overview.get("macro", {})
+    paused = st.get("paused", "0") == "1"
+    eq_list = overview.get("equity", [])
+    latest_eq = eq_list[-1] if eq_list else {}
+
+    pos_rows = "".join(
+        f"<tr><td>{html.escape(str(p['symbol']))}</td><td>{html.escape(str(p['cn_name']))}</td>"
+        f"<td>{html.escape(str(p['engine']))}</td><td>{float(p['qty']):.4f}</td>"
+        f"<td>{float(p['entry_price']):.2f}</td><td>{float(p['cur_sl']):.2f}</td>"
+        f"<td>{float(p['tp_price']):.2f}</td><td>{int(p['hold_days'])}天</td></tr>"
+        if p.get("tp_price") is not None
+        else f"<tr><td>{html.escape(str(p['symbol']))}</td><td>{html.escape(str(p['cn_name']))}</td>"
+        f"<td>{html.escape(str(p['engine']))}</td><td>{float(p['qty']):.4f}</td>"
+        f"<td>{float(p['entry_price']):.2f}</td><td>{float(p['cur_sl']):.2f}</td>"
+        f"<td>追踪</td><td>{int(p['hold_days'])}天</td></tr>"
+        for p in overview.get("positions", [])
+    ) or '<tr><td colspan="8" class="muted">当前空仓</td></tr>'
+
+    pend_rows = "".join(
+        f"<tr><td>#{p['id']}</td><td>{html.escape(str(p['exec_date']))}</td><td>{html.escape(str(p['symbol']))}</td>"
+        f"<td>{html.escape(str(p['engine']))}</td><td>{float(p['signal_close']):.2f}</td>"
+        f"<td>{float(p['initial_sl']):.2f}</td><td>{html.escape(str(p['status']))} / {html.escape(str(p['approval_status']))}</td></tr>"
+        for p in overview.get("pending", [])
+    ) or '<tr><td colspan="7" class="muted">暂无待开仓信号</td></tr>'
+
+    trade_rows = "".join(
+        f"<tr><td>{html.escape(str(t['exit_date']))}</td><td>{html.escape(str(t['symbol']))}</td>"
+        f"<td>{html.escape(str(t['engine']))}</td><td>{float(t['entry_price']):.2f} → {float(t['exit_price']):.2f}</td>"
+        f"<td style='color:{'#22c55e' if float(t['net_r']) >= 0 else '#ef4444'}'>{float(t['net_r']):+.2f}R</td>"
+        f"<td>{html.escape(str(t['exit_reason']))}</td></tr>"
+        for t in overview.get("trades", [])
+    ) or '<tr><td colspan="6" class="muted">暂无历史成交</td></tr>'
+
+    log_txt = html.escape("\n".join(logs)) if logs else "暂无运行日志"
+
+    return f"""<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SOP_US_v4 只读监控看板</title>
+<style>
+body{{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#0b1120;color:#e2e8f0;margin:0;padding:16px}}
+.wrap{{max-width:1100px;margin:0 auto}} .grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:16px}}
+.card{{background:#111827;border:1px solid #1f2937;border-radius:10px;padding:14px}}
+.kpi{{font-size:22px;font-weight:700;margin-top:4px}} .muted{{color:#94a3b8;font-size:13px}}
+h2{{font-size:16px;margin:18px 0 8px;color:#38bdf8}} table{{width:100%;border-collapse:collapse;font-size:13px;background:#111827;border-radius:8px;overflow:hidden}}
+th,td{{padding:8px 10px;border-bottom:1px solid #1f2937;text-align:left}} th{{background:#1e293b;color:#cbd5e1}}
+pre{{background:#0f172a;padding:12px;border-radius:8px;overflow:auto;max-height:260px;font-size:12px;color:#cbd5e1}}
+</style></head><body><div class="wrap">
+<h1 style="font-size:20px;margin:0 0 12px">🛡️ SOP_US_v4 币安美股永续只读监控看板</h1>
+<div class="grid">
+  <div class="card"><div class="muted">系统状态</div><div class="kpi">{'🛑 已暂停' if paused else '🟢 运行中'}</div><div class="muted">只读隔离 · 无下单权限</div></div>
+  <div class="card"><div class="muted">账户净值 / 回撤</div><div class="kpi">{float(latest_eq.get('real_equity', 0.0)):.2f} U</div><div class="muted">回撤 {float(latest_eq.get('dd_pct', 0.0)):.2f}% | 杠杆 {float(latest_eq.get('leverage', 0.0)):.2f}x</div></div>
+  <div class="card"><div class="muted">大盘四态宏观</div><div class="kpi" style="font-size:16px">{html.escape(str(macro.get('regime_text', '待收盘更新')))}</div><div class="muted">QQQ={macro.get('qqq_close', '-')} | VIX={macro.get('vix_close', '-')}</div></div>
+  <div class="card"><div class="muted">持仓槽位</div><div class="kpi">{len(overview.get('positions', []))} / 8 槽</div><div class="muted">最近收盘: {html.escape(str(st.get('last_post_close_date', '-')))}</div></div>
+</div>
+<h2>净值曲线</h2><div class="card">{_render_equity_svg(eq_list)}</div>
+<h2>当前持仓与止损挂单</h2><table><thead><tr><th>标的</th><th>名称</th><th>引擎</th><th>数量</th><th>均价</th><th>当前止损</th><th>止盈</th><th>持仓</th></tr></thead><tbody>{pos_rows}</tbody></table>
+<h2>待执行开仓队列</h2><table><thead><tr><th>ID</th><th>执行日</th><th>标的</th><th>引擎</th><th>信号收盘</th><th>初始止损</th><th>状态/审批</th></tr></thead><tbody>{pend_rows}</tbody></table>
+<h2>最近历史成交</h2><table><thead><tr><th>平仓日</th><th>标的</th><th>引擎</th><th>进出价</th><th>净R</th><th>原因</th></tr></thead><tbody>{trade_rows}</tbody></table>
+<h2>运行日志（最新 80 行）</h2><pre>{log_txt}</pre>
+</div></body></html>"""
+
+
+def create_dashboard_server(
+    host: str,
+    port: int,
+    db_path: str,
+    log_dir: str,
+    username: str,
+    password: str,
+) -> ThreadingHTTPServer:
+    if not password or len(password.strip()) < 6:
+        raise ValueError("安全红线：WEB_DASHBOARD_PASS 未设置或长度不足 6 位，拒绝启动公网监控看板")
+
+    db_p = Path(db_path)
+    log_p = Path(log_dir)
+
+    class Handler(BaseHTTPRequestHandler):
+        def _is_authorized(self) -> bool:
+            auth = self.headers.get("Authorization", "")
+            if not auth.startswith("Basic "):
+                return False
+            try:
+                raw = base64.b64decode(auth[6:].strip()).decode("utf-8")
+                u, p = raw.split(":", 1)
+                return secrets.compare_digest(u, username) and secrets.compare_digest(p, password)
+            except Exception:
+                return False
+
+        def _require_auth(self) -> None:
+            self.send_response(HTTPStatus.UNAUTHORIZED)
+            self.send_header("WWW-Authenticate", 'Basic realm="SOP_US_v4 Monitor"')
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(b"Unauthorized")
+
+        def do_GET(self) -> None:
+            if self.path == "/health":
+                body = b'{"ok":true,"readonly":true}'
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.end_headers()
+                self.wfile.write(body)
+                return
+
+            if not self._is_authorized():
+                self._require_auth()
+                return
+
+            if self.path == "/api/overview":
+                ov = _read_db_overview(db_p)
+                body = json.dumps(ov, ensure_ascii=False).encode("utf-8")
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.end_headers()
+                self.wfile.write(body)
+                return
+
+            if self.path in ("/", "/index.html"):
+                ov = _read_db_overview(db_p)
+                logs = _read_tail_logs(log_p)
+                body = render_dashboard_html(ov, logs).encode("utf-8")
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.end_headers()
+                self.wfile.write(body)
+                return
+
+            self.send_response(HTTPStatus.NOT_FOUND)
+            self.end_headers()
+
+        def log_message(self, fmt: str, *args: Any) -> None:
+            return
+
+    return ThreadingHTTPServer((host, port), Handler)
+
+
+def main() -> None:
+    host = os.getenv("WEB_DASHBOARD_HOST", "0.0.0.0")
+    port = int(os.getenv("WEB_DASHBOARD_PORT", "8080"))
+    db_path = os.getenv("SOP_DB_PATH", "bot/data/sop_bot.db")
+    log_dir = os.getenv("SOP_LOG_DIR", "bot/logs")
+    user = os.getenv("WEB_DASHBOARD_USER", "admin")
+    pwd = os.getenv("WEB_DASHBOARD_PASS", "")
+    srv = create_dashboard_server(host, port, db_path, log_dir, user, pwd)
+    print(f"SOP_US_v4 只读监控看板已启动: http://{host}:{port} (只读模式)")
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

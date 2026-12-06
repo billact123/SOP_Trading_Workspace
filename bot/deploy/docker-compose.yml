@@ -1,9 +1,9 @@
 services:
-  sop-us-v3b-bot:
+  sop-us-v4-bot:
     build:
       context: ../..
       dockerfile: bot/deploy/Dockerfile
-    container_name: sop-us-v3b-bot
+    container_name: sop-us-v4-bot
     restart: unless-stopped
     env_file:
       - ../.env
@@ -16,3 +16,24 @@ services:
       options:
         max-size: "10m"
         max-file: "5"
+
+  sop-us-v4-web:
+    build:
+      context: ../..
+      dockerfile: bot/deploy/Dockerfile
+    container_name: sop-us-v4-web
+    restart: unless-stopped
+    command: ["python", "-m", "bot.web.dashboard"]
+    # 安全隔离：Web 容器仅加载看板密码，严禁挂载含币安 API 密钥的 bot/.env
+    env_file:
+      - ../.env.web
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    volumes:
+      - ../data:/app/bot/data:ro
+      - ../logs:/app/bot/logs:ro
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "5m"
+        max-file: "3"

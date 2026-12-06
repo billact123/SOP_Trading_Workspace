@@ -9,7 +9,9 @@ Thumbs.db
 
 # Trading Bot Secrets, State & Runtime
 bot/.env
+bot/.env.web
 bot/config/settings.yaml
+bot/data/backups/
 bot/data/*.db
 bot/data/*.db-*
 bot/data/*.sqlite*

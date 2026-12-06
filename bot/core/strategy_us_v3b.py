@@ -78,6 +78,10 @@ class StrategyUsV3B(BaseStrategy):
         self.vix_warn_thr: float = float(c.get("vix_warn_thr", 28.0))
         self.cooldown_bars: int = int(c.get("cooldown_bars", 3))
         self.anti_merge: bool = bool(c.get("anti_merge", True))
+        # SOP_US_v4 认证升级参数（默认 0 / -999 保持与 V3B 完全向后兼容）
+        self.min_sd_atr: float = float(c.get("min_sd_atr", 0.0))
+        self.reg1_min_rs: float = float(c.get("reg1_min_rs", -999.0))
+        self.a_vol_mult: float = float(c.get("a_vol_mult", 0.0))
 
     @property
     def name(self) -> str:
@@ -166,7 +170,9 @@ class StrategyUsV3B(BaseStrategy):
             b = bars[i]
             close_arr = [x.close for x in bars]
             high_arr = [x.high for x in bars]
+            vol_arr = [x.volume for x in bars]
             sma5 = calc_sma(close_arr, 5)
+            vol_sma20 = calc_sma(vol_arr, 20)
             ema20 = calc_ema(close_arr, 20)
             ema50 = calc_ema(close_arr, 50)
             ema100 = calc_ema(close_arr, 100)
@@ -243,7 +249,21 @@ class StrategyUsV3B(BaseStrategy):
             eng_b_on = is_etf
             eng_c_on = True
 
-            raw_a = eng_a_on and pass_a and rs_ok and (b.close > hh40[i]) and (b.close > ema100[i]) and (b.close > b.open)
+            reg1_ok = (reg != 1) or (self.reg1_min_rs < -100.0) or (rs_val >= self.reg1_min_rs)
+            vol_brk_ok = (
+                (self.a_vol_mult <= 0.0)
+                or (not math.isnan(vol_sma20[i]) and vol_sma20[i] > 0.0 and b.volume >= self.a_vol_mult * vol_sma20[i])
+            )
+            raw_a = (
+                eng_a_on
+                and pass_a
+                and rs_ok
+                and reg1_ok
+                and vol_brk_ok
+                and (b.close > hh40[i])
+                and (b.close > ema100[i])
+                and (b.close > b.open)
+            )
             trd_b = (b.close > ema200[i]) and (ema20[i] > ema50[i]) and (ema50[i] > ema200[i])
             tch_b = (i >= 1) and (
                 (b.low <= ema20[i])
@@ -328,7 +348,9 @@ class StrategyUsV3B(BaseStrategy):
         n = len(bars)
         close_arr = [b.close for b in bars]
         high_arr = [b.high for b in bars]
+        vol_arr = [b.volume for b in bars]
         sma5 = calc_sma(close_arr, 5)
+        vol_sma20 = calc_sma(vol_arr, 20)
         ema20 = calc_ema(close_arr, 20)
         ema50 = calc_ema(close_arr, 50)
         ema100 = calc_ema(close_arr, 100)
@@ -388,7 +410,7 @@ class StrategyUsV3B(BaseStrategy):
 
             if pend_entry:
                 sd = o - pend_sl
-                if sd > 0.0 and sd <= 5.0 * pend_atr:
+                if sd > 0.0 and sd <= 5.0 * pend_atr and (self.min_sd_atr <= 0.0 or sd >= self.min_sd_atr * pend_atr):
                     has_pos = True
                     pos_eng = pend_eng
                     pos_sig_idx = pend_sig_idx
@@ -405,7 +427,7 @@ class StrategyUsV3B(BaseStrategy):
 
             if c_pend_entry:
                 sd = o - c_pend_sl
-                if sd > 0.0 and sd <= 5.0 * c_pend_atr:
+                if sd > 0.0 and sd <= 5.0 * c_pend_atr and (self.min_sd_atr <= 0.0 or sd >= self.min_sd_atr * c_pend_atr):
                     has_c = True
                     c_sig_idx = c_pend_sig_idx
                     c_eb = i
@@ -550,7 +572,12 @@ class StrategyUsV3B(BaseStrategy):
                 rs_ok = math.isnan(sp_r) or (not math.isnan(my_r) and my_r >= sp_r)
                 rs_val = (my_r - sp_r) if (not math.isnan(my_r) and not math.isnan(sp_r)) else 0.0
 
-                raw_a = eng_a_on and pass_a and rs_ok and (c > hh40[i]) and (c > ema100[i]) and (c > o)
+                reg1_ok = (reg != 1) or (self.reg1_min_rs < -100.0) or (rs_val >= self.reg1_min_rs)
+                vol_brk_ok = (
+                    (self.a_vol_mult <= 0.0)
+                    or (not math.isnan(vol_sma20[i]) and vol_sma20[i] > 0.0 and b.volume >= self.a_vol_mult * vol_sma20[i])
+                )
+                raw_a = eng_a_on and pass_a and rs_ok and reg1_ok and vol_brk_ok and (c > hh40[i]) and (c > ema100[i]) and (c > o)
                 trd_b = (c > ema200[i]) and (ema20[i] > ema50[i]) and (ema50[i] > ema200[i])
                 tch_b = (i >= 1) and (
                     (l <= ema20[i])
@@ -691,3 +718,23 @@ class StrategyUsV3B(BaseStrategy):
             "maxDdPct": round(max_dd, 2),
             "pf": round(pf, 2),
         }
+
+
+class StrategyUsV4(StrategyUsV3B):
+    """SOP_US_v4 稳健全能王（10年五重门禁认证：+648.7% / 回撤 12.49% / 夏普 1.35）。"""
+
+    def __init__(self, cfg: Optional[Dict] = None) -> None:
+        merged = {
+            "min_atr_pct": 2.5,
+            "min_sd_atr": 0.5,
+            "reg1_min_rs": 0.15,
+            "a_vol_mult": 1.2,
+            "c_rsi2_thr": 3.0,
+        }
+        if cfg:
+            merged.update(cfg)
+        super().__init__(merged)
+
+    @property
+    def name(self) -> str:
+        return "SOP_US_v4"
