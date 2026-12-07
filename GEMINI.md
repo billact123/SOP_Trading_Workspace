@@ -8,7 +8,7 @@
 
 - `bot/` — **`SOP_US_v4` 币安美股双载体全自动交易机器人**（2026-12-07 升级至 **`B 1.5%` 核卫架构**：普通美股现货 `equity_spot` 零杠杆 + 闲钱无上限动态扫入 `QQQUSDT` + 宏观三态护盾 `100%/50%/0%` + `5%` 调仓死区 + 关闭引擎 B + 卫星优先腾挪现金 + 熔断线校准至 `35%`；兼容 `futures` 双载体热切换、`15s` 客户端实时止损守护、`inspect_equity` 只读实盘探测、Telegram 5 秒双向轮询与半自动审批/二次确认 `/flatten` 全平/月度 `/monthly` 归因、物理隔离只读 Web 监控看板 `bot/web/dashboard.py`、Docker 双容器编排）
 - `pine/` — Pine Script v5 源码备份（云端主版本也在 TradingView Personal Scripts）
-  - **`SOP_US_v4_币安24H全自动版.pine`**：2026-12-06 经 6 大方向 37 项单变量消融 + 五重反过拟合门禁认证通过的稳健全能王升级版（简称 `SOP 美股v4`，**已部署至 `测试版4` 前台**，0 报错，原 `SOP 美股v3B` 隐藏保留，并同步新建 34 只官方美股/正向 ETF 观察池 `SOP 美股v4`；`+648.7%` / 最大回撤 `12.49%` / 卡尔玛 `1.80` / 夏普 `1.35` / `9/10` 年正收益 / 2022 熊市 `-4.1%`，纯多头 + 深熊空仓避险；内置 `sd≥0.5ATR` 护栏、早警 `RS≥+15%`、突破放量 `≥1.2×` 独立开关及引擎 C `RSI2≤3`）
+  - **`SOP_US_v4_币安24H全自动版.pine`**：2026-12-06 经 6 大方向 37 项单变量消融 + 五重反过拟合门禁认证通过的稳健全能王升级版，**2026-12-08 新增默认开启的 `B 1.5% 核卫模式` (`b15_core_mode=true`) 并同步部署至 `测试版4` 前台**（简称 `SOP 美股v4`，0 报错，原 `SOP 美股v3B` 隐藏保留，并同步新建 34 只官方美股/正向 ETF 观察池 `SOP 美股v4`；`+648.7%` / 最大回撤 `12.49%` / 卡尔玛 `1.80` / 夏普 `1.35` / `9/10` 年正收益 / 2022 熊市 `-4.1%`，纯多头 + 深熊空仓避险；内置 `sd≥0.5ATR` 护栏、早警 `RS≥+15%`、突破放量 `≥1.2×` 独立开关及引擎 C `RSI2≤3`）
   - **`SOP_US_v3B_币安24H实盘版.pine`**：2026-12-04 基于 `SOP_US_v3` 另存的币安 24H 合约实盘友好版（简称 `SOP 美股v3B`，在 **`测试版4`** 上**隐藏保留**作为备份，原 `SOP 美股v3` 亦隐藏保留）：零改动核心策略逻辑，默认采用 10 年 24H 实证最优高弹性门槛 **`ATR14/收盘价 ≥ 2.5%`**（`+525.41%` 含 30% 滑点 / `PF 1.96` / `DD 18.07%` / `9/10` 年正收益），新增「币安 24H 连续撮合挂单结算 (`use_24h_fill=true`)」、「同票默认防币安合仓 (`split_c_slot=false`)」、出场标签直出 `入场价 → 落点价 (R)`，并补齐「引擎 A 追踪止损上移改单」与「引擎 C 站上 SMA5/满 10 天平仓」手机预警推送
   - **`SOP_US_v3_美股动态全天候版.pine`**：2026-12-04 美股日线 `1D` 动态全天候升级版（简称 `SOP 美股v3`）：在 `US v2` 基础上落地两项 Walk-Forward 盲测通过的零硬编码升级——全池统一「动态波动率护城河 (`ATR14/收盘价 ≥ 2.0%`)」与「主/短双槽隔离（引擎 C 独立短槽不占主仓）+ 预警/看板内置 `RS63` 强弱排槽」；37 标的 10 年 1:1 验算（8% 合约费率）组合收益由 `V2` 的 `+145.74%` 跃升至 `+354.71% ~ +472.86%`、回撤由 `40.89%` 降至 `18.32% ~ 21.43%`
   - **`SOP_US_v2_美股全天候核心版.pine`**：2026-12-03~04 美股日线 `1D` 全天候三引擎版本（334 行，简称 `SOP 美股v2`）：集成品类自动分流（正股突破 `A` / 正向基金回踩 `B` / 强牛高胜率超卖反抽 `C`，严格屏蔽反向衰减基金 `SQQQ/SOXS`）、四态大盘宏观护盾（`QQQ + VIX ≥ 28`）与基金/黄金动态趋势底仓看板；已完成 37 只标的 10 年 1:1 源码零未来函数独立验算
@@ -58,7 +58,7 @@
   - `forensics_002046_t3_analysis.md`：`002046` 国机精工 7–8 月连环 `[T3]` 接飞刀尸检与 `[T3]` 三重防线验证报告
   - `tradingview_test1_analysis.md`：指标体系拆解、信号颜色与周期权重说明
   - `walkthrough.md`：`v3` A/B 测试实盘对比与 2026-12-01~02 统一收尾记录
-  - `images/`：`test3_v3c_templates_overview.png`、`test3_v3c_alerts_verified.png`、`test3_v3c_clean_overview.png`、`test3_v3c_clean_polished.png`、`test3_20261201_alerts_verified.png`、`test3_20261201_v21_alerts_verified.png`、**`test3_20261202_unified_verified.png`**、**`test4_v4_btcusdt_verified_20261202.png`**、**`test4_v5_alerts_verified_20261203.png`**、**`test4_v6_verified_20261203.png`**、**`test4_v6_alerts_verified_20261203.png`**
+  - `images/`：`test3_v3c_templates_overview.png`、`test3_v3c_alerts_verified.png`、`test3_v3c_clean_overview.png`、`test3_v3c_clean_polished.png`、`test3_20261201_alerts_verified.png`、`test3_20261201_v21_alerts_verified.png`、**`test3_20261202_unified_verified.png`**、**`test4_v4_btcusdt_verified_20261202.png`**、**`test4_v5_alerts_verified_20261203.png`**、**`test4_v6_verified_20261203.png`**、**`test4_v6_alerts_verified_20261203.png`**、**`test4_us_v4_b15_verified_20261208.png`**
 - `backtest/` — 本地零第三方依赖回测引擎
   - **加密永续 `SOP_Crypto_v7 → V8` 消融与 A / B / C 综合大 PK（2026-12-07，Windows PowerShell 5.1 + 内联 C#）**：`fetch_crypto_v8_audit_data.ps1`、`fetch_paxg_4h.ps1`、`run_backtest_crypto_v8_ablation.ps1`、`run_backtest_crypto_v8_cert.ps1`、`run_backtest_crypto_abc_pk.ps1`、`results_crypto_v8_*.json`、`results_crypto_abc_pk.json`、`data/crypto_v8_audit/`（核心 6 币真实 8H 历史资金费率 + 10 老币 2017–2021 4H 盲测集 + 币安 `PAXGUSDT` 4H 现货）
   - **加密永续 `SOP_Crypto_v7`（`4H` 双引擎）5.9 年 `1D` vs `4H` PK 与五重反过拟合门禁认证（2026-12-07，Windows PowerShell 5.1 + 内联 C#）**：`run_backtest_crypto_1d_vs_4h.ps1`、`results_crypto_1d_vs_4h.json`（证伪加密 `1D` `p>0.07`）、`run_backtest_crypto_v7_short_upgrade.ps1`、`results_crypto_v7_short_upgrade.json`（多空均衡解剖与周末新开仓 `-10R` 排雷）、`run_backtest_crypto_v7_cert.ps1`、`results_crypto_v7_cert.json`（正式冠军 **`V7_VOL12_NOWKND`**：`V6+ADX25` + `DC40 放量≥1.2×` + 屏蔽周末新开仓，核心 6 币 `+623.0%` / 年化 `44.9%` / 回撤 `20.71%` / 因子 `1.61` / 夏普 `1.44` / 严苛费率 `+493.7%` / 全 10 币泛化 `+970.1%` / 6 年全正 / `p=0.0002`）
@@ -79,7 +79,7 @@
 
 | 布局名称 | URL | 角色与操作红线 |
 | :--- | :--- | :--- |
-| **`测试版4`** | `https://www.tradingview.com/chart/ckt1ey0k/` | **2026-12-06 升级为 `SOP 美股v4` (`SOP_US_v4 美股币安24H全自动版`) 前台看盘工作台**（保存于 `NASDAQ:NVDA` `1D`，`Autosave = OFF`，0 报错；**隐藏保留** `SOP 美股v3B`、`SOP 美股v3`、`SOP v6 自适应`、`SOP v5 智选`、`SOP v4 极简`；配套新建 34 只官方美股/正向 ETF 观察池 **`SOP 美股v4`**；现网 6 条 `[v6加密]` 4H 单标的预警与所有旧观察池全部原样保留）。 |
+| **`测试版4`** | `https://www.tradingview.com/chart/ckt1ey0k/` | **2026-12-08 同步升级为 `SOP 美股v4` (`SOP_US_v4 核卫B1.5%`, `b15_core_mode=true`) 前台看盘工作台**，与东京 VPS `B 1.5%` 完全对齐（保存于 `NASDAQ:NVDA` `1D`，`Autosave = OFF`，0 报错；**隐藏保留** `SOP 美股v3B`、`SOP 美股v3`、`SOP v6 自适应`、`SOP v5 智选`、`SOP v4 极简`；配套 34 只官方美股/正向 ETF 观察池 **`SOP 美股v4`**；现网 6 条 `[v6加密]` 4H 单标的预警与所有旧观察池全部原样保留）。 |
 | **`测试版3`** | `https://www.tradingview.com/chart/DCIeXyPA/` | **加密/美股 `v3C` 看盘与预警工作台**（双屏：左 `4H` / 右 `1D`，2026-12-02 凌晨已完成 `SOP v3C 极简 v28` 前后台统一保存：`SRMTF 极速`, `EMA/MA`, `TLPv27.0`, **`SOP v3C 极简` (`v28`)** 与隐藏保留的 `SOP v3C 温和` + 3 副图）。 |
 | **`A股版本1`** | `https://cn.tradingview.com/chart/M6w6lgSp/` | **A股策略迭代与双版本对比工作台**（双屏：左 `2H` 执行 + 右 `1D` 宏观，当前保存于 `SZSE:002466`，两侧并列挂载 `SOP A股v1` + `SOP A股v1B` + `SRMTF`, `EMA/MA`, `TLPv27.0` + 3 副图，0 报错）。 |
 | **`测试版2`** | `https://www.tradingview.com/chart/BqVPeGYG/` | 生产稳定版 (`v2.1`)，**未经用户明确指令禁止打开或修改**。 |
@@ -93,14 +93,14 @@
 
 ---
 
-## 3. 当前实盘生效配置快照（2026-12-07 核验更新）
+## 3. 当前实盘生效配置快照（2026-12-08 核验更新）
 
-### 东京 VPS `SOP_US_v4` 美股核卫自动化机器人（`B 1.5%` 档，2026-12-07 核验）
-- **部署形态**：东京轻量服务器 Docker 双容器（`sop-us-v4-bot` + 物理隔离只读 `sop-us-v4-web`，已于 `2026-12-07 17:17` 重建上线稳定运行，含 `bot/tests/test_core_sweep_b15.py` 核卫单测）；`美股SOP` 子账号只读 API 实盘探测 `inspect_equity` 全绿灯（币安普通美股现货 `34/34` 在线且全支持夜盘与碎股、`open-orders`/`quote`/`funding`/`spot`/`unsettled-balance` 全通；`bStocks` 因 17+ 标的流动性枯竭已实证淘汰）。
-- **当前运行参数**：`venue: "equity_spot"`、`equity_tokenize: false`、`mode: "paper"`、`proxy_url: ""`；资金与风控：`capital_cap_usdt=10000.0`、`risk_per_trade=0.015`、`max_single_notional_pct=0.50`、`max_total_leverage=1.0`、`max_dd_breaker_pct=0.35`、`15s` 客户端实时止损守护、`market_data.py` 已加装 `FRED VIXCLS` 日期新鲜度校验自动回退实时源；卫星关闭引擎 B（`enable_b=false`、`cap_a=4`、`cap_b=0`、`cap_c=2`）；核卫底仓开启 `core_sweep.enabled=true`（`QQQUSDT` 闲钱无上限动态扫入、`max_qqq_pct=1.0`、`rebalance_deadband_pct=0.05`、宏观三态系数 `1.0 / 0.5 / 0.0`、卫星优先腾挪现金）；空仓时改 `settings.yaml` 即可 1 分钟热切换回 `futures` 永续合约。
+### 东京 VPS `SOP_US_v4` 美股核卫自动化机器人（`B 1.5%` 档，2026-12-08 核验）
+- **部署形态**：东京轻量服务器 Docker 双容器（`sop-us-v4-bot` + 物理隔离只读 `sop-us-v4-web`，已于 `2026-12-08` 同步至 `6667507` 重建上线稳定运行，容器内 `34/34` 实盘单元测试全过，含新增 `FRED VIX` 滞后校验与 `test_core_sweep_b15.py` 核卫单测）；`美股SOP` 子账号只读 API 实盘探测 `inspect_equity` 全绿灯（币安普通美股现货 `34/34` 在线且全支持夜盘与碎股、`open-orders`/`quote`/`funding`/`spot`/`unsettled-balance` 全通；`bStocks` 因 17+ 标的流动性枯竭已实证淘汰）。
+- **当前运行参数**：`venue: "equity_spot"`、`equity_tokenize: false`、`mode: "paper"`、`proxy_url: ""`；资金与风控：`capital_cap_usdt=10000.0`、`risk_per_trade=0.015`、`max_single_notional_pct=0.50`、`max_total_leverage=1.0`、`max_dd_breaker_pct=0.35`、`15s` 客户端实时止损守护、`market_data.py` 已加装 `FRED VIXCLS` 日期新鲜度校验自动回退实时源与 Telegram 滞后告警；卫星关闭引擎 B（`enable_b=false`、`cap_a=4`、`cap_b=0`、`cap_c=2`）；核卫底仓开启 `core_sweep.enabled=true`（`QQQUSDT` 闲钱无上限动态扫入、`max_qqq_pct=1.0`、`rebalance_deadband_pct=0.05`、宏观三态系数 `1.0 / 0.5 / 0.0`、卫星优先腾挪现金）；空仓时改 `settings.yaml` 即可 1 分钟热切换回 `futures` 永续合约。
 
-### `测试版4`（`ckt1ey0k`）与加密主力 6 条 `4H` 预警（2026-12-07 核验）
-- **布局与指标**：单屏前台当前为 **`SOP 美股v4`**（`SOP_US_v4 美股币安24H全自动版`，保存于 `NASDAQ:NVDA` `1D`，`Autosave = OFF`，0 报错，配套 34 只官方观察池 **`SOP 美股v4`**）；**隐藏保留** `SOP 美股v3B`、`SOP 美股v3`、`SOP v6 自适应`、`SOP v5 智选`、`SOP v4 极简`。
+### `测试版4`（`ckt1ey0k`）与加密主力 6 条 `4H` 预警（2026-12-08 核验）
+- **布局与指标**：单屏前台已同步为 **`SOP 美股v4` (`SOP_US_v4 核卫B1.5%`, `b15_core_mode=true`)**，与东京 VPS `B 1.5%` 实盘口径完全一致（消除双云端代差，保存于 `NASDAQ:NVDA` `1D`，`Autosave = OFF`，0 报错，配套 34 只官方观察池 **`SOP 美股v4`**）；**隐藏保留** `SOP 美股v3B`、`SOP 美股v3`、`SOP v6 自适应`、`SOP v5 智选`、`SOP v4 极简`。
 - **观察池与服务器预警（`Notify in app=ON`, `Webhook=OFF`）**：
   - **`SOP v6-加密主力`（6 只，均由 `SOP v6 自适应` 驱动 `Active` 单标的 `4H` 预警，`Any alert() function call`）**：`BTCUSDT.P`、`ETHUSDT.P`、`SOLUSDT.P`、`BNBUSDT.P`、`SUIUSDT.P`、`LINKUSDT.P`（5.9 年长周期压测胜出；移除 `AVAXUSDT.P` 并纳入 `SUIUSDT.P`，同时不占用账号 5 条观察列表预警上限）；后续计划升级迁移至已通过六维独立审计的 **`SOP_Crypto_v7`（`V7_VOL12_NOWKND`）**。
   - **手动观察池（暂不建自动化预警）**：`SOP v5-美股主力`（10 只）与 `SOP v5-美股基金`（5 只）保持原列表留作人工参考，原 21 条旧 `[v5*]` 服务器预警已全部清理。
