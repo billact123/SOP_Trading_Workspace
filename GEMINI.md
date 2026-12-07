@@ -13,7 +13,7 @@
   - **`SOP_US_v3_美股动态全天候版.pine`**：2026-12-04 美股日线 `1D` 动态全天候升级版（简称 `SOP 美股v3`）：在 `US v2` 基础上落地两项 Walk-Forward 盲测通过的零硬编码升级——全池统一「动态波动率护城河 (`ATR14/收盘价 ≥ 2.0%`)」与「主/短双槽隔离（引擎 C 独立短槽不占主仓）+ 预警/看板内置 `RS63` 强弱排槽」；37 标的 10 年 1:1 验算（8% 合约费率）组合收益由 `V2` 的 `+145.74%` 跃升至 `+354.71% ~ +472.86%`、回撤由 `40.89%` 降至 `18.32% ~ 21.43%`
   - **`SOP_US_v2_美股全天候核心版.pine`**：2026-12-03~04 美股日线 `1D` 全天候三引擎版本（334 行，简称 `SOP 美股v2`）：集成品类自动分流（正股突破 `A` / 正向基金回踩 `B` / 强牛高胜率超卖反抽 `C`，严格屏蔽反向衰减基金 `SQQQ/SOXS`）、四态大盘宏观护盾（`QQQ + VIX ≥ 28`）与基金/黄金动态趋势底仓看板；已完成 37 只标的 10 年 1:1 源码零未来函数独立验算
   - **`SOP_US_v1_美股趋势核心版.pine`**：2026-12-03 美股日线 `1D` 趋势核心首版（引擎 `A` 唐奇安 40 日突破 + `RS63 > SPY` + 3.5×ATR 长尾追踪 / 引擎 `B` 基金顺势回踩 `2.5R`）
-  - **`SOP_v6_状态自适应版.pine`**：2026-12-03 基于 68 标的 Walk-Forward 与四重反过拟合门禁验证通过的升级版（661 行，简称 `SOP v6 自适应`，已部署至 **`测试版4`** 前台并驱动现网 6 条 `[v6加密]` 4H 预警）：放弃单票过拟合硬编码，收敛回**美股稳健 (`BB42+2D`) / 加密敏捷 (`BB20+单一1.15`) 两套品类底座 + 双核实时状态盾**（`A1` 通道展开 `1.8×BB标准差 ≥ 1.6×有效ATR` + 加密 `4H EMA200` 顺势保护），支持未收盘实时止盈/止损显示与 `TP1` 预警；看板第 5 行显示「**实时状态盾**」，不适配预警名单按 5.9 年长周期实证更新（移除 `SUI`，新增 `AVAX`、`DOGE`、`SQQQ`）
+  - **`SOP_v6_状态自适应版.pine`**：2026-12-03 基于 68 标的 Walk-Forward 与四重反过拟合门禁验证通过的升级版（661 行，简称 `SOP v6 自适应`，在 **`测试版4`** 上隐藏保留，并继续驱动现网 6 条 `[v6加密]` 4H 预警）：放弃单票过拟合硬编码，收敛回**美股稳健 (`BB42+2D`) / 加密敏捷 (`BB20+单一1.15`) 两套品类底座 + 双核实时状态盾**（`A1` 通道展开 `1.8×BB标准差 ≥ 1.6×有效ATR` + 加密 `4H EMA200` 顺势保护），支持未收盘实时止盈/止损显示与 `TP1` 预警；看板第 5 行显示「**实时状态盾**」，不适配预警名单按 5.9 年长周期实证更新（移除 `SUI`，新增 `AVAX`、`DOGE`、`SQQQ`）
   - **`SOP_v5_币安智选版.pine`**：2026-12-03 币安合约统一 `4H` 单标的智选路由版本（532 行，简称 `SOP v5 智选`，在 **`测试版4`** 上**隐藏保留**；原 21 条 `[v5*]` 预警已退役清理）：基于 68 标的实证结论，实现「**智能单标的路由 + 跟随 v5 单标的止盈自动匹配**」——`NVDA/AAPL/ARM/META/QQQ/SQQQ` 自动走 `严格趋势版(BB42+EMA200)+2D`、`DELL` 走 `稳健版+2E移动止损`、`MSFT/MRVL/TSM/AVGO/PLTR/SOXL/TQQQ/SOXS` 走 `稳健版+2D`、`SOL/AVAX` 走 `敏捷版(BB20)+2E移动止损`、`ETH` 走 `严格趋势版+单一1.15`、`BTC/BNB/LINK` 走 `敏捷版+单一1.15`，并对实测不适配标的在看板第 2 行标红提醒
   - **`SOP_v4_币安极简版.pine`**：2026-12-02 币安合约统一 `4H` 基线版本（497 行，简称 `SOP v4 极简`，在 **`测试版4`** 上保持隐藏保留）：自动识别币安美股永续 (`通用稳健版 BB42 + 周末与低波过滤`) 与加密永续 (`加密敏捷版 BB20`)；内置已收盘 UTC 日线总开关与「日线+4H 震荡/单边双周期检测」；支持 3 档止盈管理模式、二次 `TP1` 平半仓移保本预警与淡色「⚡ 突破参考」开关
   - `SOP_v3C_温和过滤.pine`：加密 `4H` 实盘与预警主力版本（555 行，简称 `SOP v3C 温和`）
@@ -26,6 +26,8 @@
   - `SOP_v3_TestB_纯结构过滤.pine`：严格结构测试版 B
   - `SOP_Resonance_Engine_v1.pine`：`v1` 历史归档
 - `docs/` — 分析报告与实盘验收记录
+  - **`crypto_abc_grand_pk_20261207.md`**：`SOP_Crypto_v7` 升级路线 A / B / C 综合大 PK 完整深度分析与实盘建议报告（22 组真实历史双周期 PK + 独立 4 情景黑天鹅休克测试；彻底淘汰装甲 BTC 核卫，阶段一首推 `A4_R075`/`A4_R100` 纯 V7 + 闲钱生息，阶段二可选 `B_TR70_R075` 黄金 `PAXGUSDT` 趋势核卫，全中文）
+  - **`crypto_v8_core_sweep_cert_20261207.md`**：`SOP_Crypto_v8` 核卫架构认证报告（6 大方向 22 项消融 + 2018–2021 盲测 + 真实 8H 资金费 + 10,000 次块抽样，全中文）
   - **`crypto_v7_independent_audit_20261207.md`**：`SOP_Crypto_v7`（`V7_VOL12_NOWKND` `4H` 双引擎）六维独立深度审计报告（2018–2021 真样本外 `+698.4%`、真实币安 8H 历史资金费率与 `0.20%` 止损滑点 `+405.7%`、暴雷山寨池红线与核心 6 币无幸存者依赖、CSCV-PBO `43.7%` 与 10,000 次块抽样风控校准，全中文）
   - **`v4_independent_audit_and_b15_upgrade_20261207.md`**：`SOP_US_v4` 27 年独立四维审计（2000–2016 真样本外、抗暴雷 54 池与独立 34 蓝筹池、CSCV-PBO 与 10,000 次 Bootstrap）及核卫架构 `B 1.5%` 档位最终拍板升级认证报告（全中文）
   - **`v4_earnings_guardrail_cert_20261206.md`**：`SOP_US_v4` 美股财报日避雷护栏 10 年零未来函数严格认证报告（SEC EDGAR 28 只正股 `1,092` 条官方财报日历，14 组护栏全部未通过五重门禁，实证裁决 `No-Go` 保持纯洁版）
@@ -56,6 +58,7 @@
   - `walkthrough.md`：`v3` A/B 测试实盘对比与 2026-12-01~02 统一收尾记录
   - `images/`：`test3_v3c_templates_overview.png`、`test3_v3c_alerts_verified.png`、`test3_v3c_clean_overview.png`、`test3_v3c_clean_polished.png`、`test3_20261201_alerts_verified.png`、`test3_20261201_v21_alerts_verified.png`、**`test3_20261202_unified_verified.png`**、**`test4_v4_btcusdt_verified_20261202.png`**、**`test4_v5_alerts_verified_20261203.png`**、**`test4_v6_verified_20261203.png`**、**`test4_v6_alerts_verified_20261203.png`**
 - `backtest/` — 本地零第三方依赖回测引擎
+  - **加密永续 `SOP_Crypto_v7 → V8` 消融与 A / B / C 综合大 PK（2026-12-07，Windows PowerShell 5.1 + 内联 C#）**：`fetch_crypto_v8_audit_data.ps1`、`fetch_paxg_4h.ps1`、`run_backtest_crypto_v8_ablation.ps1`、`run_backtest_crypto_v8_cert.ps1`、`run_backtest_crypto_abc_pk.ps1`、`results_crypto_v8_*.json`、`results_crypto_abc_pk.json`、`data/crypto_v8_audit/`（核心 6 币真实 8H 历史资金费率 + 10 老币 2017–2021 4H 盲测集 + 币安 `PAXGUSDT` 4H 现货）
   - **加密永续 `SOP_Crypto_v7`（`4H` 双引擎）5.9 年 `1D` vs `4H` PK 与五重反过拟合门禁认证（2026-12-07，Windows PowerShell 5.1 + 内联 C#）**：`run_backtest_crypto_1d_vs_4h.ps1`、`results_crypto_1d_vs_4h.json`（证伪加密 `1D` `p>0.07`）、`run_backtest_crypto_v7_short_upgrade.ps1`、`results_crypto_v7_short_upgrade.json`（多空均衡解剖与周末新开仓 `-10R` 排雷）、`run_backtest_crypto_v7_cert.ps1`、`results_crypto_v7_cert.json`（正式冠军 **`V7_VOL12_NOWKND`**：`V6+ADX25` + `DC40 放量≥1.2×` + 屏蔽周末新开仓，核心 6 币 `+623.0%` / 年化 `44.9%` / 回撤 `20.71%` / 因子 `1.61` / 夏普 `1.44` / 严苛费率 `+493.7%` / 全 10 币泛化 `+970.1%` / 6 年全正 / `p=0.0002`）
   - **美股 `SOP_US_v4` 10 年风险缩放与现货 vs 合约对比（2026-12-06，Windows PowerShell 5.1 + 内联 C#）**：`run_v4_risk_scaling.ps1`、`results_v4_risk_scaling.json`（零未来函数校验通过；普通美股现货 `SPOT_150` `1.5%` 风险/`1.0×` 零杠杆：`+1,412.8%` / 年化 `31.5%` / 回撤 `15.92%` / 卡尔玛 `1.98` / 夏普 `1.48`；永续合约 `FUT_200` `2.0%` 风险/峰值 `2.13×`：`+2,754.0%` / 回撤 `23.91%`，`15%` 高费率压测 `+1,798.7%` / 回撤 `25.49%`）
   - **美股全天候 `SOP_US_v1/v2` 10 年 37 标的研发与 1:1 验算（Windows PowerShell 5.1 + 内联 C#）**：`fetch_us_core_10y.ps1`、`fetch_us_v2_expand.ps1`、`run_backtest_us_core.ps1`、`run_backtest_us_highwr.ps1`、`run_backtest_us_integration.ps1`、`run_backtest_us_v2.ps1`、`run_verify_us_v2_pine.ps1`、`results_us_*.json`、`results_verify_us_v2_pine.json`、`data/us_core_10y/`、`data/us_v2_expand/`
@@ -88,16 +91,16 @@
 
 ---
 
-## 3. 当前实盘生效配置快照（2026-12-06 核验更新）
+## 3. 当前实盘生效配置快照（2026-12-07 核验更新）
 
-### 东京 VPS `SOP_US_v4` 美股自动化机器人（2026-12-06 核验）
-- **部署形态**：东京轻量服务器 Docker 双容器（`sop-us-v4-bot` + 物理隔离只读 `sop-us-v4-web`），全量单测 **`30 passed in 6.87s`**；`美股SOP` 子账号只读 API 实盘探测 `inspect_equity` 全绿灯（币安普通美股现货 `34/34` 在线且全支持夜盘与碎股、`open-orders`/`quote`/`funding`/`spot`/`unsettled-balance` 全通；`bStocks` 因 17+ 标的流动性枯竭已实证淘汰）。
-- **当前运行参数**：`venue: "equity_spot"` + `mode: "paper"`（`10,000 USDC` `SPOT_150` 最优档：`risk_per_trade=0.015`、`max_single_notional_pct=0.50`、`max_total_leverage=1.0`、`max_dd_breaker_pct=0.20`、`15s` 客户端止损守护），Telegram `/status` 已核验生效；空仓时改 `settings.yaml` 即可 1 分钟热切换回 `futures` 永续合约。
+### 东京 VPS `SOP_US_v4` 美股核卫自动化机器人（`B 1.5%` 档，2026-12-07 核验）
+- **部署形态**：东京轻量服务器 Docker 双容器（`sop-us-v4-bot` + 物理隔离只读 `sop-us-v4-web`，已于 `2026-12-07 17:17` 重建上线稳定运行，含 `bot/tests/test_core_sweep_b15.py` 核卫单测）；`美股SOP` 子账号只读 API 实盘探测 `inspect_equity` 全绿灯（币安普通美股现货 `34/34` 在线且全支持夜盘与碎股、`open-orders`/`quote`/`funding`/`spot`/`unsettled-balance` 全通；`bStocks` 因 17+ 标的流动性枯竭已实证淘汰）。
+- **当前运行参数**：`venue: "equity_spot"`、`equity_tokenize: false`、`mode: "paper"`、`proxy_url: ""`；资金与风控：`capital_cap_usdt=10000.0`、`risk_per_trade=0.015`、`max_single_notional_pct=0.50`、`max_total_leverage=1.0`、`max_dd_breaker_pct=0.35`、`15s` 客户端实时止损守护；卫星关闭引擎 B（`enable_b=false`、`cap_a=4`、`cap_b=0`、`cap_c=2`）；核卫底仓开启 `core_sweep.enabled=true`（`QQQUSDT` 闲钱无上限动态扫入、`max_qqq_pct=1.0`、`rebalance_deadband_pct=0.05`、宏观三态系数 `1.0 / 0.5 / 0.0`、卫星优先腾挪现金）；空仓时改 `settings.yaml` 即可 1 分钟热切换回 `futures` 永续合约。
 
-### `SOP v6` 状态自适应实盘、加密主力观察池与 6 条 `4H` 预警（`测试版4`, `ckt1ey0k`, 2026-12-03 核验）
-- **布局与指标**：单屏前台显示 **`SOP v6 状态自适应版` (`SOP v6 自适应`)** + **隐藏保留**原 **`SOP v5 智选`** 与 **`SOP v4 极简`**（`Autosave = OFF`，已保存于 `BINANCE:BTCUSDT.P` `4H` 并核验 0 报错与 8 行中文看板；`SOP v6` 默认 `智能品类 + 状态自适应 (v6实证最优)` + `省心挂单 (美股2D/加密单一)` + `布林半宽 ≥ 1.6×有效ATR` + `加密 4H EMA200 状态盾`）。
+### `测试版4`（`ckt1ey0k`）与加密主力 6 条 `4H` 预警（2026-12-07 核验）
+- **布局与指标**：单屏前台当前为 **`SOP 美股v4`**（`SOP_US_v4 美股币安24H全自动版`，保存于 `NASDAQ:NVDA` `1D`，`Autosave = OFF`，0 报错，配套 34 只官方观察池 **`SOP 美股v4`**）；**隐藏保留** `SOP 美股v3B`、`SOP 美股v3`、`SOP v6 自适应`、`SOP v5 智选`、`SOP v4 极简`。
 - **观察池与服务器预警（`Notify in app=ON`, `Webhook=OFF`）**：
-  - **`SOP v6-加密主力`（6 只，均由 `SOP v6 自适应` 驱动 `Active` 单标的 `4H` 预警，`Any alert() function call`）**：`BTCUSDT.P`、`ETHUSDT.P`、`SOLUSDT.P`、`BNBUSDT.P`、`SUIUSDT.P`、`LINKUSDT.P`（5.9 年长周期压测胜出；移除 `AVAXUSDT.P` 并纳入 `SUIUSDT.P`，同时不占用账号 5 条观察列表预警上限）。
+  - **`SOP v6-加密主力`（6 只，均由 `SOP v6 自适应` 驱动 `Active` 单标的 `4H` 预警，`Any alert() function call`）**：`BTCUSDT.P`、`ETHUSDT.P`、`SOLUSDT.P`、`BNBUSDT.P`、`SUIUSDT.P`、`LINKUSDT.P`（5.9 年长周期压测胜出；移除 `AVAXUSDT.P` 并纳入 `SUIUSDT.P`，同时不占用账号 5 条观察列表预警上限）；后续计划升级迁移至已通过六维独立审计的 **`SOP_Crypto_v7`（`V7_VOL12_NOWKND`）**。
   - **手动观察池（暂不建自动化预警）**：`SOP v5-美股主力`（10 只）与 `SOP v5-美股基金`（5 只）保持原列表留作人工参考，原 21 条旧 `[v5*]` 服务器预警已全部清理。
 
 ### 加密 / 美股 `v3C` 现网模板与预警（2026-12-02 `v28` 统一核验）
@@ -119,6 +122,12 @@
 ---
 
 ## 4. 策略实证结论摘要
+
+### `SOP_US_v4` 核卫架构（`B 1.5%` 档）27 年独立审计（详见 `docs/v4_independent_audit_and_b15_upgrade_20261207.md`）
+- **普通美股现货 `0%` 费率 + 零杠杆 + 每日收盘盯市**：27 年（`2000–2026`）累计 **`+13,129.1%`** / 年化 **`19.9%`** / 最大回撤 **`31.76%`** / 卡尔玛 `0.63` / 夏普 **`1.00`**；近 10 年（`2017–2026`）**`+1,876.8%`** / 回撤 `25.20%` / 夏普 `1.46`；`2010–2016` 低波慢牛 **`+181.3%`** 跑赢 `QQQ`（`+159.0%`）；独立 34 蓝筹池 10 年年化由纯卫星 `2.2%` 跃升至 **`10.5%`**；关闭引擎 B、闲钱无上限动态扫入 `QQQ` + 宏观三态护盾（`100%/50%/0%`）+ `5%` 调仓死区，熔断线按 10,000 次块抽样校准至 **`35%`**。
+
+### `SOP_Crypto_v7`（`V7_VOL12_NOWKND` `4H` 双引擎）六维独立审计（详见 `docs/crypto_v7_independent_audit_20261207.md`）
+- **综合评级 `7.5 / 10`**：`2018–2021` 真样本外 10 老币 **`+698.4%`**（`2018` 深熊逆势 **`+49.2%`**）；核心 6 币在真实币安 8H 历史资金费率 + `0.20%` 止损滑点实盘基准下 **`+405.7%`** / 年化 **`35.5%`** / 回撤 **`23.72%`** / 盈亏比 `1.47` / 夏普 `1.19`；CSCV-PBO `43.7%`；两条实盘红线：**死锁核心 6 主流币**（`BTC/ETH/SOL/BNB/LINK/SUI`，严禁扩入暴雷山寨）+ **`0.75%–1.00%` 风控档位**（熔断线 `30%–35%`）。
 
 ### `SOP v4` 币安合约统一 `4H` 实证（详见 `docs/v4_binance_4h_backtest_report.md` & `docs/v4_upgrades_backtest_report.md`）
 - **19 只币安真实合约 `4H` 零未来函数回测**（次根开盘成交、`0.10%` 双边手续费、已收盘 UTC 日线）：
@@ -143,6 +152,16 @@ bot\.venv\Scripts\python.exe -m bot.runner --job inspect_equity
 bot\.venv\Scripts\python.exe -m bot.runner --mode paper --job post_close --dry-run
 bot\.venv\Scripts\python.exe -m bot.runner --mode paper --daemon
 powershell -ExecutionPolicy Bypass -File backtest\run_v4_risk_scaling.ps1
+```
+
+### `SOP_Crypto_v7` 加密永续 `4H` 双引擎认证与 A / B / C 大 PK（Windows PowerShell 5.1 + 内联 C#）
+```powershell
+powershell -ExecutionPolicy Bypass -File backtest\run_backtest_crypto_1d_vs_4h.ps1
+powershell -ExecutionPolicy Bypass -File backtest\run_backtest_crypto_v7_short_upgrade.ps1
+powershell -ExecutionPolicy Bypass -File backtest\run_backtest_crypto_v7_cert.ps1
+powershell -ExecutionPolicy Bypass -File backtest\run_backtest_crypto_v8_ablation.ps1
+powershell -ExecutionPolicy Bypass -File backtest\run_backtest_crypto_v8_cert.ps1
+powershell -ExecutionPolicy Bypass -File backtest\run_backtest_crypto_abc_pk.ps1
 ```
 
 ### 币安合约统一 `4H` (`SOP v4`, Windows PowerShell 5.1 + 内联 C#)
