@@ -1,7 +1,7 @@
-# SOP_US_v3B 机器人配置文件模板（复制为 settings.yaml 后使用，密钥请放 bot/.env）
+# SOP_US_v4 核卫全自动版（B 1.5% 档）配置文件模板（复制为 settings.yaml 后使用，密钥请放 bot/.env）
 execution:
-  # 交易载体: futures (币安美股永续合约) | equity_spot (币安普通美股现货·0%资金费率·tokenize=false)
-  venue: "futures"
+  # 交易载体: equity_spot (币安普通美股现货·0%资金费率·tokenize=false·核卫必选) | futures (永续合约)
+  venue: "equity_spot"
   # 运行模式: paper (纸面模拟) | semi_auto (Telegram点按钮确认开仓) | live (全自动实盘)
   mode: "paper"
   # 普通美股现货专属: 强制关闭代币化(避免bStocks Rebase) + 客户端实时止损守护轮询秒数
@@ -16,22 +16,24 @@ execution:
   semi_auto_timeout_minutes: 30
 
 capital:
-  # 灰度阶段设为 1000.0，正式起步改为 10000.0，设为 0 表示按子账号全额净值复利
-  # [普通美股现货 10,000 USDC 推荐最优档]: risk_per_trade=0.015, max_single_notional_pct=0.50, max_total_leverage=1.0, max_dd_breaker_pct=0.20
-  capital_cap_usdt: 1000.0
-  paper_initial_equity: 1000.0
-  risk_per_trade: 0.01
-  max_single_notional_pct: 0.35
-  max_total_leverage: 2.5
+  # B 1.5% 档位（普通美股现货 0% 费率 · 严格零杠杆 · 27年 +13,129% / 夏普 1.00 / 近10年 +1,876.8%）
+  # 灰度阶段可先设为 1000.0，正式起步 10000.0，设为 0 表示按子账号全额净值复利
+  capital_cap_usdt: 10000.0
+  paper_initial_equity: 10000.0
+  risk_per_trade: 0.015
+  max_single_notional_pct: 0.50
+  max_total_leverage: 1.0
   account_leverage: 5
   margin_type: "CROSSED"
-  max_dd_breaker_pct: 0.15
+  # 按 10,000 次季度块抽样每日盯市回撤 P95=37.6% 校准为 35%，避免正常波动误触发停机
+  max_dd_breaker_pct: 0.35
   # 小资金防精度畸变保护区间 (实际单笔风险占 1R 的允许比例)
   min_risk_ratio: 0.50
   max_risk_ratio: 1.35
 
 strategy_us_v4:
-  # SOP_US_v4 稳健全能王（10年认证 +648.7% / 回撤12.49% / 夏普1.35 / 纯多头+深熊空仓）
+  # SOP_US_v4 核卫卫星参数（B 1.5% 档：关闭引擎 B，保留引擎 A/C 卫星，闲钱扫入 QQQ）
+  enable_b: false
   min_atr_pct: 2.5
   min_sd_atr: 0.5
   reg1_min_rs: 0.15
@@ -48,9 +50,19 @@ strategy_us_v4:
   cooldown_bars: 3
   max_total_slots: 8
   cap_a: 4
-  cap_b: 2
+  cap_b: 0
   cap_c: 2
   anti_merge: true
+
+core_sweep:
+  # 方向 B 核卫底仓：普通美股现货专属闲钱无上限动态扫入 QQQ + 宏观三态护盾 + 5% 调仓死区
+  enabled: true
+  symbol: "QQQUSDT"
+  max_qqq_pct: 1.0
+  rebalance_deadband_pct: 0.05
+  regime2_mult: 1.0
+  regime1_mult: 0.5
+  regime_bear_mult: 0.0
 
 web_dashboard:
   host: "0.0.0.0"

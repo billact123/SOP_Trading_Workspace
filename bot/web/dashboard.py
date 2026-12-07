@@ -122,18 +122,23 @@ def render_dashboard_html(overview: Dict[str, Any], logs: List[str]) -> str:
     latest_eq = eq_list[-1] if eq_list else {}
     monthly = overview.get("monthly", {})
 
-    pos_rows = "".join(
-        f"<tr><td>{html.escape(str(p['symbol']))}</td><td>{html.escape(str(p['cn_name']))}</td>"
-        f"<td>{html.escape(str(p['engine']))}</td><td>{float(p['qty']):.4f}</td>"
-        f"<td>{float(p['entry_price']):.2f}</td><td>{float(p['cur_sl']):.2f}</td>"
-        f"<td>{float(p['tp_price']):.2f}</td><td>{int(p['hold_days'])}天</td></tr>"
-        if p.get("tp_price") is not None
-        else f"<tr><td>{html.escape(str(p['symbol']))}</td><td>{html.escape(str(p['cn_name']))}</td>"
-        f"<td>{html.escape(str(p['engine']))}</td><td>{float(p['qty']):.4f}</td>"
-        f"<td>{float(p['entry_price']):.2f}</td><td>{float(p['cur_sl']):.2f}</td>"
-        f"<td>追踪</td><td>{int(p['hold_days'])}天</td></tr>"
-        for p in overview.get("positions", [])
-    ) or '<tr><td colspan="8" class="muted">当前空仓</td></tr>'
+    pos_list = overview.get("positions", [])
+    sat_cnt = sum(1 for p in pos_list if str(p.get("engine", "")) != "CORE")
+    core_list = [p for p in pos_list if str(p.get("engine", "")) == "CORE"]
+    core_lbl = f"底仓 {core_list[0]['symbol']} ({float(core_list[0]['qty']):.2f}股)" if core_list else "底仓空仓"
+
+    pos_row_parts: List[str] = []
+    for p in pos_list:
+        is_core = str(p.get("engine", "")) == "CORE"
+        sl_txt = "宏观三态盾" if is_core else f"{float(p['cur_sl']):.2f}"
+        tp_txt = "核卫扫入" if is_core else (f"{float(p['tp_price']):.2f}" if p.get("tp_price") is not None else "追踪")
+        pos_row_parts.append(
+            f"<tr><td>{html.escape(str(p['symbol']))}</td><td>{html.escape(str(p['cn_name']))}</td>"
+            f"<td>{html.escape(str(p['engine']))}</td><td>{float(p['qty']):.4f}</td>"
+            f"<td>{float(p['entry_price']):.2f}</td><td>{sl_txt}</td>"
+            f"<td>{tp_txt}</td><td>{int(p['hold_days'])}天</td></tr>"
+        )
+    pos_rows = "".join(pos_row_parts) or '<tr><td colspan="8" class="muted">当前空仓</td></tr>'
 
     pend_rows = "".join(
         f"<tr><td>#{p['id']}</td><td>{html.escape(str(p['exec_date']))}</td><td>{html.escape(str(p['symbol']))}</td>"
@@ -164,12 +169,12 @@ h2{{font-size:16px;margin:18px 0 8px;color:#38bdf8}} table{{width:100%;border-co
 th,td{{padding:8px 10px;border-bottom:1px solid #1f2937;text-align:left}} th{{background:#1e293b;color:#cbd5e1}}
 pre{{background:#0f172a;padding:12px;border-radius:8px;overflow:auto;max-height:260px;font-size:12px;color:#cbd5e1}}
 </style></head><body><div class="wrap">
-<h1 style="font-size:20px;margin:0 0 12px">🛡️ SOP_US_v4 币安美股永续只读监控看板</h1>
+<h1 style="font-size:20px;margin:0 0 12px">🛡️ SOP_US_v4 核卫全自动版（B 1.5% 档）只读监控看板</h1>
 <div class="grid">
   <div class="card"><div class="muted">系统状态</div><div class="kpi">{'🛑 已暂停' if paused else '🟢 运行中'}</div><div class="muted">只读隔离 · 无下单权限</div></div>
   <div class="card"><div class="muted">账户净值 / 回撤</div><div class="kpi">{float(latest_eq.get('real_equity', 0.0)):.2f} U</div><div class="muted">回撤 {float(latest_eq.get('dd_pct', 0.0)):.2f}% | 杠杆 {float(latest_eq.get('leverage', 0.0)):.2f}x</div></div>
   <div class="card"><div class="muted">大盘四态宏观</div><div class="kpi" style="font-size:16px">{html.escape(str(macro.get('regime_text', '待收盘更新')))}</div><div class="muted">QQQ={macro.get('qqq_close', '-')} | VIX={macro.get('vix_close', '-')}</div></div>
-  <div class="card"><div class="muted">持仓槽位</div><div class="kpi">{len(overview.get('positions', []))} / 8 槽</div><div class="muted">最近收盘: {html.escape(str(st.get('last_post_close_date', '-')))}</div></div>
+  <div class="card"><div class="muted">持仓槽位</div><div class="kpi">卫星 {sat_cnt} / 8 槽</div><div class="muted">{html.escape(core_lbl)} | 收盘: {html.escape(str(st.get('last_post_close_date', '-')))}</div></div>
   <div class="card"><div class="muted">本月归因 ({html.escape(str(monthly.get('year_month', '-')))})</div><div class="kpi">{float(monthly.get('net_pnl_usdt', 0.0)):+.2f} U</div><div class="muted">平仓 {int(monthly.get('trade_count', 0))} 笔 | 费 {float(monthly.get('cost_usdt', 0.0)):.2f}U | 滑点 {float(monthly.get('avg_slippage_bps', 0.0)):+.1f}bps</div></div>
 </div>
 <h2>净值曲线</h2><div class="card">{_render_equity_svg(eq_list)}</div>

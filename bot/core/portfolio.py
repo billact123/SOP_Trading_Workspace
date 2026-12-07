@@ -35,8 +35,9 @@ def rank_and_filter_candidates(
         key=lambda c: (-c.rs63, eng_rank.get(c.engine, 9), c.symbol),
     )
 
-    open_list = [p for p in active_positions.values() if p.status == "OPEN"]
-    used_syms = {p.symbol for p in open_list}
+    all_open = [p for p in active_positions.values() if p.status == "OPEN"]
+    used_syms = {p.symbol for p in all_open}
+    open_list = [p for p in all_open if p.engine != "CORE"]
     c_a = sum(1 for p in open_list if p.engine == "A")
     c_b = sum(1 for p in open_list if p.engine == "B")
     c_c = sum(1 for p in open_list if p.engine == "C")

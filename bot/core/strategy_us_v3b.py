@@ -82,6 +82,9 @@ class StrategyUsV3B(BaseStrategy):
         self.min_sd_atr: float = float(c.get("min_sd_atr", 0.0))
         self.reg1_min_rs: float = float(c.get("reg1_min_rs", -999.0))
         self.a_vol_mult: float = float(c.get("a_vol_mult", 0.0))
+        # 核卫架构 B 1.5% 升级开关（默认 enable_b=True / core_symbol="" 保持原版回测 100% 兼容）
+        self.enable_b: bool = bool(c.get("enable_b", True))
+        self.core_symbol: str = str(c.get("core_symbol", "")).strip().upper()
 
     @property
     def name(self) -> str:
@@ -186,6 +189,8 @@ class StrategyUsV3B(BaseStrategy):
             # 1) 已有持仓管理（引擎 A 追踪止损上移 / 引擎 C 平仓条件）
             pos = active_positions.get(cfg.symbol)
             if pos and pos.status == "OPEN":
+                if pos.engine == "CORE":
+                    continue
                 if pos.engine == "A" and not math.isnan(atr14[i]):
                     new_peak = max(pos.peak_fav, b.high)
                     cand_sl = new_peak - self.dc_trail_atr * atr14[i]
@@ -213,7 +218,9 @@ class StrategyUsV3B(BaseStrategy):
                 if self.anti_merge:
                     continue
 
-            # 2) 新信号判定
+            # 2) 新信号判定（核卫模式下跳过 core_symbol，防止与 QQQ 核心底仓合仓冲突）
+            if self.core_symbol and cfg.symbol.upper() == self.core_symbol:
+                continue
             ind_ok = (
                 not math.isnan(ema200[i])
                 and not math.isnan(atr14[i])
@@ -246,7 +253,7 @@ class StrategyUsV3B(BaseStrategy):
 
             is_etf = cfg.category == "etf_pos"
             eng_a_on = not is_etf
-            eng_b_on = is_etf
+            eng_b_on = self.enable_b and is_etf
             eng_c_on = True
 
             reg1_ok = (reg != 1) or (self.reg1_min_rs < -100.0) or (rs_val >= self.reg1_min_rs)
@@ -321,7 +328,7 @@ class StrategyUsV3B(BaseStrategy):
                         atr_pct=atr_pct,
                         rs63=rs_val,
                         sma5=sma5[i],
-                        reason="强牛RSI(2)<=5极度超卖反抽",
+                        reason=f"强牛RSI(2)<={self.c_rsi2_thr:g}极度超卖反抽",
                     )
                 )
 
@@ -363,7 +370,7 @@ class StrategyUsV3B(BaseStrategy):
 
         is_etf = cat == "etf_pos"
         eng_a_on = not is_etf
-        eng_b_on = is_etf
+        eng_b_on = self.enable_b and is_etf
         eng_c_on = True
 
         has_pos = False

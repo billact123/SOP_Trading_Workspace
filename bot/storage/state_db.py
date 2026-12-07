@@ -297,11 +297,16 @@ class StateDB:
         fee_usdt: float,
         funding_usdt: float,
         exit_reason: str,
+        qty_override: Optional[float] = None,
     ) -> float:
-        gross = (exit_price - pos.entry_price) * pos.qty
+        qty = float(qty_override) if (qty_override is not None and qty_override > 0) else pos.qty
+        gross = (exit_price - pos.entry_price) * qty
         net = gross - fee_usdt - funding_usdt
-        risk_usd = max(1e-9, (pos.entry_price - pos.initial_sl) * pos.qty)
-        net_r = net / risk_usd
+        if pos.engine == "CORE" or pos.initial_sl <= 0:
+            net_r = 0.0
+        else:
+            risk_usd = max(1e-9, (pos.entry_price - pos.initial_sl) * qty)
+            net_r = net / risk_usd
         with self._connect() as conn:
             conn.execute(
                 """
@@ -313,7 +318,7 @@ class StateDB:
                 """,
                 (
                     pos.symbol, pos.cn_name, pos.engine, pos.entry_date, exit_date,
-                    pos.entry_price, exit_price, pos.initial_sl, pos.qty,
+                    pos.entry_price, exit_price, pos.initial_sl, qty,
                     gross, fee_usdt, funding_usdt, net, net_r, exit_reason, _utc_now(),
                 ),
             )
