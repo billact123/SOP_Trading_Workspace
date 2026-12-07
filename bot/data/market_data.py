@@ -337,38 +337,59 @@ class MarketDataFetcher:
         yahoo_ticker: str,
         stooq_ticker: str = "",
         strict_vix_range: bool = False,
+        expected_date: str = "",
     ) -> Tuple[List[Bar], str]:
         """拉取主源并执行合理性/双源校验，返回 (bars, 校验说明)。"""
         use_td = bool(self.twelvedata_api_key) and self.provider in ("auto", "twelvedata")
 
         if strict_vix_range:
-            bars: Optional[List[Bar]] = None
-            src = ""
             errs: List[str] = []
+            stale_best: Optional[Tuple[List[Bar], str]] = None
+            sources: List[Tuple[str, object]] = []
             if self.provider != "yahoo":
+                sources.append(("FRED", lambda: self.fetch_fred_vix_daily()))
+            if use_td:
+                sources.append(("TwelveData", lambda: self.fetch_twelvedata_daily(yahoo_ticker)))
+            sources.append(("Yahoo", lambda: self.fetch_yahoo_daily(yahoo_ticker)))
+
+            for cand_src, loader in sources:
                 try:
-                    bars = self.fetch_fred_vix_daily()
-                    src = "FRED"
+                    cand_bars = loader()
                 except Exception as exc:
-                    errs.append(f"FRED:{exc}")
-            if bars is None and use_td:
-                try:
-                    bars = self.fetch_twelvedata_daily(yahoo_ticker)
-                    src = "TwelveData"
-                except Exception as exc:
-                    errs.append(f"TwelveData:{exc}")
-            if bars is None:
-                try:
-                    bars = self.fetch_yahoo_daily(yahoo_ticker)
-                    src = "Yahoo"
-                except Exception as exc:
-                    errs.append(f"Yahoo:{exc}")
-            if bars is None:
-                raise RuntimeError(f"VIX 全部数据源拉取失败: {'; '.join(errs)}")
-            latest = bars[-1]
-            if not (5.0 <= latest.close <= 120.0):
-                raise DataIntegrityError(f"VIX 数值异常: {latest.close} (日期 {latest.date_str})")
-            return bars, f"VIX合理性通过({src}:{latest.close:.2f})"
+                    errs.append(f"{cand_src}:{exc}")
+                    continue
+                if not cand_bars:
+                    errs.append(f"{cand_src}:empty")
+                    continue
+                latest = cand_bars[-1]
+                if not (5.0 <= latest.close <= 120.0):
+                    raise DataIntegrityError(f"VIX 数值异常: {latest.close} (日期 {latest.date_str})")
+                if (not expected_date) or (latest.date_str >= expected_date):
+                    return cand_bars, f"VIX合理性通过({cand_src}:{latest.close:.2f})"
+                logger.warning(
+                    "%s VIX 日期滞后(%s < %s)，尝试回退实时数据源...",
+                    cand_src,
+                    latest.date_str,
+                    expected_date,
+                )
+                if stale_best is None or latest.date_str > stale_best[0][-1].date_str:
+                    stale_best = (cand_bars, cand_src)
+
+            if stale_best is not None:
+                s_bars, s_src = stale_best
+                s_latest = s_bars[-1]
+                logger.warning(
+                    "⚠️ VIX 全部数据源均滞后于 %s，降级使用最新可用 %s(%s=%.2f)",
+                    expected_date,
+                    s_src,
+                    s_latest.date_str,
+                    s_latest.close,
+                )
+                return (
+                    s_bars,
+                    f"⚠️VIX滞后({s_src}:{s_latest.close:.2f}@{s_latest.date_str}<{expected_date})",
+                )
+            raise RuntimeError(f"VIX 全部数据源拉取失败: {'; '.join(errs)}")
 
         if use_td:
             bars = self.fetch_twelvedata_daily(yahoo_ticker)
@@ -408,8 +429,12 @@ class MarketDataFetcher:
             macro_cfg["spy"]["yahoo"], macro_cfg["spy"].get("stooq", "")
         )
         time.sleep(self.request_delay_sec)
+        qqq_latest_date = qqq_bars[-1].date_str if qqq_bars else ""
         vix_bars, notes["VIX"] = self.fetch_and_validate(
-            macro_cfg["vix"]["yahoo"], "", strict_vix_range=True
+            macro_cfg["vix"]["yahoo"],
+            "",
+            strict_vix_range=True,
+            expected_date=qqq_latest_date,
         )
         logger.info(
             "[行情进度] 宏观基准就绪: QQQ(%s), SPY(%s), VIX(%s)",

@@ -593,6 +593,8 @@ class SopBotEngine:
             f"大盘四态: <b>{eval_res.macro.regime_text}</b> (QQQ={eval_res.macro.qqq_close:.2f}, VIX={eval_res.macro.vix_close:.2f})",
             f"当前持仓: 卫星 {sat_cnt} 槽 | 追踪移损: {len(eval_res.trailing_updates)} | 引擎C待平: {len(eval_res.exit_plans)} | 次日候选: {len(ranked)}",
         ]
+        if str(notes.get("VIX", "")).startswith("⚠️"):
+            lines.append(f"⚠️ <b>数据告警</b>: {notes['VIX']}")
         if self._is_core_sweep_active():
             _, sh_f = self._get_core_shield_frac()
             en_b = bool(self.strategy_cfg.get("enable_b", True))

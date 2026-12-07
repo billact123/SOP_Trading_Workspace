@@ -4,7 +4,8 @@ indicator("SOP_US_v4 美股币安24H全自动版", shorttitle="SOP 美股v4", ov
 // ============================================================================
 // 1. 输入参数设置（SOP_US_v4 稳健全能王：10年五重门禁认证 +648.7% / 回撤12.49% / 夏普1.35）
 // ============================================================================
-grp_mode = "1. 品类智能路由、24H 结算与防合仓"
+grp_mode = "1. 品类智能路由、核卫B1.5%、24H结算与防合仓"
+b15_core_mode  = input.bool(true, "B 1.5% 核卫模式 (关引擎B · QQQ转宏观核卫 · 现货跳空)", group=grp_mode, tooltip="对齐东京 VPS B 1.5% 核卫架构：开启后自动关闭引擎B、屏蔽 QQQ 卫星信号、看板直出 QQQ 宏观核卫目标仓位 (100%/50%/0%)，并按美股现货跳空口径结算；关闭可一键切回 12-06 原版 24H 合约三引擎口径。")
 route_mode     = input.string("智能分流 (正股突破A / 基金回踩B + 独立强牛C)", "运行模式", options=["智能分流 (正股突破A / 基金回踩B + 独立强牛C)", "仅引擎A · 趋势突破 (DC40+RS)", "仅引擎B · 顺势回踩 (2.5R)", "仅引擎C · 强牛超卖5天反抽 (RSI2≤3)"], group=grp_mode)
 use_24h_fill   = input.bool(true, "币安 24H 合约连续撮合结算 (按止损/止盈挂单价成交)", group=grp_mode, tooltip="开启：打穿止损/追踪/止盈线时按挂单价结算（贴合币安 24H 连续撮合）；关闭：恢复美股常规日线跳空最保守口径。")
 enable_eng_c   = input.bool(true, "智能模式下叠加「引擎C · 强牛极度超卖反抽 (RSI2≤3)」", group=grp_mode, tooltip="v4认证升级：门槛从 RSI2≤5 收紧至 ≤3，减少低质噪音单并显著降低回撤。")
@@ -56,27 +57,29 @@ f_match(string tk, string prefix) =>
 string tk_up    = str.upper(syminfo.ticker)
 bool is_lev_etf = f_match(tk_up, "TQQQ") or f_match(tk_up, "SOXL")
 bool is_inv_etf = f_match(tk_up, "SQQQ") or f_match(tk_up, "SOXS")
-bool is_1x_etf  = f_match(tk_up, "QQQ")  or f_match(tk_up, "SPY") or f_match(tk_up, "SMH") or f_match(tk_up, "IWM")
+bool is_qqq     = f_match(tk_up, "QQQ")
+bool is_1x_etf  = is_qqq or f_match(tk_up, "SPY") or f_match(tk_up, "SMH") or f_match(tk_up, "IWM")
 bool is_gold    = f_match(tk_up, "XAU")  or f_match(tk_up, "GLD")
 bool is_etf_pos = is_lev_etf or is_1x_etf
 bool is_daily   = timeframe.isdaily
+bool eff_24h_fill = b15_core_mode ? false : use_24h_fill
 
 bool eng_a_on = switch route_mode
-    "智能分流 (正股突破A / 基金回踩B + 独立强牛C)" => (not is_etf_pos) and (not is_inv_etf) and (not is_gold)
+    "智能分流 (正股突破A / 基金回踩B + 独立强牛C)" => (not is_etf_pos) and (not is_inv_etf) and (not is_gold) and (not (b15_core_mode and is_qqq))
     "仅引擎A · 趋势突破 (DC40+RS)"                => (not is_inv_etf)
     => false
 
 bool eng_b_on = switch route_mode
-    "智能分流 (正股突破A / 基金回踩B + 独立强牛C)" => is_etf_pos
+    "智能分流 (正股突破A / 基金回踩B + 独立强牛C)" => (not b15_core_mode) and is_etf_pos
     "仅引擎B · 顺势回踩 (2.5R)"                   => (not is_inv_etf)
     => false
 
 bool eng_c_on = switch route_mode
-    "智能分流 (正股突破A / 基金回踩B + 独立强牛C)" => enable_eng_c and (not is_inv_etf) and (not is_gold)
+    "智能分流 (正股突破A / 基金回踩B + 独立强牛C)" => enable_eng_c and (not is_inv_etf) and (not is_gold) and (not (b15_core_mode and is_qqq))
     "仅引擎C · 强牛超卖5天反抽 (RSI2≤3)"          => (not is_inv_etf)
     => false
 
-string asset_tag = is_inv_etf ? "⚠️ 反向衰减基金·禁止交易" : is_gold ? "🟡 黄金避险锚 (仅观望参考)" : is_lev_etf ? "🔥 3倍正向基金 (强牛回踩B)" : is_1x_etf ? "美股指数基金 (强牛回踩B)" : "美股正股 (引擎A主攻)"
+string asset_tag = is_inv_etf ? "⚠️ 反向衰减基金·禁止交易" : is_gold ? "🟡 黄金避险锚 (仅观望参考)" : (b15_core_mode and is_qqq) ? "🏛️ QQQ 宏观核卫底仓 (卫星已屏蔽)" : (b15_core_mode and is_etf_pos) ? "美股指数基金 (核卫模式·仅强牛C)" : is_lev_etf ? "🔥 3倍正向基金 (强牛回踩B)" : is_1x_etf ? "美股指数基金 (强牛回踩B)" : "美股正股 (引擎A主攻)"
 
 // ============================================================================
 // 3. 四态大盘宏观导航引擎（零未来函数 · 纯多头+深熊空仓）
@@ -236,7 +239,7 @@ if barstate.isconfirmed
             pend_exit_rsn := ""
         else if pos_eng == "A"
             if open <= pos_sl or low <= pos_sl
-                float exp = use_24h_fill ? pos_sl : (open <= pos_sl ? open : pos_sl)
+                float exp = eff_24h_fill ? pos_sl : (open <= pos_sl ? open : pos_sl)
                 evt_cl  := true
                 evt_px  := exp
                 evt_eb  := pos_eb
@@ -255,7 +258,7 @@ if barstate.isconfirmed
                     evt_a_locked := not na(pos_entry) and pos_sl > pos_entry
         else if pos_eng == "B"
             if open <= pos_sl or low <= pos_sl
-                float exp = use_24h_fill ? pos_sl : (open <= pos_sl ? open : pos_sl)
+                float exp = eff_24h_fill ? pos_sl : (open <= pos_sl ? open : pos_sl)
                 evt_cl  := true
                 evt_px  := exp
                 evt_eb  := pos_eb
@@ -265,7 +268,7 @@ if barstate.isconfirmed
                 evt_tag := "❌ 回踩止损[B]"
                 has_pos := false
             else if not na(pos_tp) and (open >= pos_tp or high >= pos_tp)
-                float exp = use_24h_fill ? pos_tp : (open >= pos_tp ? open : pos_tp)
+                float exp = eff_24h_fill ? pos_tp : (open >= pos_tp ? open : pos_tp)
                 evt_cl  := true
                 evt_px  := exp
                 evt_eb  := pos_eb
@@ -276,7 +279,7 @@ if barstate.isconfirmed
                 has_pos := false
         else if pos_eng == "C"
             if open <= pos_sl or low <= pos_sl
-                float exp = use_24h_fill ? pos_sl : (open <= pos_sl ? open : pos_sl)
+                float exp = eff_24h_fill ? pos_sl : (open <= pos_sl ? open : pos_sl)
                 evt_cl  := true
                 evt_px  := exp
                 evt_eb  := pos_eb
@@ -304,7 +307,7 @@ if barstate.isconfirmed
             c_pend_exit     := false
             c_pend_exit_rsn := ""
         else if open <= c_sl or low <= c_sl
-            float exp = use_24h_fill ? c_sl : (open <= c_sl ? open : c_sl)
+            float exp = eff_24h_fill ? c_sl : (open <= c_sl ? open : c_sl)
             evt_c_cl  := true
             evt_cpx   := exp
             evt_ceb   := c_eb
@@ -438,15 +441,16 @@ if show_table and barstate.islast
     color c_warn = color.new(#ffb300, 0)
     color c_err  = color.new(#ef5350, 0)
 
-    table.cell(tb, 0, 0, "SOP_US_v4 币安24H全自动", text_color=c_txt, bgcolor=c_hdr, text_halign=text.align_left, text_size=size.small)
+    string qqq_core_pct = regime == 2 ? "100%" : regime == 1 ? "50%" : "0%"
+    table.cell(tb, 0, 0, b15_core_mode ? "SOP_US_v4 核卫B1.5%" : "SOP_US_v4 币安24H全自动", text_color=c_txt, bgcolor=c_hdr, text_halign=text.align_left, text_size=size.small)
     table.cell(tb, 1, 0, syminfo.ticker + " · " + timeframe.period + (is_daily ? " ✅" : " ⚠️切1D"), text_color=is_daily ? c_ok : c_warn, bgcolor=c_hdr, text_halign=text.align_right, text_size=size.small)
 
     table.cell(tb, 0, 1, "品类路由", text_color=c_sub, text_halign=text.align_left, text_size=size.small)
     table.cell(tb, 1, 1, asset_tag, text_color=is_inv_etf ? c_err : c_txt, text_halign=text.align_right, text_size=size.small)
 
-    string mode_txt = (use_24h_fill ? "✅ 24H挂单" : "🛡️ 跳空保守") + " · " + (use_vol_filter ? "放量≥" + str.tostring(a_vol_mult, "0.0") + "×" : "纯价格")
+    string mode_txt = (b15_core_mode ? "🏛️ 现货跳空" : (eff_24h_fill ? "✅ 24H挂单" : "🛡️ 跳空保守")) + " · " + (use_vol_filter ? "放量≥" + str.tostring(a_vol_mult, "0.0") + "×" : "纯价格")
     table.cell(tb, 0, 2, "实盘口径", text_color=c_sub, text_halign=text.align_left, text_size=size.small)
-    table.cell(tb, 1, 2, mode_txt, text_color=use_24h_fill ? c_ok : c_warn, text_halign=text.align_right, text_size=size.small)
+    table.cell(tb, 1, 2, mode_txt, text_color=(b15_core_mode or eff_24h_fill) ? c_ok : c_warn, text_halign=text.align_right, text_size=size.small)
 
     table.cell(tb, 0, 3, "大盘四态", text_color=c_sub, text_halign=text.align_left, text_size=size.small)
     table.cell(tb, 1, 3, regime_txt, text_color=regime == 2 ? c_ok : regime == 1 ? c_warn : c_err, text_halign=text.align_right, text_size=size.small)
@@ -459,7 +463,7 @@ if show_table and barstate.islast
     table.cell(tb, 0, 5, "强度与排槽", text_color=c_sub, text_halign=text.align_left, text_size=size.small)
     table.cell(tb, 1, 5, rs_tier, text_color=(not na(rs_excess) and rs_excess >= 0.0) ? c_ok : c_warn, text_halign=text.align_right, text_size=size.small)
 
-    string eng_txt = (eng_a_on ? "A放量突破 " : "") + (eng_b_on ? "B回踩2.5R " : "") + (eng_c_on ? "+ C(RSI2≤" + str.tostring(c_rsi2_thr, "0") + ")" : "")
+    string eng_txt = (b15_core_mode and is_qqq) ? ("QQQ核卫目标 " + qqq_core_pct) : ((eng_a_on ? "A放量突破 " : "") + (eng_b_on ? "B回踩2.5R " : "") + (eng_c_on ? "+ C(RSI2≤" + str.tostring(c_rsi2_thr, "0") + ")" : ""))
     table.cell(tb, 0, 6, "激活引擎", text_color=c_sub, text_halign=text.align_left, text_size=size.small)
     table.cell(tb, 1, 6, eng_txt == "" ? "休眠" : eng_txt, text_color=eng_txt == "" ? c_err : c_txt, text_halign=text.align_right, text_size=size.small)
 
@@ -467,6 +471,6 @@ if show_table and barstate.islast
     table.cell(tb, 0, 7, "当前持仓", text_color=c_sub, text_halign=text.align_left, text_size=size.small)
     table.cell(tb, 1, 7, m_pos != "" ? m_pos : "空仓等待日线收盘信号", text_color=has_pos ? c_ok : c_sub, text_halign=text.align_right, text_size=size.small)
 
-    string w_txt = earn_w ? "⚠️ 临近财报窗·防跳空" : "护栏: sd≥" + str.tostring(min_sd_atr, "0.1") + "ATR · A4/B2/C2"
+    string w_txt = earn_w ? "⚠️ 临近财报窗·防跳空" : b15_core_mode ? ("核卫QQQ=" + qqq_core_pct + " · A4/B0/C2") : ("护栏: sd≥" + str.tostring(min_sd_atr, "0.1") + "ATR · A4/B2/C2")
     table.cell(tb, 0, 8, "护栏与槽位", text_color=c_sub, text_halign=text.align_left, text_size=size.small)
     table.cell(tb, 1, 8, w_txt, text_color=earn_w ? c_warn : c_ok, text_halign=text.align_right, text_size=size.small)

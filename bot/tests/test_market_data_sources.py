@@ -112,3 +112,97 @@ def test_vix_out_of_range_raises(tmp_path):
     )
     with pytest.raises(DataIntegrityError):
         fetcher.fetch_and_validate("^VIX", "", strict_vix_range=True)
+
+
+def test_fred_vix_stale_falls_back_to_yahoo(tmp_path):
+    """FRED VIXCLS 次日更新滞后时，须自动回退至 Yahoo ^VIX 拉取当日最新收盘。"""
+    fetcher = MarketDataFetcher(
+        cache_dir=str(tmp_path),
+        provider="auto",
+        twelvedata_api_key="",
+    )
+    fred_stale_csv = (
+        "observation_date,VIXCLS\n"
+        "2026-12-05,18.20\n"
+        "2026-12-06,19.10\n"
+    )
+    # 2026-12-07T21:00:00Z = 1796677200
+    yahoo_fresh_json = {
+        "chart": {
+            "result": [
+                {
+                    "timestamp": [1796590800, 1796677200],
+                    "indicators": {
+                        "quote": [
+                            {
+                                "open": [19.0, 22.0],
+                                "high": [19.5, 33.0],
+                                "low": [18.5, 21.5],
+                                "close": [19.10, 31.50],
+                                "volume": [0, 0],
+                            }
+                        ]
+                    },
+                }
+            ]
+        }
+    }
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        if "fred.stlouisfed.org" in url:
+            return _mock_resp(text=fred_stale_csv)
+        if "finance.yahoo.com" in url:
+            return _mock_resp(json_data=yahoo_fresh_json)
+        raise AssertionError(f"Unexpected URL: {url}")
+
+    fetcher.session.get = fake_get
+    bars, note = fetcher.fetch_and_validate(
+        "^VIX", "", strict_vix_range=True, expected_date="2026-12-07"
+    )
+    assert bars[-1].date_str == "2026-12-07"
+    assert bars[-1].close == pytest.approx(31.50)
+    assert "Yahoo:31.50" in note
+
+
+def test_vix_all_sources_stale_marks_warning(tmp_path):
+    """若全部 VIX 数据源均滞后于 QQQ 最新收盘日，须显式标红告警而非静默通过。"""
+    fetcher = MarketDataFetcher(
+        cache_dir=str(tmp_path),
+        provider="auto",
+        twelvedata_api_key="",
+    )
+    fred_stale_csv = "observation_date,VIXCLS\n2026-12-06,19.10\n"
+    yahoo_stale_json = {
+        "chart": {
+            "result": [
+                {
+                    "timestamp": [1796590800],
+                    "indicators": {
+                        "quote": [
+                            {
+                                "open": [19.0],
+                                "high": [19.5],
+                                "low": [18.5],
+                                "close": [19.10],
+                                "volume": [0],
+                            }
+                        ]
+                    },
+                }
+            ]
+        }
+    }
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        if "fred.stlouisfed.org" in url:
+            return _mock_resp(text=fred_stale_csv)
+        if "finance.yahoo.com" in url:
+            return _mock_resp(json_data=yahoo_stale_json)
+        raise AssertionError(f"Unexpected URL: {url}")
+
+    fetcher.session.get = fake_get
+    bars, note = fetcher.fetch_and_validate(
+        "^VIX", "", strict_vix_range=True, expected_date="2026-12-07"
+    )
+    assert bars[-1].date_str == "2026-12-06"
+    assert note.startswith("⚠️VIX滞后")

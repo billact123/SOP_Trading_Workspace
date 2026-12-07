@@ -26,6 +26,8 @@
   - `SOP_v3_TestB_纯结构过滤.pine`：严格结构测试版 B
   - `SOP_Resonance_Engine_v1.pine`：`v1` 历史归档
 - `docs/` — 分析报告与实盘验收记录
+  - **`us_v4_cloud_independent_audit_20261207.md`**：美股云端落地策略（东京 VPS `SOP_US_v4 B 1.5%` + TV `测试版4`）独立洁净室审计报告（综合 `8.5/10`；3 截点物理删未来 `0` 误差、10,000 次块抽样复核 `35%` 熔断合理；已按审计修复 `market_data.py` `FRED VIXCLS` T+1 滞后回退并同步升级 Pine `B 1.5%` 核卫开关，全中文）
+  - **`crypto_abc_champions_independent_audit_20261207.md`**：加密 A / B / C 决赛方案独立洁净室审计报告（已据此完成 `crypto_abc_grand_pk_20261207.md` v2 纠偏闭环，全中文）
   - **`crypto_abc_grand_pk_20261207.md`**：`SOP_Crypto_v7` 升级路线 A / B / C 综合大 PK 完整深度分析与实盘建议报告（v2 独立审计纠偏终版：5 截点物理删未来 `0.0000` 误差 + 严格因果 `GLD` + 双钱包隔离与 `0.10%+0.05%` 现货摩擦 + 逐日 30 天移动块抽样 + 单一标准双轨黑天鹅休克测试；彻底淘汰装甲 BTC 及账户内黄金核卫，唯一实盘定版为纯 `SOP_Crypto_v7` + 保守闲置 USDT 生息 `A2/A4`，`0.75%` 档熔断 `30%` / `1.00%` 档熔断 `35%`，全中文）
   - **`crypto_v8_core_sweep_cert_20261207.md`**：`SOP_Crypto_v8` 核卫架构认证报告（6 大方向 22 项消融 + 2018–2021 盲测 + 真实 8H 资金费 + 10,000 次块抽样，全中文）
   - **`crypto_v7_independent_audit_20261207.md`**：`SOP_Crypto_v7`（`V7_VOL12_NOWKND` `4H` 双引擎）六维独立深度审计报告（2018–2021 真样本外 `+698.4%`、真实币安 8H 历史资金费率与 `0.20%` 止损滑点 `+405.7%`、暴雷山寨池红线与核心 6 币无幸存者依赖、CSCV-PBO `43.7%` 与 10,000 次块抽样风控校准，全中文）
@@ -95,7 +97,7 @@
 
 ### 东京 VPS `SOP_US_v4` 美股核卫自动化机器人（`B 1.5%` 档，2026-12-07 核验）
 - **部署形态**：东京轻量服务器 Docker 双容器（`sop-us-v4-bot` + 物理隔离只读 `sop-us-v4-web`，已于 `2026-12-07 17:17` 重建上线稳定运行，含 `bot/tests/test_core_sweep_b15.py` 核卫单测）；`美股SOP` 子账号只读 API 实盘探测 `inspect_equity` 全绿灯（币安普通美股现货 `34/34` 在线且全支持夜盘与碎股、`open-orders`/`quote`/`funding`/`spot`/`unsettled-balance` 全通；`bStocks` 因 17+ 标的流动性枯竭已实证淘汰）。
-- **当前运行参数**：`venue: "equity_spot"`、`equity_tokenize: false`、`mode: "paper"`、`proxy_url: ""`；资金与风控：`capital_cap_usdt=10000.0`、`risk_per_trade=0.015`、`max_single_notional_pct=0.50`、`max_total_leverage=1.0`、`max_dd_breaker_pct=0.35`、`15s` 客户端实时止损守护；卫星关闭引擎 B（`enable_b=false`、`cap_a=4`、`cap_b=0`、`cap_c=2`）；核卫底仓开启 `core_sweep.enabled=true`（`QQQUSDT` 闲钱无上限动态扫入、`max_qqq_pct=1.0`、`rebalance_deadband_pct=0.05`、宏观三态系数 `1.0 / 0.5 / 0.0`、卫星优先腾挪现金）；空仓时改 `settings.yaml` 即可 1 分钟热切换回 `futures` 永续合约。
+- **当前运行参数**：`venue: "equity_spot"`、`equity_tokenize: false`、`mode: "paper"`、`proxy_url: ""`；资金与风控：`capital_cap_usdt=10000.0`、`risk_per_trade=0.015`、`max_single_notional_pct=0.50`、`max_total_leverage=1.0`、`max_dd_breaker_pct=0.35`、`15s` 客户端实时止损守护、`market_data.py` 已加装 `FRED VIXCLS` 日期新鲜度校验自动回退实时源；卫星关闭引擎 B（`enable_b=false`、`cap_a=4`、`cap_b=0`、`cap_c=2`）；核卫底仓开启 `core_sweep.enabled=true`（`QQQUSDT` 闲钱无上限动态扫入、`max_qqq_pct=1.0`、`rebalance_deadband_pct=0.05`、宏观三态系数 `1.0 / 0.5 / 0.0`、卫星优先腾挪现金）；空仓时改 `settings.yaml` 即可 1 分钟热切换回 `futures` 永续合约。
 
 ### `测试版4`（`ckt1ey0k`）与加密主力 6 条 `4H` 预警（2026-12-07 核验）
 - **布局与指标**：单屏前台当前为 **`SOP 美股v4`**（`SOP_US_v4 美股币安24H全自动版`，保存于 `NASDAQ:NVDA` `1D`，`Autosave = OFF`，0 报错，配套 34 只官方观察池 **`SOP 美股v4`**）；**隐藏保留** `SOP 美股v3B`、`SOP 美股v3`、`SOP v6 自适应`、`SOP v5 智选`、`SOP v4 极简`。
