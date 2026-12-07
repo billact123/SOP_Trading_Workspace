@@ -1,6 +1,8 @@
-﻿# SOP_Crypto_v7 升级路线 A / B / C 综合大 PK 引擎 (零未来函数 + 真实历史与黑天鹅休克严格分离)
-# Part I  : 22 组真实历史大 PK (2021-08~2026-12 核心6币真实8H资金费+PAXG 4H现货 & 2018-01~2021-07 盲测含312/519窗口 & 10,000次块抽样)
-# Part II : 独立极端黑天鹅休克测试 (-35% 闪崩 & -50% 协议核爆，含黄金避险与流动性错杀双情景)
+﻿# SOP_Crypto_v7 升级路线 A / B / C 综合大 PK 引擎 (v2 独立审计纠偏终版)
+# 修复 1: 2018-2021 GLD 严格因果对齐 (仅美股开盘后 >=16:00 UTC 用 open 调仓, >=20:00 UTC 用 close/low 盯市) + 5 截点物理删未来自检
+# 修复 2: 现货/合约双钱包严格隔离 (CASH1X 1x现金腾挪 & PM85 统一账户85%质押) + 真实 0.10% 现货费 + 0.05% 滑点 + 新增 A2 保守 2% 生息
+# 修复 3: 10,000 次 5 年逐日 30 天移动块抽样 (Moving Block Bootstrap，保留完整月内波谷，精准校准熔断线)
+# 修复 4: 单一标准双轨黑天鹅休克矩阵 (常规穿仓 & 全阵营同等流动性真空直穿，黄金 +5% / -5% 对称呈现)
 # 运行方式：powershell -ExecutionPolicy Bypass -File backtest\run_backtest_crypto_abc_pk.ps1
 
 $ErrorActionPreference = "Stop"
@@ -20,7 +22,7 @@ using System.Globalization;
 using System.Linq;
 using System.Web.Script.Serialization;
 
-public class CryptoAbcPkEngine
+public class CryptoAbcPkV2Engine
 {
     public static int LookaheadViolations = 0;
 
@@ -28,7 +30,7 @@ public class CryptoAbcPkEngine
     {
         public long openMs, closeMs;
         public double o, h, l, c, v;
-        public int utcKey, ymKey, year;
+        public int utcKey, utcHour, ymKey, year;
         public bool isWeekendUtc;
     }
 
@@ -49,13 +51,16 @@ public class CryptoAbcPkEngine
     {
         public string id, name, group;
         public double riskPct = 0.01;
-        public double idleApr = 0.0;        // Option A: idle cash APR
-        public string coreAsset = "";       // "" | "GOLD" | "BTC"
-        public double coreMaxPct = 0.0;     // 0.15..0.70
-        public bool coreTrendSwitch = true; // true=daily EMA10>EMA34 & C>EMA34, false=all-weather
-        public bool coreBtcMutex = false;   // Option C: mutex with BTC satellite longs
-        public double coreTrailSlPct = 0.0; // Option C: 4H hard trailing SL (0.06 / 0.08)
+        public double idleApr = 0.0;           // Option A: idle cash APR (0 / 0.02 / 0.04)
+        public string coreAsset = "";          // "" | "GOLD" | "BTC"
+        public double coreMaxPct = 0.0;
+        public bool coreTrendSwitch = true;
+        public bool coreBtcMutex = false;
+        public double coreTrailSlPct = 0.0;
         public int coreCooldownDays = 3;
+        public string walletMode = "NONE";     // "NONE" | "ORIG_UNISOLATED" | "CASH1X" | "PM85"
+        public double spotFeeSide = 0.0010;    // 0.10% Binance spot taker fee
+        public double spotSlip = 0.0005;       // 0.05% Binance spot slippage
     }
 
     public class Cand
@@ -77,48 +82,59 @@ public class CryptoAbcPkEngine
     public class TradeRec
     {
         public int dir;
-        public long entryMs;
+        public long entryMs, exitMs;
         public double pnl, rMult;
     }
 
     public class Metrics
     {
-        public string id, name, group;
+        public string id, name, group, walletMode;
         public int trades, posYears;
         public double wr, pf, retPct, cagrPct, maxDdPct, intradayMaxDdPct, maxUwMonths, calmar, sharpe;
         public double satPnl, corePnl, interestPnl, avgLev, maxLev;
+        public double minFutWalletPct, peakEffFutLev;
         public double dd312Pct, dd519Pct;
         public Dictionary<string, double> yearlyRet = new Dictionary<string, double>();
-        public List<double> monthlyRets = new List<double>();
+        public List<double> dailyRets = new List<double>();
+        public Dictionary<int, double> dailyEqMap = new Dictionary<int, double>();
+        public List<TradeRec> tradeList = new List<TradeRec>();
     }
 
     public class BootstrapStats
     {
         public string id, name, group;
         public double cagrP5, cagrMed, ddMed, ddP95;
-        public double pDd20, pDd25, pDd30, pDd35;
+        public double pDd20, pDd25, pDd30, pDd35, pDd40;
     }
 
     public class ShockRow
     {
         public string id, name, group;
         public double riskPct, coreMaxPct;
-        // S1a: -35% crypto + gold +3%, S1b: -35% crypto + gold -3%
-        // S2a: -50% crypto + gold +5%, S2b: -50% crypto + gold -5%
-        // For Option C: normalSl = 4H SL fires with gap slip; vac = liquidity vacuum full gap-through (-35%/-50%)
+        // Track 1: Normal SL breach (+2% / +5% slip on all crypto stops)
         public double s1aLossPct, s1bLossPct, s2aLossPct, s2bLossPct;
-        public double s1aVacLossPct, s2aVacLossPct;
+        // Track 2: Single-standard Liquidity Vacuum gap-through (ALL open crypto longs gap -35% / -50%)
+        public double vacS1aLossPct, vacS1bLossPct, vacS2aLossPct, vacS2bLossPct;
+    }
+
+    public class CutoffAuditRow
+    {
+        public string period, cutoffDate, cfgId;
+        public int fullTrades, cutTrades, tradeDiff;
+        public double maxTradePnlDiff, maxDailyEqDiff;
+        public bool passed;
     }
 
     public class SummaryRow
     {
-        public string id, name, group;
+        public string id, name, group, walletMode;
         public bool passDualDd25;
         public double c6RetPct, c6CagrPct, c6DdPct, c6IntraDdPct, c6UwMonths, c6Calmar, c6Sharpe;
+        public double minFutWalletPct, peakEffFutLev;
         public double extRetPct, extSharpe;
-        public double oosRetPct, oosCagrPct, oosDdPct, oosSharpe, y2018Pct, dd312Pct, dd519Pct;
-        public double bootDdMed, bootDdP95, bootPDd30;
-        public double s1aLossPct, s2aLossPct, s2bLossPct;
+        public double oosRetPct, oosCagrPct, oosDdPct, oosSharpe, y2018Pct, y2021H2Pct, dd312Pct, dd519Pct;
+        public double bootDdMed, bootDdP95, bootPDd25, bootPDd30, bootPDd35;
+        public double s2aLossPct, s2bLossPct, vacS2aLossPct, vacS2bLossPct;
     }
 
     static double[] Sma(double[] arr, int len)
@@ -259,7 +275,7 @@ public class CryptoAbcPkEngine
         return o;
     }
 
-    static Bar[] LoadCsv(string path)
+    static Bar[] LoadCsv(string path, long maxOpenMs)
     {
         var lines = File.ReadAllLines(path);
         var list = new List<Bar>(lines.Length);
@@ -271,6 +287,7 @@ public class CryptoAbcPkEngine
             var p = ln.Split(',');
             if (p.Length < 7) continue;
             long om = long.Parse(p[0], CultureInfo.InvariantCulture);
+            if (maxOpenMs > 0 && om >= maxOpenMs) continue;
             long cm = long.Parse(p[1], CultureInfo.InvariantCulture);
             DateTime dtUtc = epoch.AddMilliseconds(om);
             list.Add(new Bar
@@ -282,6 +299,7 @@ public class CryptoAbcPkEngine
                 c = double.Parse(p[5], CultureInfo.InvariantCulture),
                 v = double.Parse(p[6], CultureInfo.InvariantCulture),
                 utcKey = dtUtc.Year * 10000 + dtUtc.Month * 100 + dtUtc.Day,
+                utcHour = dtUtc.Hour,
                 ymKey = dtUtc.Year * 100 + dtUtc.Month,
                 year = dtUtc.Year,
                 isWeekendUtc = (dtUtc.DayOfWeek == DayOfWeek.Saturday || dtUtc.DayOfWeek == DayOfWeek.Sunday)
@@ -342,10 +360,10 @@ public class CryptoAbcPkEngine
         return list.ToArray();
     }
 
-    static GoldDailySeries BuildGoldDaily(string path)
+    static GoldDailySeries BuildGoldDaily(string path, long maxOpenMs)
     {
         var gs = new GoldDailySeries();
-        gs.bars = LoadCsv(path);
+        gs.bars = LoadCsv(path, maxOpenMs);
         int m = gs.bars.Length;
         var dc = new double[m];
         for (int i = 0; i < m; i++) { dc[i] = gs.bars[i].c; gs.byKey[gs.bars[i].utcKey] = i; }
@@ -368,10 +386,10 @@ public class CryptoAbcPkEngine
         public Dictionary<long, int> idx4h = new Dictionary<long, int>();
     }
 
-    static CoinData BuildCoin(string sym, string csvPath, string fundingPath, Bar[] btc1d)
+    static CoinData BuildCoin(string sym, string csvPath, string fundingPath, Bar[] btc1d, long maxOpenMs)
     {
         var cd = new CoinData { sym = sym };
-        cd.b4h = LoadCsv(csvPath);
+        cd.b4h = LoadCsv(csvPath, maxOpenMs);
         cd.b1d = AggregateDaily(cd.b4h);
         cd.funding = string.IsNullOrEmpty(fundingPath) ? null : LoadFunding(fundingPath);
 
@@ -451,38 +469,39 @@ public class CryptoAbcPkEngine
         var lastSig = new Dictionary<string, int>();
         var trades = new List<TradeRec>();
         var dailyEq = new List<Tuple<int, double>>();
-        var monthEndEq = new Dictionary<int, double>();
         int lastDayKey = -1, lastIdleDay = -1, lastCoreRebalDay = -1;
         double sumLev = 0.0, maxLev = 0.0; int levN = 0;
         double satPnl = 0.0, corePnl = 0.0, interestPnl = 0.0;
+        double minFutWalletPct = 1.0, peakEffFutLev = 0.0;
 
-        // Core spot state (either GOLD or BTC)
         double coreQty = 0.0, coreAvg = 0.0, corePeakPx = 0.0;
         int coreCooldownDaysLeft = 0;
         double lastKnownGoldPx = 0.0;
         int gPrevPtr = -1;
+        double spotCostRate = cfg.spotFeeSide + cfg.spotSlip;
 
         var yearStart = new Dictionary<int, double>();
         var yearEnd = new Dictionary<int, double>();
-
-        // Real historical black swan window trackers (for 2018-2021 OOS)
         double pk312 = 0.0, dd312 = 0.0, pk519 = 0.0, dd519 = 0.0;
 
         foreach (long ts in timeline)
         {
-            int curBarDayKey = -1;
+            int curBarDayKey = -1, curBarUtcHour = 0;
             int btcIdxNow = -1;
             if (btcCoin.idx4h.TryGetValue(ts, out btcIdxNow))
+            {
                 curBarDayKey = btcCoin.b4h[btcIdxNow].utcKey;
+                curBarUtcHour = btcCoin.b4h[btcIdxNow].utcHour;
+            }
 
-            // Advance gold1d prev pointer strictly < curBarDayKey
+            // Strictly causal gold1d prev pointer: strictly < curBarDayKey
             if (gold1d != null && curBarDayKey > 0)
             {
                 while (gPrevPtr + 1 < gold1d.bars.Length && gold1d.bars[gPrevPtr + 1].utcKey < curBarDayKey) gPrevPtr++;
                 if (gPrevPtr >= 0)
                 {
                     if (gold1d.bars[gPrevPtr].utcKey >= curBarDayKey) LookaheadViolations++;
-                    lastKnownGoldPx = gold1d.bars[gPrevPtr].c;
+                    if (lastKnownGoldPx <= 0.0) lastKnownGoldPx = gold1d.bars[gPrevPtr].c;
                 }
             }
 
@@ -497,8 +516,23 @@ public class CryptoAbcPkEngine
                 interestPnl += dailyInt;
             }
 
-            // B/C) Core spot daily rebalance at open of first 4H bar of each new UTC day
+            // B/C) Core spot daily rebalance
+            // For 24/7 BTC or PAXG 4H: rebalance at first 4H bar of UTC day (utcHour == 0 or new utcKey).
+            // For 2018-2021 US GLD daily: strictly causal! Only rebalance at/after US market open (utcHour >= 16).
+            bool shouldTryCoreRebal = false;
             if (cfg.coreMaxPct > 0.0 && curBarDayKey > 0 && curBarDayKey != lastCoreRebalDay)
+            {
+                if (cfg.coreAsset == "GOLD" && paxg4h == null && gold1d != null)
+                {
+                    if (curBarUtcHour >= 16) shouldTryCoreRebal = true;
+                }
+                else
+                {
+                    shouldTryCoreRebal = true;
+                }
+            }
+
+            if (shouldTryCoreRebal)
             {
                 lastCoreRebalDay = curBarDayKey;
                 if (coreCooldownDaysLeft > 0) coreCooldownDaysLeft--;
@@ -532,7 +566,7 @@ public class CryptoAbcPkEngine
                         if (gold1d.byKey.TryGetValue(curBarDayKey, out todayGIdx) && gPrevPtr >= 0)
                         {
                             canTradeCore = true;
-                            coreExecPx = gold1d.bars[todayGIdx].o;
+                            coreExecPx = gold1d.bars[todayGIdx].o; // strictly >= 16:00 UTC (after US open)
                             lastKnownGoldPx = coreExecPx;
                             coreSignalOn = (!cfg.coreTrendSwitch) || gold1d.bull[gPrevPtr];
                         }
@@ -553,7 +587,6 @@ public class CryptoAbcPkEngine
                     double satNot = openMap.Values.Sum(p => p.notional);
                     double rawTargetNot = coreSignalOn ? (coreMtm * cfg.coreMaxPct) : 0.0;
 
-                    // Option C mutex: subtract active BTC satellite long notional
                     if (cfg.coreAsset == "BTC" && cfg.coreBtcMutex && rawTargetNot > 0.0)
                     {
                         OpenPos btcSat;
@@ -561,15 +594,24 @@ public class CryptoAbcPkEngine
                             rawTargetNot = Math.Max(0.0, rawTargetNot - btcSat.notional);
                     }
 
-                    double targetNot = Math.Max(0.0, Math.Min(rawTargetNot, Math.Max(0.0, coreMtm * 2.0 - satNot)));
+                    double maxByWallet = 0.0;
+                    if (cfg.walletMode == "CASH1X")
+                        maxByWallet = Math.Max(0.0, coreMtm - satNot);
+                    else if (cfg.walletMode == "PM85")
+                        // satNot + coreNot <= 2 * (coreMtm - 0.15 * coreNot) => 1.30 * coreNot <= 2*coreMtm - satNot
+                        maxByWallet = Math.Max(0.0, (coreMtm * 2.0 - satNot) / 1.30);
+                    else
+                        maxByWallet = Math.Max(0.0, coreMtm * 2.0 - satNot);
+
+                    double targetNot = Math.Max(0.0, Math.Min(rawTargetNot, maxByWallet));
                     double curCoreNot = coreQty * coreExecPx;
                     double diffPct = coreMtm > 0 ? Math.Abs(targetNot - curCoreNot) / coreMtm : 0.0;
 
                     if (targetNot == 0.0 && coreQty > 0.0)
                     {
                         double gross = coreQty * (coreExecPx - coreAvg);
-                        double fee = coreQty * coreExecPx * feeSide;
-                        eq += (gross - fee); corePnl += (gross - fee);
+                        double cost = coreQty * coreExecPx * spotCostRate;
+                        eq += (gross - cost); corePnl += (gross - cost);
                         coreQty = 0.0; coreAvg = 0.0; corePeakPx = 0.0;
                     }
                     else if (diffPct >= 0.05)
@@ -578,8 +620,8 @@ public class CryptoAbcPkEngine
                         if (deltaNot > 0.0)
                         {
                             double addQty = deltaNot / coreExecPx;
-                            double fee = deltaNot * feeSide;
-                            eq -= fee; corePnl -= fee;
+                            double cost = deltaNot * spotCostRate;
+                            eq -= cost; corePnl -= cost;
                             double newQty = coreQty + addQty;
                             coreAvg = (coreQty * coreAvg + addQty * coreExecPx) / newQty;
                             coreQty = newQty;
@@ -589,8 +631,8 @@ public class CryptoAbcPkEngine
                         {
                             double sellQty = Math.Min(coreQty, (-deltaNot) / coreExecPx);
                             double gross = sellQty * (coreExecPx - coreAvg);
-                            double fee = sellQty * coreExecPx * feeSide;
-                            eq += (gross - fee); corePnl += (gross - fee);
+                            double cost = sellQty * coreExecPx * spotCostRate;
+                            eq += (gross - cost); corePnl += (gross - cost);
                             coreQty -= sellQty;
                             if (coreQty <= 1e-10) { coreQty = 0.0; coreAvg = 0.0; corePeakPx = 0.0; }
                         }
@@ -610,23 +652,48 @@ public class CryptoAbcPkEngine
                     if (dist <= 0.0 || dist < 0.5 * cnd.atr || dist > 5.0 * cnd.atr) continue;
 
                     double curNot = openMap.Values.Sum(p => p.notional);
-                    double coreNot = 0.0;
+                    double corePxNow = 0.0;
                     if (coreQty > 0.0)
                     {
-                        if (cfg.coreAsset == "BTC" && btcIdxNow >= 0) coreNot = coreQty * btcCoin.b4h[btcIdxNow].o;
+                        if (cfg.coreAsset == "BTC" && btcIdxNow >= 0) corePxNow = btcCoin.b4h[btcIdxNow].o;
                         else if (cfg.coreAsset == "GOLD")
                         {
                             int pIdx2;
-                            if (paxg4h != null && paxg4h.idx4h.TryGetValue(ts, out pIdx2)) coreNot = coreQty * paxg4h.b4h[pIdx2].o;
-                            else coreNot = coreQty * lastKnownGoldPx;
+                            if (paxg4h != null && paxg4h.idx4h.TryGetValue(ts, out pIdx2)) corePxNow = paxg4h.b4h[pIdx2].o;
+                            else corePxNow = lastKnownGoldPx;
                         }
                     }
-                    double availNot = eq * 2.0 - curNot - coreNot;
-                    if (availNot <= 50.0) continue;
+                    double coreNot = coreQty * corePxNow;
 
                     double rDol = eq * cfg.riskPct;
                     double qty = rDol / dist;
                     double not = qty * cnd.entryOpen;
+
+                    // CASH1X satellite priority: sell spot core to free cash if satNot + coreNot > eq
+                    if (cfg.walletMode == "CASH1X" && coreQty > 0.0 && corePxNow > 0.0 && (curNot + not + coreNot > eq))
+                    {
+                        double needCash = (curNot + not + coreNot) - eq;
+                        double sellQty = Math.Min(coreQty, needCash / corePxNow);
+                        double gross = sellQty * (corePxNow - coreAvg);
+                        double cost = sellQty * corePxNow * spotCostRate;
+                        eq += (gross - cost); corePnl += (gross - cost);
+                        coreQty -= sellQty;
+                        if (coreQty <= 1e-10) { coreQty = 0.0; coreAvg = 0.0; corePeakPx = 0.0; }
+                        coreNot = coreQty * corePxNow;
+                    }
+
+                    double availNot = 0.0;
+                    if (cfg.walletMode == "PM85")
+                    {
+                        double effMargin = Math.Max(0.0, eq - 0.15 * coreNot);
+                        availNot = effMargin * 2.0 - curNot - coreNot;
+                    }
+                    else
+                    {
+                        availNot = eq * 2.0 - curNot - coreNot;
+                    }
+                    if (availNot <= 50.0) continue;
+
                     double cap = Math.Min(eq * 0.50, availNot);
                     if (not > cap) { not = cap; qty = not / cnd.entryOpen; }
                     if (qty <= 0.0 || not < 20.0) continue;
@@ -639,7 +706,6 @@ public class CryptoAbcPkEngine
                         tpPrice = tpPx, trailAtr = cnd.trailAtr, peakFav = cnd.entryOpen
                     };
 
-                    // Option C immediate mutex trim if BTC satellite long just opened
                     if (cfg.coreAsset == "BTC" && cfg.coreBtcMutex && cnd.sym == "BTCUSDT" && cnd.dir == 1 && coreQty > 0.0 && btcIdxNow >= 0)
                     {
                         double bOpen = btcCoin.b4h[btcIdxNow].o;
@@ -649,8 +715,8 @@ public class CryptoAbcPkEngine
                         {
                             double sellQty = Math.Min(coreQty, (curCore - maxAllowedCore) / bOpen);
                             double gross = sellQty * (bOpen - coreAvg);
-                            double fee = sellQty * bOpen * feeSide;
-                            eq += (gross - fee); corePnl += (gross - fee);
+                            double cost = sellQty * bOpen * spotCostRate;
+                            eq += (gross - cost); corePnl += (gross - cost);
                             coreQty -= sellQty;
                             if (coreQty <= 1e-10) { coreQty = 0.0; coreAvg = 0.0; corePeakPx = 0.0; }
                         }
@@ -658,7 +724,7 @@ public class CryptoAbcPkEngine
                 }
             }
 
-            // 2a) Option C: 4H hard trailing stop-loss check on BTC core
+            // 2a) Option C: 4H hard trailing SL on BTC core
             if (cfg.coreAsset == "BTC" && cfg.coreTrailSlPct > 0.0 && coreQty > 0.0 && btcIdxNow >= 0)
             {
                 var bb = btcCoin.b4h[btcIdxNow];
@@ -670,8 +736,8 @@ public class CryptoAbcPkEngine
                 {
                     if (slSlip > 0.0) exPx = exPx * (1.0 - slSlip);
                     double gross = coreQty * (exPx - coreAvg);
-                    double fee = coreQty * exPx * feeSide;
-                    eq += (gross - fee); corePnl += (gross - fee);
+                    double cost = coreQty * exPx * cfg.spotFeeSide;
+                    eq += (gross - cost); corePnl += (gross - cost);
                     coreQty = 0.0; coreAvg = 0.0; corePeakPx = 0.0;
                     coreCooldownDaysLeft = cfg.coreCooldownDays;
                 }
@@ -728,14 +794,15 @@ public class CryptoAbcPkEngine
                         : (pos.dir == 1 ? (pos.notional * fallbackLongFund * holdDays / 365.0) : -(pos.notional * fallbackShortFund * holdDays / 365.0));
                     double net = gross - fees - fund;
                     eq += net; satPnl += net;
-                    trades.Add(new TradeRec { dir = pos.dir, entryMs = pos.entryMs, pnl = net, rMult = pos.rDol > 0 ? net / pos.rDol : 0.0 });
+                    trades.Add(new TradeRec { dir = pos.dir, entryMs = pos.entryMs, exitMs = bar.closeMs, pnl = net, rMult = pos.rDol > 0 ? net / pos.rDol : 0.0 });
                     toClose.Add(pos.sym);
                 }
             }
             foreach (var s in toClose) openMap.Remove(s);
 
-            // 3) MTM & Intraday worst-case DD tracking
-            double mtm = eq, worstMtm = eq, totNot = 0.0; int curDayKey = -1, curYm = 0, curYear = 0;
+            // 3) Strictly causal MTM & Wallet leverage diagnostics
+            double mtm = eq, worstMtm = eq, coreNotMtm = 0.0, satNotMtm = 0.0;
+            int curDayKey = -1, curYear = 0;
             if (coreQty > 0.0)
             {
                 if (cfg.coreAsset == "BTC" && btcIdxNow >= 0)
@@ -743,7 +810,7 @@ public class CryptoAbcPkEngine
                     var bb = btcCoin.b4h[btcIdxNow];
                     mtm += coreQty * (bb.c - coreAvg);
                     worstMtm += coreQty * (bb.l - coreAvg);
-                    totNot += coreQty * bb.c;
+                    coreNotMtm = coreQty * bb.c;
                 }
                 else if (cfg.coreAsset == "GOLD")
                 {
@@ -753,25 +820,26 @@ public class CryptoAbcPkEngine
                         var gb = paxg4h.b4h[pIdx3];
                         mtm += coreQty * (gb.c - coreAvg);
                         worstMtm += coreQty * (gb.l - coreAvg);
-                        totNot += coreQty * gb.c;
+                        coreNotMtm = coreQty * gb.c;
                         lastKnownGoldPx = gb.c;
                     }
                     else if (gold1d != null)
                     {
+                        // Strictly causal: only use today's US close/low at/after 20:00 UTC!
                         int gIdx;
-                        if (gold1d.byKey.TryGetValue(curBarDayKey, out gIdx))
+                        if (curBarUtcHour >= 20 && gold1d.byKey.TryGetValue(curBarDayKey, out gIdx))
                         {
                             var gb = gold1d.bars[gIdx];
                             mtm += coreQty * (gb.c - coreAvg);
                             worstMtm += coreQty * (gb.l - coreAvg);
-                            totNot += coreQty * gb.c;
+                            coreNotMtm = coreQty * gb.c;
                             lastKnownGoldPx = gb.c;
                         }
                         else if (lastKnownGoldPx > 0.0)
                         {
                             mtm += coreQty * (lastKnownGoldPx - coreAvg);
                             worstMtm += coreQty * (lastKnownGoldPx - coreAvg);
-                            totNot += coreQty * lastKnownGoldPx;
+                            coreNotMtm = coreQty * lastKnownGoldPx;
                         }
                     }
                 }
@@ -783,14 +851,27 @@ public class CryptoAbcPkEngine
                 if (cd.idx4h.TryGetValue(ts, out bi))
                 {
                     var b = cd.b4h[bi];
-                    if (curDayKey == -1) { curDayKey = b.utcKey; curYm = b.ymKey; curYear = b.year; }
+                    if (curDayKey == -1) { curDayKey = b.utcKey; curYear = b.year; }
                     OpenPos p;
                     if (openMap.TryGetValue(cd.sym, out p))
                     {
                         mtm += p.dir == 1 ? p.qty * (b.c - p.entry) : p.qty * (p.entry - b.c);
                         worstMtm += p.dir == 1 ? p.qty * (b.l - p.entry) : p.qty * (p.entry - b.h);
-                        totNot += p.qty * b.c;
+                        satNotMtm += p.qty * b.c;
                     }
+                }
+            }
+
+            double totNot = coreNotMtm + satNotMtm;
+            if (mtm > 0.0)
+            {
+                double futWalletBal = Math.Max(0.0, mtm - coreNotMtm);
+                double fwPct = futWalletBal / mtm;
+                if (fwPct < minFutWalletPct) minFutWalletPct = fwPct;
+                if (satNotMtm > 0.0)
+                {
+                    double effLev = futWalletBal > 1.0 ? (satNotMtm / futWalletBal) : 99.0;
+                    if (effLev > peakEffFutLev) peakEffFutLev = effLev;
                 }
             }
 
@@ -802,7 +883,6 @@ public class CryptoAbcPkEngine
             double idd = intradayPeak > 0 ? (intradayPeak - worstMtm) / intradayPeak : 0.0;
             if (idd > intradayMaxDd) intradayMaxDd = idd;
 
-            // 2020-03-12 & 2021-05-19 historical crisis window DD
             if (curDayKey >= 20200215 && curDayKey <= 20200415)
             {
                 if (mtm > pk312) pk312 = mtm;
@@ -819,7 +899,6 @@ public class CryptoAbcPkEngine
             double lev = mtm > 0 ? totNot / mtm : 0.0;
             sumLev += lev; levN++; if (lev > maxLev) maxLev = lev;
             if (curDayKey != -1 && curDayKey != lastDayKey) { dailyEq.Add(Tuple.Create(curDayKey, mtm)); lastDayKey = curDayKey; }
-            if (curYm > 0) monthEndEq[curYm] = mtm;
             if (curYear > 0) { if (!yearStart.ContainsKey(curYear)) yearStart[curYear] = mtm; yearEnd[curYear] = mtm; }
 
             // 4) Satellite signal generation (frozen V7_VOL12_NOWKND)
@@ -896,7 +975,8 @@ public class CryptoAbcPkEngine
             if (endPx > 0.0) { double u = coreQty * (endPx - coreAvg); finalEq += u; corePnl += u; }
         }
 
-        var m = new Metrics { id = cfg.id, name = cfg.name, group = cfg.group, trades = trades.Count };
+        var m = new Metrics { id = cfg.id, name = cfg.name, group = cfg.group, walletMode = cfg.walletMode, trades = trades.Count };
+        m.tradeList = trades;
         double gw = 0, gl = 0; int wins = 0;
         foreach (var t in trades) { if (t.pnl > 0) { wins++; gw += t.pnl; } else gl += -t.pnl; }
         double yrs = (timeline[timeline.Length - 1] - timeline[0]) / (86400000.0 * 365.25);
@@ -914,25 +994,26 @@ public class CryptoAbcPkEngine
         m.interestPnl = Math.Round(interestPnl, 1);
         m.avgLev = levN > 0 ? Math.Round(sumLev / levN, 2) : 0.0;
         m.maxLev = Math.Round(maxLev, 2);
+        m.minFutWalletPct = Math.Round(minFutWalletPct * 100.0, 1);
+        m.peakEffFutLev = Math.Round(peakEffFutLev, 2);
 
         if (dailyEq.Count > 1)
         {
             double dPeak = dailyEq[0].Item2; int peakIdx = 0, maxUwDays = 0;
+            for (int i = 0; i < dailyEq.Count; i++) m.dailyEqMap[dailyEq[i].Item1] = dailyEq[i].Item2;
             for (int i = 1; i < dailyEq.Count; i++)
             {
                 if (dailyEq[i].Item2 >= dPeak) { dPeak = dailyEq[i].Item2; peakIdx = i; }
                 else { int uw = i - peakIdx; if (uw > maxUwDays) maxUwDays = uw; }
+                if (dailyEq[i - 1].Item2 > 0) m.dailyRets.Add(dailyEq[i].Item2 / dailyEq[i - 1].Item2 - 1.0);
             }
             m.maxUwMonths = Math.Round(maxUwDays / 30.4375, 1);
-        }
-
-        if (dailyEq.Count > 20)
-        {
-            var rets = new List<double>();
-            for (int i = 1; i < dailyEq.Count; i++) if (dailyEq[i - 1].Item2 > 0) rets.Add(dailyEq[i].Item2 / dailyEq[i - 1].Item2 - 1.0);
-            double mean = rets.Average();
-            double sd = Math.Sqrt(rets.Sum(r => (r - mean) * (r - mean)) / (rets.Count - 1));
-            if (sd > 0) m.sharpe = Math.Round((mean / sd) * Math.Sqrt(365.0), 2);
+            if (m.dailyRets.Count > 20)
+            {
+                double mean = m.dailyRets.Average();
+                double sd = Math.Sqrt(m.dailyRets.Sum(r => (r - mean) * (r - mean)) / (m.dailyRets.Count - 1));
+                if (sd > 0) m.sharpe = Math.Round((mean / sd) * Math.Sqrt(365.0), 2);
+            }
         }
 
         int posY = 0;
@@ -943,41 +1024,41 @@ public class CryptoAbcPkEngine
             if (yr > 0) posY++;
         }
         m.posYears = posY;
-
-        double prevM = 10000.0;
-        foreach (int ym in monthEndEq.Keys.OrderBy(k => k))
-        {
-            double curM = monthEndEq[ym];
-            if (prevM > 0) m.monthlyRets.Add(curM / prevM - 1.0);
-            prevM = curM;
-        }
         return m;
     }
 
-    static BootstrapStats RunBootstrap(Metrics m, int iters, int months, int seed)
+    static BootstrapStats RunDailyBlockBootstrap(Metrics m, int iters, int totalDays, int blockLen, int seed)
     {
+        // Moving Block Bootstrap on DAILY MTM returns (preserves intra-month troughs!)
         var rng = new Random(seed);
-        var arr = m.monthlyRets.ToArray();
+        var arr = m.dailyRets.ToArray();
         int n = arr.Length;
+        int maxStart = Math.Max(1, n - blockLen);
         var cagrs = new double[iters];
         var dds = new double[iters];
-        int c20 = 0, c25 = 0, c30 = 0, c35 = 0;
+        int c20 = 0, c25 = 0, c30 = 0, c35 = 0, c40 = 0;
         for (int it = 0; it < iters; it++)
         {
             double eq = 1.0, pk = 1.0, md = 0.0;
-            for (int k = 0; k < months; k++)
+            int dCnt = 0;
+            while (dCnt < totalDays)
             {
-                eq *= (1.0 + arr[rng.Next(n)]);
-                if (eq > pk) pk = eq;
-                double d = (pk - eq) / pk;
-                if (d > md) md = d;
+                int st = rng.Next(maxStart);
+                for (int k = 0; k < blockLen && dCnt < totalDays; k++, dCnt++)
+                {
+                    eq *= (1.0 + arr[st + k]);
+                    if (eq > pk) pk = eq;
+                    double d = (pk - eq) / pk;
+                    if (d > md) md = d;
+                }
             }
-            cagrs[it] = (Math.Pow(eq, 12.0 / months) - 1.0) * 100.0;
+            cagrs[it] = (Math.Pow(eq, 365.0 / totalDays) - 1.0) * 100.0;
             dds[it] = md * 100.0;
             if (dds[it] >= 20.0) c20++;
             if (dds[it] >= 25.0) c25++;
             if (dds[it] >= 30.0) c30++;
             if (dds[it] >= 35.0) c35++;
+            if (dds[it] >= 40.0) c40++;
         }
         Array.Sort(cagrs); Array.Sort(dds);
         return new BootstrapStats
@@ -990,42 +1071,43 @@ public class CryptoAbcPkEngine
             pDd20 = Math.Round(100.0 * c20 / iters, 1),
             pDd25 = Math.Round(100.0 * c25 / iters, 1),
             pDd30 = Math.Round(100.0 * c30 / iters, 1),
-            pDd35 = Math.Round(100.0 * c35 / iters, 1)
+            pDd35 = Math.Round(100.0 * c35 / iters, 1),
+            pDd40 = Math.Round(100.0 * c40 / iters, 1)
         };
     }
 
-    static ShockRow ComputeShock(Cfg c)
+    static ShockRow ComputeSingleStandardShock(Cfg c)
     {
-        // Independent Black Swan Shock Stress Test (worst-case bull full-load: 3 long satellite slots, typical 5% SL distance)
-        // S1 (-35% crypto flash crash): satellite SL breach extra 2% slip -> 1.4R loss per slot -> 3 * 1.4 * riskPct
-        // S2 (-50% protocol crack crash): satellite SL breach extra 5% slip -> 2.0R loss per slot -> 3 * 2.0 * riskPct
+        // Single-standard dual-track Black Swan Shock Test (worst-case bull full-load: 3 long sat slots, 5% typical SL dist)
+        // Typical 3-slot satellite notional = 3 * (riskPct / 0.05) -> 45% (R075) or 60% (R100)
+        double satNotPct = 3.0 * (c.riskPct / 0.05) * 100.0;
+
+        // Track 1: Normal SL breach (+2% / +5% slip on all stops -> 1.4R / 2.0R per slot)
         double satS1 = 3.0 * 1.4 * c.riskPct * 100.0;
         double satS2 = 3.0 * 2.0 * c.riskPct * 100.0;
 
+        // Track 2: True Liquidity Vacuum gap-through (ALL open crypto longs gap full -35% / -50%)
+        double vacSatS1 = satNotPct * 0.35;
+        double vacSatS2 = satNotPct * 0.50;
+
         double coreS1a = 0.0, coreS1b = 0.0, coreS2a = 0.0, coreS2b = 0.0;
-        double coreS1aVac = 0.0, coreS2aVac = 0.0;
+        double vacCoreS1a = 0.0, vacCoreS1b = 0.0, vacCoreS2a = 0.0, vacCoreS2b = 0.0;
 
         if (c.coreAsset == "GOLD")
         {
-            // Gold +3% safe haven / -3% liquidity crunch in S1; +5% / -5% in S2
-            coreS1a = -c.coreMaxPct * 3.0;  // gain reduces loss
-            coreS1b =  c.coreMaxPct * 3.0;
-            coreS2a = -c.coreMaxPct * 5.0;
-            coreS2b =  c.coreMaxPct * 5.0;
-            coreS1aVac = coreS1a;
-            coreS2aVac = coreS2a;
+            // Under CASH1X, gold core is capped at min(coreMaxPct, 1.0 - satNotPct/100)
+            double effGoldPct = (c.walletMode == "CASH1X") ? Math.Min(c.coreMaxPct, Math.Max(0.0, 1.0 - satNotPct / 100.0)) : c.coreMaxPct;
+            coreS1a = -effGoldPct * 3.0; coreS1b = effGoldPct * 3.0;
+            coreS2a = -effGoldPct * 5.0; coreS2b = effGoldPct * 5.0;
+            vacCoreS1a = coreS1a; vacCoreS1b = coreS1b;
+            vacCoreS2a = coreS2a; vacCoreS2b = coreS2b;
         }
         else if (c.coreAsset == "BTC")
         {
-            // Worst-case non-mutex (3 sat slots are ETH/SOL/LINK + BTC core full cap)
-            // Normal SL execution with breach slip (+2% in S1, +5% in S2)
-            coreS1a = c.coreMaxPct * (c.coreTrailSlPct * 100.0 + 2.0);
-            coreS1b = coreS1a;
-            coreS2a = c.coreMaxPct * (c.coreTrailSlPct * 100.0 + 5.0);
-            coreS2b = coreS2a;
-            // Liquidity vacuum full gap-through (-35% / -50%)
-            coreS1aVac = c.coreMaxPct * 35.0;
-            coreS2aVac = c.coreMaxPct * 50.0;
+            coreS1a = c.coreMaxPct * (c.coreTrailSlPct * 100.0 + 2.0); coreS1b = coreS1a;
+            coreS2a = c.coreMaxPct * (c.coreTrailSlPct * 100.0 + 5.0); coreS2b = coreS2a;
+            vacCoreS1a = c.coreMaxPct * 35.0; vacCoreS1b = vacCoreS1a;
+            vacCoreS2a = c.coreMaxPct * 50.0; vacCoreS2b = vacCoreS2a;
         }
 
         return new ShockRow
@@ -1036,8 +1118,56 @@ public class CryptoAbcPkEngine
             s1bLossPct = Math.Round(satS1 + coreS1b, 2),
             s2aLossPct = Math.Round(satS2 + coreS2a, 2),
             s2bLossPct = Math.Round(satS2 + coreS2b, 2),
-            s1aVacLossPct = Math.Round(satS1 + coreS1aVac, 2),
-            s2aVacLossPct = Math.Round(satS2 + coreS2aVac, 2)
+            vacS1aLossPct = Math.Round(vacSatS1 + vacCoreS1a, 2),
+            vacS1bLossPct = Math.Round(vacSatS1 + vacCoreS1b, 2),
+            vacS2aLossPct = Math.Round(vacSatS2 + vacCoreS2a, 2),
+            vacS2bLossPct = Math.Round(vacSatS2 + vacCoreS2b, 2)
+        };
+    }
+
+    static CutoffAuditRow VerifyCutoff(
+        string period, string cutoffDate, long cutoffMs, Cfg cfg, Metrics fullM,
+        string[] syms, string dataDir, string filePrefix, string auditDir, string paxgPath, string gold1dPath,
+        long startMs, int maxSlots, bool useRealFunding)
+    {
+        var btc1d = AggregateDaily(LoadCsv(Path.Combine(dataDir, filePrefix + "BTCUSDT_4h.csv"), cutoffMs));
+        var coins = new List<CoinData>();
+        foreach (var s in syms)
+            coins.Add(BuildCoin(s, Path.Combine(dataDir, filePrefix + s + "_4h.csv"), useRealFunding ? Path.Combine(auditDir, "funding_" + s + ".csv") : null, btc1d, cutoffMs));
+        var btcC = coins.First(x => x.sym == "BTCUSDT");
+        var paxg = string.IsNullOrEmpty(paxgPath) ? null : BuildCoin("PAXGUSDT", paxgPath, null, btc1d, cutoffMs);
+        var g1d  = string.IsNullOrEmpty(gold1dPath) ? null : BuildGoldDaily(gold1dPath, cutoffMs);
+
+        var cutM = RunCfg(cfg, coins, btcC, paxg, g1d, startMs, cutoffMs, maxSlots, 0.0005, 0.0020, useRealFunding, 0.10, 0.05);
+
+        var fullBefore = fullM.tradeList.Where(t => t.exitMs < cutoffMs).ToList();
+        var cutBefore  = cutM.tradeList.Where(t => t.exitMs < cutoffMs).ToList();
+        int tDiff = Math.Abs(fullBefore.Count - cutBefore.Count);
+        double maxPnlDiff = 0.0;
+        int nT = Math.Min(fullBefore.Count, cutBefore.Count);
+        for (int i = 0; i < nT; i++)
+        {
+            double d = Math.Abs(fullBefore[i].pnl - cutBefore[i].pnl);
+            if (d > maxPnlDiff) maxPnlDiff = d;
+        }
+        int cutDayKey = int.Parse(cutoffDate.Replace("-", ""));
+        double maxEqDiff = 0.0;
+        foreach (var kv in cutM.dailyEqMap)
+        {
+            if (kv.Key >= cutDayKey) continue;
+            double fv;
+            if (fullM.dailyEqMap.TryGetValue(kv.Key, out fv))
+            {
+                double d = Math.Abs(fv - kv.Value);
+                if (d > maxEqDiff) maxEqDiff = d;
+            }
+        }
+        return new CutoffAuditRow
+        {
+            period = period, cutoffDate = cutoffDate, cfgId = cfg.id,
+            fullTrades = fullBefore.Count, cutTrades = cutBefore.Count, tradeDiff = tDiff,
+            maxTradePnlDiff = Math.Round(maxPnlDiff, 8), maxDailyEqDiff = Math.Round(maxEqDiff, 8),
+            passed = (tDiff == 0 && maxPnlDiff < 1e-6 && maxEqDiff < 1e-6)
         };
     }
 
@@ -1046,20 +1176,21 @@ public class CryptoAbcPkEngine
         LookaheadViolations = 0;
         string[] core6 = { "BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "SUIUSDT", "LINKUSDT" };
         string[] oos10 = { "BTCUSDT", "ETHUSDT", "BNBUSDT", "XRPUSDT", "ADAUSDT", "LINKUSDT", "LTCUSDT", "TRXUSDT", "ETCUSDT", "XLMUSDT" };
+        string paxgPath = Path.Combine(auditDir, "paxg_PAXGUSDT_4h.csv");
 
-        var btc1dLong = AggregateDaily(LoadCsv(Path.Combine(longDir, "crypto_BTCUSDT_4h.csv")));
+        var btc1dLong = AggregateDaily(LoadCsv(Path.Combine(longDir, "crypto_BTCUSDT_4h.csv"), 0));
         var c6 = new List<CoinData>();
         foreach (var s in core6)
-            c6.Add(BuildCoin(s, Path.Combine(longDir, "crypto_" + s + "_4h.csv"), Path.Combine(auditDir, "funding_" + s + ".csv"), btc1dLong));
+            c6.Add(BuildCoin(s, Path.Combine(longDir, "crypto_" + s + "_4h.csv"), Path.Combine(auditDir, "funding_" + s + ".csv"), btc1dLong, 0));
         var btcLong = c6.First(x => x.sym == "BTCUSDT");
-        var paxg4h = BuildCoin("PAXGUSDT", Path.Combine(auditDir, "paxg_PAXGUSDT_4h.csv"), null, btc1dLong);
+        var paxg4h = BuildCoin("PAXGUSDT", paxgPath, null, btc1dLong, 0);
 
-        var btc1dOos = AggregateDaily(LoadCsv(Path.Combine(auditDir, "oos18_BTCUSDT_4h.csv")));
+        var btc1dOos = AggregateDaily(LoadCsv(Path.Combine(auditDir, "oos18_BTCUSDT_4h.csv"), 0));
         var oosCoins = new List<CoinData>();
         foreach (var s in oos10)
-            oosCoins.Add(BuildCoin(s, Path.Combine(auditDir, "oos18_" + s + "_4h.csv"), null, btc1dOos));
+            oosCoins.Add(BuildCoin(s, Path.Combine(auditDir, "oos18_" + s + "_4h.csv"), null, btc1dOos, 0));
         var btcOos = oosCoins.First(x => x.sym == "BTCUSDT");
-        var gold1d = BuildGoldDaily(gold1dPath);
+        var gold1d = BuildGoldDaily(gold1dPath, 0);
 
         long start21 = (long)(new DateTime(2021, 8, 1, 0, 0, 0, DateTimeKind.Utc) - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
         long end26   = (long)(new DateTime(2027, 1, 1, 0, 0, 0, DateTimeKind.Utc) - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
@@ -1068,33 +1199,33 @@ public class CryptoAbcPkEngine
 
         var cands = new List<Cfg>
         {
-            // Option A (4)
-            new Cfg { id="A0_R075", name="A: 纯V7+0%现金(0.75%)", group="A_纯V7生息", riskPct=0.0075, idleApr=0.00 },
-            new Cfg { id="A0_R100", name="A: 纯V7+0%现金(1.00%)", group="A_纯V7生息", riskPct=0.0100, idleApr=0.00 },
-            new Cfg { id="A4_R075", name="A: 纯V7+4%生息(0.75%)", group="A_纯V7生息", riskPct=0.0075, idleApr=0.04 },
-            new Cfg { id="A4_R100", name="A: 纯V7+4%生息(1.00%)", group="A_纯V7生息", riskPct=0.0100, idleApr=0.04 },
+            // Option A (6)
+            new Cfg { id="A0_R075", name="A: 纯V7+0%现金(0.75%)", group="A_纯V7生息", riskPct=0.0075, idleApr=0.00, walletMode="NONE" },
+            new Cfg { id="A0_R100", name="A: 纯V7+0%现金(1.00%)", group="A_纯V7生息", riskPct=0.0100, idleApr=0.00, walletMode="NONE" },
+            new Cfg { id="A2_R075", name="A: 纯V7+2%保守生息(0.75%)", group="A_纯V7生息", riskPct=0.0075, idleApr=0.02, walletMode="NONE" },
+            new Cfg { id="A2_R100", name="A: 纯V7+2%保守生息(1.00%)", group="A_纯V7生息", riskPct=0.0100, idleApr=0.02, walletMode="NONE" },
+            new Cfg { id="A4_R075", name="A: 纯V7+4%生息(0.75%)", group="A_纯V7生息", riskPct=0.0075, idleApr=0.04, walletMode="NONE" },
+            new Cfg { id="A4_R100", name="A: 纯V7+4%生息(1.00%)", group="A_纯V7生息", riskPct=0.0100, idleApr=0.04, walletMode="NONE" },
 
-            // Option B (10)
-            new Cfg { id="B_TR30_R075", name="B: 黄金趋势30%(0.75%)", group="B_黄金PAXG", riskPct=0.0075, coreAsset="GOLD", coreMaxPct=0.30, coreTrendSwitch=true },
-            new Cfg { id="B_TR50_R075", name="B: 黄金趋势50%(0.75%)", group="B_黄金PAXG", riskPct=0.0075, coreAsset="GOLD", coreMaxPct=0.50, coreTrendSwitch=true },
-            new Cfg { id="B_TR70_R075", name="B: 黄金趋势70%(0.75%)", group="B_黄金PAXG", riskPct=0.0075, coreAsset="GOLD", coreMaxPct=0.70, coreTrendSwitch=true },
-            new Cfg { id="B_TR30_R100", name="B: 黄金趋势30%(1.00%)", group="B_黄金PAXG", riskPct=0.0100, coreAsset="GOLD", coreMaxPct=0.30, coreTrendSwitch=true },
-            new Cfg { id="B_TR50_R100", name="B: 黄金趋势50%(1.00%)", group="B_黄金PAXG", riskPct=0.0100, coreAsset="GOLD", coreMaxPct=0.50, coreTrendSwitch=true },
-            new Cfg { id="B_TR70_R100", name="B: 黄金趋势70%(1.00%)", group="B_黄金PAXG", riskPct=0.0100, coreAsset="GOLD", coreMaxPct=0.70, coreTrendSwitch=true },
-            new Cfg { id="B_AW30_R075", name="B: 黄金常驻30%(0.75%)", group="B_黄金PAXG", riskPct=0.0075, coreAsset="GOLD", coreMaxPct=0.30, coreTrendSwitch=false },
-            new Cfg { id="B_AW50_R075", name="B: 黄金常驻50%(0.75%)", group="B_黄金PAXG", riskPct=0.0075, coreAsset="GOLD", coreMaxPct=0.50, coreTrendSwitch=false },
-            new Cfg { id="B_AW30_R100", name="B: 黄金常驻30%(1.00%)", group="B_黄金PAXG", riskPct=0.0100, coreAsset="GOLD", coreMaxPct=0.30, coreTrendSwitch=false },
-            new Cfg { id="B_AW50_R100", name="B: 黄金常驻50%(1.00%)", group="B_黄金PAXG", riskPct=0.0100, coreAsset="GOLD", coreMaxPct=0.50, coreTrendSwitch=false },
+            // Option B: CASH1X (strict 1x wallet isolation + 0.10% fee + 0.05% slip)
+            new Cfg { id="B_CASH1X_TR50_R075", name="B(1x隔离): 黄金趋势50%(0.75%)", group="B_黄金合规", riskPct=0.0075, coreAsset="GOLD", coreMaxPct=0.50, coreTrendSwitch=true,  walletMode="CASH1X", spotFeeSide=0.0010, spotSlip=0.0005 },
+            new Cfg { id="B_CASH1X_TR70_R075", name="B(1x隔离): 黄金趋势70%(0.75%)", group="B_黄金合规", riskPct=0.0075, coreAsset="GOLD", coreMaxPct=0.70, coreTrendSwitch=true,  walletMode="CASH1X", spotFeeSide=0.0010, spotSlip=0.0005 },
+            new Cfg { id="B_CASH1X_TR70_R100", name="B(1x隔离): 黄金趋势70%(1.00%)", group="B_黄金合规", riskPct=0.0100, coreAsset="GOLD", coreMaxPct=0.70, coreTrendSwitch=true,  walletMode="CASH1X", spotFeeSide=0.0010, spotSlip=0.0005 },
+            new Cfg { id="B_CASH1X_AW50_R075", name="B(1x隔离): 黄金常驻50%(0.75%)", group="B_黄金合规", riskPct=0.0075, coreAsset="GOLD", coreMaxPct=0.50, coreTrendSwitch=false, walletMode="CASH1X", spotFeeSide=0.0010, spotSlip=0.0005 },
 
-            // Option C (8)
-            new Cfg { id="C_15_SL6_R075", name="C: 装甲BTC15%-SL6(0.75%)", group="C_装甲BTC", riskPct=0.0075, coreAsset="BTC", coreMaxPct=0.15, coreTrendSwitch=true, coreBtcMutex=true, coreTrailSlPct=0.06 },
-            new Cfg { id="C_15_SL8_R075", name="C: 装甲BTC15%-SL8(0.75%)", group="C_装甲BTC", riskPct=0.0075, coreAsset="BTC", coreMaxPct=0.15, coreTrendSwitch=true, coreBtcMutex=true, coreTrailSlPct=0.08 },
-            new Cfg { id="C_20_SL6_R075", name="C: 装甲BTC20%-SL6(0.75%)", group="C_装甲BTC", riskPct=0.0075, coreAsset="BTC", coreMaxPct=0.20, coreTrendSwitch=true, coreBtcMutex=true, coreTrailSlPct=0.06 },
-            new Cfg { id="C_20_SL8_R075", name="C: 装甲BTC20%-SL8(0.75%)", group="C_装甲BTC", riskPct=0.0075, coreAsset="BTC", coreMaxPct=0.20, coreTrendSwitch=true, coreBtcMutex=true, coreTrailSlPct=0.08 },
-            new Cfg { id="C_15_SL6_R100", name="C: 装甲BTC15%-SL6(1.00%)", group="C_装甲BTC", riskPct=0.0100, coreAsset="BTC", coreMaxPct=0.15, coreTrendSwitch=true, coreBtcMutex=true, coreTrailSlPct=0.06 },
-            new Cfg { id="C_15_SL8_R100", name="C: 装甲BTC15%-SL8(1.00%)", group="C_装甲BTC", riskPct=0.0100, coreAsset="BTC", coreMaxPct=0.15, coreTrendSwitch=true, coreBtcMutex=true, coreTrailSlPct=0.08 },
-            new Cfg { id="C_20_SL6_R100", name="C: 装甲BTC20%-SL6(1.00%)", group="C_装甲BTC", riskPct=0.0100, coreAsset="BTC", coreMaxPct=0.20, coreTrendSwitch=true, coreBtcMutex=true, coreTrailSlPct=0.06 },
-            new Cfg { id="C_20_SL8_R100", name="C: 装甲BTC20%-SL8(1.00%)", group="C_装甲BTC", riskPct=0.0100, coreAsset="BTC", coreMaxPct=0.20, coreTrendSwitch=true, coreBtcMutex=true, coreTrailSlPct=0.08 }
+            // Option B: PM85 (Portfolio Margin 85% PAXG collateral + 0.10% fee + 0.05% slip)
+            new Cfg { id="B_PM85_TR50_R075", name="B(PM85): 黄金趋势50%(0.75%)", group="B_黄金合规", riskPct=0.0075, coreAsset="GOLD", coreMaxPct=0.50, coreTrendSwitch=true,  walletMode="PM85", spotFeeSide=0.0010, spotSlip=0.0005 },
+            new Cfg { id="B_PM85_TR70_R075", name="B(PM85): 黄金趋势70%(0.75%)", group="B_黄金合规", riskPct=0.0075, coreAsset="GOLD", coreMaxPct=0.70, coreTrendSwitch=true,  walletMode="PM85", spotFeeSide=0.0010, spotSlip=0.0005 },
+            new Cfg { id="B_PM85_TR70_R100", name="B(PM85): 黄金趋势70%(1.00%)", group="B_黄金合规", riskPct=0.0100, coreAsset="GOLD", coreMaxPct=0.70, coreTrendSwitch=true,  walletMode="PM85", spotFeeSide=0.0010, spotSlip=0.0005 },
+            new Cfg { id="B_PM85_AW50_R075", name="B(PM85): 黄金常驻50%(0.75%)", group="B_黄金合规", riskPct=0.0075, coreAsset="GOLD", coreMaxPct=0.50, coreTrendSwitch=false, walletMode="PM85", spotFeeSide=0.0010, spotSlip=0.0005 },
+
+            // Legacy reference (unisolated 0.05% zero slip - for audit delta transparency only)
+            new Cfg { id="B_ORIG_TR70_R075", name="B(原未隔离对照): 黄金趋势70%(0.75%)", group="B_原口径对照", riskPct=0.0075, coreAsset="GOLD", coreMaxPct=0.70, coreTrendSwitch=true, walletMode="ORIG_UNISOLATED", spotFeeSide=0.0005, spotSlip=0.0000 },
+
+            // Option C (3 realistic references)
+            new Cfg { id="C_15_SL8_R075", name="C(1x隔离): 装甲BTC15%-SL8(0.75%)", group="C_装甲BTC", riskPct=0.0075, coreAsset="BTC", coreMaxPct=0.15, coreTrendSwitch=true, coreBtcMutex=true, coreTrailSlPct=0.08, walletMode="CASH1X", spotFeeSide=0.0010, spotSlip=0.0005 },
+            new Cfg { id="C_20_SL8_R075", name="C(1x隔离): 装甲BTC20%-SL8(0.75%)", group="C_装甲BTC", riskPct=0.0075, coreAsset="BTC", coreMaxPct=0.20, coreTrendSwitch=true, coreBtcMutex=true, coreTrailSlPct=0.08, walletMode="CASH1X", spotFeeSide=0.0010, spotSlip=0.0005 },
+            new Cfg { id="C_20_SL8_R100", name="C(1x隔离): 装甲BTC20%-SL8(1.00%)", group="C_装甲BTC", riskPct=0.0100, coreAsset="BTC", coreMaxPct=0.20, coreTrendSwitch=true, coreBtcMutex=true, coreTrailSlPct=0.08, walletMode="CASH1X", spotFeeSide=0.0010, spotSlip=0.0005 }
         };
 
         var c6Real = new List<Metrics>();
@@ -1104,43 +1235,67 @@ public class CryptoAbcPkEngine
         var shocks = new List<ShockRow>();
         var summary = new List<SummaryRow>();
 
+        var c6ById = new Dictionary<string, Metrics>();
+        var oosById = new Dictionary<string, Metrics>();
+        var cfgById = new Dictionary<string, Cfg>();
+
         foreach (var c in cands)
         {
+            cfgById[c.id] = c;
             var mReal = RunCfg(c, c6, btcLong, paxg4h, null, start21, end26, 3, 0.0005, 0.0020, true, 0.10, 0.05);
             var mExt  = RunCfg(c, c6, btcLong, paxg4h, null, start21, end26, 3, 0.0005, 0.0050, true, 0.10, 0.05);
             var mOos  = RunCfg(c, oosCoins, btcOos, null, gold1d, start18, end21, 3, 0.0005, 0.0020, false, 0.10, 0.05);
-            var bt    = RunBootstrap(mReal, 10000, 60, 42);
-            var sk    = ComputeShock(c);
+            var bt    = RunDailyBlockBootstrap(mReal, 10000, 1825, 30, 42);
+            var sk    = ComputeSingleStandardShock(c);
 
+            c6ById[c.id] = mReal; oosById[c.id] = mOos;
             c6Real.Add(mReal); c6Ext.Add(mExt); oos18.Add(mOos); boots.Add(bt); shocks.Add(sk);
             summary.Add(new SummaryRow
             {
-                id = c.id, name = c.name, group = c.group,
+                id = c.id, name = c.name, group = c.group, walletMode = c.walletMode,
                 passDualDd25 = (mReal.maxDdPct <= 25.0 && mOos.maxDdPct <= 25.0),
                 c6RetPct = mReal.retPct, c6CagrPct = mReal.cagrPct, c6DdPct = mReal.maxDdPct, c6IntraDdPct = mReal.intradayMaxDdPct,
                 c6UwMonths = mReal.maxUwMonths, c6Calmar = mReal.calmar, c6Sharpe = mReal.sharpe,
+                minFutWalletPct = mReal.minFutWalletPct, peakEffFutLev = mReal.peakEffFutLev,
                 extRetPct = mExt.retPct, extSharpe = mExt.sharpe,
                 oosRetPct = mOos.retPct, oosCagrPct = mOos.cagrPct, oosDdPct = mOos.maxDdPct, oosSharpe = mOos.sharpe,
                 y2018Pct = mOos.yearlyRet.ContainsKey("2018") ? mOos.yearlyRet["2018"] : 0.0,
+                y2021H2Pct = mReal.yearlyRet.ContainsKey("2021") ? mReal.yearlyRet["2021"] : 0.0,
                 dd312Pct = mOos.dd312Pct, dd519Pct = mOos.dd519Pct,
-                bootDdMed = bt.ddMed, bootDdP95 = bt.ddP95, bootPDd30 = bt.pDd30,
-                s1aLossPct = sk.s1aLossPct, s2aLossPct = sk.s2aLossPct, s2bLossPct = sk.s2bLossPct
+                bootDdMed = bt.ddMed, bootDdP95 = bt.ddP95, bootPDd25 = bt.pDd25, bootPDd30 = bt.pDd30, bootPDd35 = bt.pDd35,
+                s2aLossPct = sk.s2aLossPct, s2bLossPct = sk.s2bLossPct, vacS2aLossPct = sk.vacS2aLossPct, vacS2bLossPct = sk.vacS2bLossPct
             });
         }
 
-        foreach (var x in c6Real) x.monthlyRets = null;
-        foreach (var x in c6Ext)  x.monthlyRets = null;
-        foreach (var x in oos18)  x.monthlyRets = null;
+        // Physical Future-Data Deletion Cutoff Audit (5 cutoffs across both periods!)
+        var cutoffs = new List<CutoffAuditRow>();
+        var epoch = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        foreach (var cdStr in new[] { "2023-01-01", "2024-07-01", "2025-07-01" })
+        {
+            long cms = (long)(DateTime.ParseExact(cdStr, "yyyy-MM-dd", CultureInfo.InvariantCulture) - epoch).TotalMilliseconds;
+            foreach (var cid in new[] { "A4_R075", "A4_R100", "B_CASH1X_TR70_R075" })
+                cutoffs.Add(VerifyCutoff("2021-2026", cdStr, cms, cfgById[cid], c6ById[cid], core6, longDir, "crypto_", auditDir, paxgPath, null, start21, 3, true));
+        }
+        foreach (var cdStr in new[] { "2019-07-01", "2020-07-01" })
+        {
+            long cms = (long)(DateTime.ParseExact(cdStr, "yyyy-MM-dd", CultureInfo.InvariantCulture) - epoch).TotalMilliseconds;
+            cutoffs.Add(VerifyCutoff("2018-2021", cdStr, cms, cfgById["B_CASH1X_TR70_R075"], oosById["B_CASH1X_TR70_R075"], oos10, auditDir, "oos18_", auditDir, null, gold1dPath, start18, 3, false));
+        }
+
+        foreach (var x in c6Real) { x.dailyRets = null; x.dailyEqMap = null; x.tradeList = null; }
+        foreach (var x in c6Ext)  { x.dailyRets = null; x.dailyEqMap = null; x.tradeList = null; }
+        foreach (var x in oos18)  { x.dailyRets = null; x.dailyEqMap = null; x.tradeList = null; }
 
         var res = new Dictionary<string, object>
         {
             { "lookaheadViolations", LookaheadViolations },
+            { "cutoff_audit", cutoffs },
             { "summary", summary },
             { "c6_real_funding", c6Real },
             { "c6_extreme_slip", c6Ext },
             { "oos_2018_2021", oos18 },
-            { "bootstrap_10k", boots },
-            { "black_swan_shock", shocks }
+            { "bootstrap_10k_daily30", boots },
+            { "black_swan_shock_single_std", shocks }
         };
         return new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(res);
     }
@@ -1148,7 +1303,7 @@ public class CryptoAbcPkEngine
 '@
 
 Add-Type -TypeDefinition $csharpCode -ReferencedAssemblies "System.Web.Extensions", "System.Core" -Language CSharp
-$json = [CryptoAbcPkEngine]::RunAll($LongDir, $AuditDir, $Gold1dPath)
+$json = [CryptoAbcPkV2Engine]::RunAll($LongDir, $AuditDir, $Gold1dPath)
 Set-Content -Path $OutJson -Value $json -Encoding UTF8
 
 $obj = $json | ConvertFrom-Json
@@ -1157,8 +1312,14 @@ $g0c6 = $obj.c6_real_funding | Where-Object { $_.id -eq "A0_R100" }
 $g0oos = $obj.oos_2018_2021 | Where-Object { $_.id -eq "A0_R100" }
 Write-Host "=== GATE 0 (A0_R100): C6=$($g0c6.trades) / $($g0c6.retPct)% / DD=$($g0c6.maxDdPct)% / Sh=$($g0c6.sharpe) | OOS=$($g0oos.trades) / $($g0oos.retPct)% / DD=$($g0oos.maxDdPct)% / Sh=$($g0oos.sharpe) ==="
 
-Write-Host "`n--- PART I: REAL HISTORICAL GRAND PK SUMMARY (Dual DD <= 25% Gate) ---"
-$obj.summary | Format-Table id, passDualDd25, c6RetPct, c6CagrPct, c6DdPct, c6UwMonths, c6Calmar, c6Sharpe, extSharpe, oosRetPct, oosDdPct, oosSharpe, y2018Pct, dd312Pct, dd519Pct, bootDdP95 -AutoSize
+Write-Host "`n--- 0. PHYSICAL FUTURE-DATA DELETION CUTOFF AUDIT ---"
+$obj.cutoff_audit | Format-Table period, cutoffDate, cfgId, fullTrades, cutTrades, tradeDiff, maxTradePnlDiff, maxDailyEqDiff, passed -AutoSize
 
-Write-Host "`n--- PART II: INDEPENDENT BLACK SWAN SHOCK TEST (% Single-Bar Equity Loss) ---"
-$obj.black_swan_shock | Format-Table id, s1aLossPct, s1bLossPct, s1aVacLossPct, s2aLossPct, s2bLossPct, s2aVacLossPct -AutoSize
+Write-Host "`n--- 1. REAL HISTORICAL PK SUMMARY (WALLET ISOLATION + REAL SPOT FRICTION) ---"
+$obj.summary | Format-Table id, passDualDd25, c6RetPct, c6CagrPct, c6DdPct, c6UwMonths, c6Calmar, c6Sharpe, minFutWalletPct, peakEffFutLev, oosRetPct, oosDdPct, oosSharpe -AutoSize
+
+Write-Host "`n--- 2. DAILY 30-DAY MOVING BLOCK BOOTSTRAP (10,000x, 5Y) ---"
+$obj.bootstrap_10k_daily30 | Format-Table id, cagrP5, cagrMed, ddMed, ddP95, pDd20, pDd25, pDd30, pDd35, pDd40 -AutoSize
+
+Write-Host "`n--- 3. SINGLE-STANDARD DUAL-TRACK BLACK SWAN SHOCK (% Equity Loss) ---"
+$obj.black_swan_shock_single_std | Format-Table id, s1aLossPct, s1bLossPct, s2aLossPct, s2bLossPct, vacS1aLossPct, vacS2aLossPct, vacS2bLossPct -AutoSize
