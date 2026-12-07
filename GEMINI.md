@@ -26,6 +26,7 @@
   - `SOP_v3_TestB_纯结构过滤.pine`：严格结构测试版 B
   - `SOP_Resonance_Engine_v1.pine`：`v1` 历史归档
 - `docs/` — 分析报告与实盘验收记录
+  - **`crypto_v7_independent_audit_20261207.md`**：`SOP_Crypto_v7`（`V7_VOL12_NOWKND` `4H` 双引擎）六维独立深度审计报告（2018–2021 真样本外 `+698.4%`、真实币安 8H 历史资金费率与 `0.20%` 止损滑点 `+405.7%`、暴雷山寨池红线与核心 6 币无幸存者依赖、CSCV-PBO `43.7%` 与 10,000 次块抽样风控校准，全中文）
   - **`v4_independent_audit_and_b15_upgrade_20261207.md`**：`SOP_US_v4` 27 年独立四维审计（2000–2016 真样本外、抗暴雷 54 池与独立 34 蓝筹池、CSCV-PBO 与 10,000 次 Bootstrap）及核卫架构 `B 1.5%` 档位最终拍板升级认证报告（全中文）
   - **`v4_earnings_guardrail_cert_20261206.md`**：`SOP_US_v4` 美股财报日避雷护栏 10 年零未来函数严格认证报告（SEC EDGAR 28 只正股 `1,092` 条官方财报日历，14 组护栏全部未通过五重门禁，实证裁决 `No-Go` 保持纯洁版）
   - **`us_v3b_optimization_certification_20261206.md`**：`SOP_US_v3B → SOP_US_v4` 6 大方向 37 项单变量消融、参数高原、3×3 费率滑点矩阵、5 段 2 年切块、跨 `ATR≥2.0%` 泛化及深熊黄金/收息空头对冲 10 年补测全中文认证报告
