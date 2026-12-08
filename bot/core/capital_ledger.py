@@ -1,0 +1,345 @@
+"""基金份额净值（Unitized NAV）与外部出入金 / 资金费自动对齐账本。
+
+核心目标:
+1. 自动识别币安官方出入金流水（永续 TRANSFER / 现货子账号划转与充提），按当前单位净值 NAV 折算增减份额；
+   转入/转出瞬间 NAV 纹丝不动，彻底杜绝“提现误触发 35%/40% 回撤熔断”与“入金伪造收益率”。
+2. 同步币安真实 8H 资金费（FUNDING_FEE），按 external_id 幂等去重入库。
+3. 提供空仓残差异常检测告警与 /deposit /withdraw 手动校准工具，保证账本可追溯、零误判。
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+
+from bot.core.portfolio import check_drawdown_breaker
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class NavStatus:
+    """单次净值对齐与风控状态快照。"""
+
+    real_equity: float
+    effective_equity: float
+    nav: float
+    peak_nav: float
+    eq_peak_adjusted: float
+    shares: float
+    net_principal: float
+    cum_strategy_pnl: float
+    dd_pct: float
+    tripped: bool
+    new_flows: List[Dict[str, Any]] = field(default_factory=list)
+    new_funding_count: int = 0
+    residual_alerted: bool = False
+
+
+def _now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def _ms_to_iso(ts_ms: int) -> tuple[str, str]:
+    dt = datetime.fromtimestamp(ts_ms / 1000.0, tz=timezone.utc)
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ"), dt.strftime("%Y-%m-%d")
+
+
+def sync_capital_and_nav(
+    db: Any,
+    broker: Any,
+    notifier: Any,
+    mode: str,
+    strategy_label: str,
+    capital_cap_usdt: float,
+    max_dd_breaker_pct: float,
+    notify_flows: bool = True,
+) -> NavStatus:
+    """对齐账户最新净值、同步外部出入金与资金费流水，并返回基于 NAV 的真实回撤。"""
+    acc = broker.get_account_snapshot()
+    cur_eq = float(acc.total_margin_balance)
+    now_ms = _now_ms()
+
+    st = db.ensure_nav_initialized(cur_eq, now_ms=now_ms)
+    shares = float(st["shares"])
+    peak_nav = float(st["peak_nav"])
+    net_principal = float(st["net_principal"])
+    prev_eq = float(st["last_equity"])
+    last_sync_ms = int(st["last_sync_ms"])
+    last_nav = (prev_eq / shares) if (shares > 0 and prev_eq > 0) else 1.0
+
+    new_flows: List[Dict[str, Any]] = []
+    new_funding_count = 0
+    residual_alerted = False
+
+    if mode != "paper":
+        query_since_ms = max(0, last_sync_ms - 60_000) if last_sync_ms > 0 else max(0, now_ms - 86_400_000)
+
+        # 1) 同步外部出入金流水
+        try:
+            raw_flows = broker.get_capital_flows(start_time_ms=query_since_ms) or []
+        except Exception as exc:
+            logger.warning("拉取外部出入金流水失败: %s", exc)
+            raw_flows = []
+
+        fresh_flows = [
+            f for f in raw_flows
+            if f.get("external_id") and abs(float(f.get("amount_usdt", 0.0))) > 1e-8 and not db.has_capital_flow(str(f["external_id"]))
+        ]
+        if fresh_flows and shares > 0:
+            fresh_flows.sort(key=lambda x: int(x.get("ts_ms", now_ms)))
+            batch_total = sum(float(f["amount_usdt"]) for f in fresh_flows)
+            eq_before_batch = cur_eq - batch_total
+            nav_before = (eq_before_batch / shares) if eq_before_batch > 1e-6 else last_nav
+            if nav_before <= 0:
+                nav_before = 1.0
+
+            running_eq = eq_before_batch
+            for f in fresh_flows:
+                amt = float(f["amount_usdt"])
+                ts_ms = int(f.get("ts_ms") or now_ms)
+                ts_iso, flow_date = _ms_to_iso(ts_ms)
+                direction = "DEPOSIT" if amt > 0 else "WITHDRAW"
+                shares_delta = amt / nav_before
+                shares = max(1e-8, shares + shares_delta)
+                net_principal += amt
+                running_eq += amt
+                inserted = db.record_capital_flow(
+                    ts_str=ts_iso,
+                    flow_date=flow_date,
+                    direction=direction,
+                    amount_usdt=amt,
+                    asset=str(f.get("asset", "USDT")),
+                    source=str(f.get("source", "BINANCE_TRANSFER")),
+                    external_id=str(f["external_id"]),
+                    nav_before=nav_before,
+                    shares_delta=shares_delta,
+                    equity_after=running_eq,
+                    note=str(f.get("note", "自动识别官方划转")),
+                )
+                if inserted:
+                    new_flows.append(
+                        {
+                            "direction": direction,
+                            "amount_usdt": amt,
+                            "asset": str(f.get("asset", "USDT")),
+                            "nav_before": nav_before,
+                            "equity_after": running_eq,
+                            "flow_date": flow_date,
+                        }
+                    )
+
+        # 2) 同步币安真实资金费（FUNDING_FEE）
+        try:
+            raw_fund = broker.get_funding_income(start_time_ms=query_since_ms) or []
+        except Exception as exc:
+            logger.warning("拉取资金费流水失败: %s", exc)
+            raw_fund = []
+
+        for fd in raw_fund:
+            ext_id = str(fd.get("external_id", ""))
+            if not ext_id:
+                continue
+            ts_ms = int(fd.get("ts_ms") or now_ms)
+            ts_iso, inc_date = _ms_to_iso(ts_ms)
+            if db.record_funding_income(
+                ts_str=ts_iso,
+                income_date=inc_date,
+                symbol=str(fd.get("symbol", "")),
+                asset=str(fd.get("asset", "USDT")),
+                amount_usdt=float(fd.get("amount_usdt", 0.0)),
+                external_id=ext_id,
+            ):
+                new_funding_count += 1
+
+        # 3) 空仓残差异常检测兜底（仅当无官方流水捕获、且全空仓净值出现显著跳变时提醒）
+        if (not new_flows) and prev_eq > 0 and cur_eq > 0:
+            open_local = db.get_open_positions()
+            if acc.open_positions_count == 0 and len(open_local) == 0:
+                last_iso = _ms_to_iso(max(0, last_sync_ms))[0] if last_sync_ms > 0 else ""
+                recent_realized = 0.0
+                recent_funding = 0.0
+                try:
+                    with db._connect() as conn:
+                        if last_iso:
+                            row_t = conn.execute(
+                                "SELECT COALESCE(SUM(net_pnl_usdt), 0.0) AS s FROM trade_history WHERE created_at >= ?",
+                                (last_iso,),
+                            ).fetchone()
+                            row_f = conn.execute(
+                                "SELECT COALESCE(SUM(amount_usdt), 0.0) AS s FROM funding_income WHERE created_at >= ?",
+                                (last_iso,),
+                            ).fetchone()
+                            recent_realized = float(row_t["s"] if row_t else 0.0)
+                            recent_funding = float(row_f["s"] if row_f else 0.0)
+                except Exception:
+                    pass
+                residual = (cur_eq - prev_eq) - recent_realized - recent_funding
+                thr = max(50.0, 0.02 * prev_eq)
+                if abs(residual) > thr:
+                    today_str = datetime.now(tz=timezone.utc).strftime("%Y-%m-%d")
+                    if db.get_state("last_residual_alert_date", "") != today_str:
+                        db.set_state("last_residual_alert_date", today_str)
+                        residual_alerted = True
+                        if notifier is not None:
+                            act_hint = f"/deposit {abs(residual):.2f}" if residual > 0 else f"/withdraw {abs(residual):.2f}"
+                            notifier.send_message(
+                                f"⚠️ <b>[{strategy_label} 未知资金变动提醒]</b>\n"
+                                f"当前空仓状态下，净值出现 <b>{residual:+.2f}U</b> 未被官方划转流水捕获的变动\n"
+                                f"（前次 {prev_eq:.2f}U → 当前 {cur_eq:.2f}U）。\n"
+                                f"若为手动充提/划转，请发送 <code>{act_hint}</code> 校准份额净值与月报。"
+                            )
+
+    cur_nav = (cur_eq / shares) if (shares > 0 and cur_eq > 0) else 1.0
+    if cur_nav > peak_nav:
+        peak_nav = cur_nav
+    tripped, dd = check_drawdown_breaker(cur_nav, peak_nav, max_dd_breaker_pct)
+    eq_peak_adjusted = peak_nav * shares if shares > 0 else cur_eq
+    eff_eq = min(cur_eq, capital_cap_usdt) if (capital_cap_usdt and capital_cap_usdt > 0) else cur_eq
+
+    db.save_nav_state(
+        shares=shares,
+        peak_nav=peak_nav,
+        net_principal=net_principal,
+        last_equity=cur_eq,
+        last_sync_ms=now_ms,
+    )
+    db.set_state("peak_equity", f"{eq_peak_adjusted:.6f}")
+
+    if new_flows and notify_flows and notifier is not None:
+        cap_desc = "全额自动复利" if (not capital_cap_usdt or capital_cap_usdt <= 0) else f"封顶 {capital_cap_usdt:.0f}U"
+        lines = [f"💵 <b>[{strategy_label} 自动识别外部资金变动]</b>"]
+        for nf in new_flows:
+            d_txt = "转入" if nf["amount_usdt"] > 0 else "转出"
+            lines.append(f"  • {d_txt} <b>{nf['amount_usdt']:+.2f} {nf['asset']}</b>（日期 {nf['flow_date']}）")
+        lines.append(
+            f"当前总净值: <b>{cur_eq:.2f}U</b> | 单位净值 NAV: <b>{cur_nav:.4f}</b>（未受出入金扭曲）\n"
+            f"定仓口径: {cap_desc}，下笔新信号将自动按最新净值重新分配开仓。"
+        )
+        notifier.send_message("\n".join(lines))
+
+    return NavStatus(
+        real_equity=cur_eq,
+        effective_equity=eff_eq,
+        nav=cur_nav,
+        peak_nav=peak_nav,
+        eq_peak_adjusted=eq_peak_adjusted,
+        shares=shares,
+        net_principal=net_principal,
+        cum_strategy_pnl=cur_eq - net_principal,
+        dd_pct=dd,
+        tripped=tripped,
+        new_flows=new_flows,
+        new_funding_count=new_funding_count,
+        residual_alerted=residual_alerted,
+    )
+
+
+def apply_manual_capital_flow(
+    db: Any,
+    broker: Any,
+    mode: str,
+    signed_amount: float,
+    note: str = "Telegram手动登记",
+) -> Dict[str, Any]:
+    """通过 /deposit 或 /withdraw 手动登记外部出入金（支持 paper 模拟盘与 live 纠偏）。"""
+    amt = float(signed_amount)
+    if abs(amt) <= 1e-8:
+        raise ValueError("金额必须大于 0")
+
+    now_ms = _now_ms()
+    acc_before = broker.get_account_snapshot()
+    eq_cur = float(acc_before.total_margin_balance)
+    st = db.ensure_nav_initialized(eq_cur, now_ms=now_ms)
+    shares = float(st["shares"])
+    peak_nav = float(st["peak_nav"])
+    net_principal = float(st["net_principal"])
+
+    if mode == "paper":
+        if eq_cur + amt <= 0:
+            raise ValueError(f"提现金额 {abs(amt):.2f}U 超过当前模拟净值 {eq_cur:.2f}U")
+        eq_before = eq_cur
+        nav_before = (eq_before / shares) if (shares > 0 and eq_before > 0) else 1.0
+        if hasattr(broker, "adjust_wallet_balance"):
+            broker.adjust_wallet_balance(amt)
+        eq_after = float(broker.get_account_snapshot().total_margin_balance)
+    else:
+        eq_before = eq_cur - amt
+        if eq_before <= 0:
+            raise ValueError("扣除该笔金额后变动前净值 <= 0，请核实输入金额")
+        nav_before = (eq_before / shares) if shares > 0 else 1.0
+        eq_after = eq_cur
+
+    shares_delta = amt / nav_before if nav_before > 0 else amt
+    new_shares = max(1e-8, shares + shares_delta)
+    new_principal = net_principal + amt
+    cur_nav = eq_after / new_shares if new_shares > 0 else 1.0
+    if cur_nav > peak_nav:
+        peak_nav = cur_nav
+
+    ts_iso, flow_date = _ms_to_iso(now_ms)
+    ext_id = f"MANUAL:{now_ms}:{amt:+.4f}"
+    direction = "DEPOSIT" if amt > 0 else "WITHDRAW"
+    db.record_capital_flow(
+        ts_str=ts_iso,
+        flow_date=flow_date,
+        direction=direction,
+        amount_usdt=amt,
+        asset="USDT",
+        source="MANUAL",
+        external_id=ext_id,
+        nav_before=nav_before,
+        shares_delta=shares_delta,
+        equity_after=eq_after,
+        note=note,
+    )
+    db.save_nav_state(
+        shares=new_shares,
+        peak_nav=peak_nav,
+        net_principal=new_principal,
+        last_equity=eq_after,
+        last_sync_ms=now_ms,
+    )
+    db.set_state("peak_equity", f"{peak_nav * new_shares:.6f}")
+
+    return {
+        "direction": direction,
+        "amount_usdt": round(amt, 2),
+        "nav": round(cur_nav, 4),
+        "equity_after": round(eq_after, 2),
+        "net_principal": round(new_principal, 2),
+        "shares": round(new_shares, 4),
+    }
+
+
+def format_monthly_capital_section(m: Dict[str, Any]) -> List[str]:
+    """生成月报中统一的「资产规模变动拆解 + 基金净值法真实策略归因」中文区块。"""
+    if m.get("start_equity", 0.0) <= 0:
+        flow_line = (
+            f"外部出入金: 转入 +{m.get('deposit_usdt', 0.0):.2f}U / 转出 -{m.get('withdraw_usdt', 0.0):.2f}U "
+            f"(净转入 {m.get('net_flow_usdt', 0.0):+.2f}U)"
+        )
+        return ["资产变动: 本月暂无足够净值快照", flow_line]
+
+    chg_u = float(m.get("total_equity_change_usdt", 0.0))
+    chg_pct = float(m.get("total_equity_change_pct", 0.0))
+    net_flow = float(m.get("net_flow_usdt", 0.0))
+    flow_pct = float(m.get("flow_pct_of_start", 0.0))
+    strat_pnl = float(m.get("strategy_pnl_usdt", 0.0))
+    strat_pct = float(m.get("strategy_pnl_pct_of_start", 0.0))
+
+    flow_share = m.get("flow_share_of_change_pct")
+    pnl_share = m.get("pnl_share_of_change_pct")
+    flow_share_txt = f"，占变动贡献 {flow_share:.1f}%" if flow_share is not None else ""
+    pnl_share_txt = f"，占变动贡献 {pnl_share:.1f}%" if pnl_share is not None else ""
+
+    return [
+        f"资产变动: {m['start_equity']:.2f}U → {m['end_equity']:.2f}U (总规模 <b>{chg_u:+.2f}U / {chg_pct:+.2f}%</b>)",
+        f"  • 💵 外部净转入本金: <b>{net_flow:+.2f}U</b> (占月初 {flow_pct:+.2f}%{flow_share_txt} | 转入 +{m['deposit_usdt']:.2f}U / 转出 -{m['withdraw_usdt']:.2f}U)",
+        f"  • 📈 策略交易净盈亏: <b>{strat_pnl:+.2f}U</b> (占月初 {strat_pct:+.2f}%{pnl_share_txt})",
+        f"真实策略表现(剔除出入金): NAV {m['start_nav']:.4f} → {m['end_nav']:.4f} (<b>真实收益 {m['twr_ret_pct']:+.2f}%</b> | 真实最大回撤 {m['max_dd_pct']:.2f}%)",
+        f"累计账本: 净投入本金 {m['net_principal_usdt']:.2f}U | 累计策略总盈亏 <b>{m['cum_strategy_pnl_usdt']:+.2f}U</b>",
+    ]

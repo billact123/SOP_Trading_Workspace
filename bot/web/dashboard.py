@@ -58,9 +58,31 @@ def _read_db_overview(db_path: Path) -> Dict[str, Any]:
             m_fills = conn.execute("SELECT * FROM execution_fills WHERE trade_date LIKE ?", (f"{ym}%",)).fetchall()
         except sqlite3.OperationalError:
             m_fills = []
+        try:
+            flows = [dict(r) for r in conn.execute("SELECT * FROM capital_flows ORDER BY id DESC LIMIT 20").fetchall()]
+            m_flows = conn.execute("SELECT * FROM capital_flows WHERE flow_date LIKE ?", (f"{ym}%",)).fetchall()
+        except sqlite3.OperationalError:
+            flows, m_flows = [], []
+        try:
+            m_fund = conn.execute("SELECT * FROM funding_income WHERE income_date LIKE ?", (f"{ym}%",)).fetchall()
+        except sqlite3.OperationalError:
+            m_fund = []
         slips = [float(r["slippage_bps"]) for r in m_fills]
         sat_cnt_m = sum(1 for r in m_trades if str(r["engine"]).upper() != "CORE")
         core_cnt_m = len(m_trades) - sat_cnt_m
+        deposit_m = sum(float(r["amount_usdt"]) for r in m_flows if float(r["amount_usdt"]) > 0)
+        withdraw_m = sum(-float(r["amount_usdt"]) for r in m_flows if float(r["amount_usdt"]) < 0)
+        net_flow_m = deposit_m - withdraw_m
+        real_fund_m = sum(float(r["amount_usdt"]) for r in m_fund)
+        m_eq = [r for r in equity if str(r.get("ts", "")).startswith(ym)]
+        start_eq_m = float(m_eq[0]["real_equity"]) if m_eq else 0.0
+        end_eq_m = float(m_eq[-1]["real_equity"]) if m_eq else 0.0
+        start_nav_m = float(m_eq[0].get("nav", 1.0) or 1.0) if m_eq else 1.0
+        end_nav_m = float(m_eq[-1].get("nav", 1.0) or 1.0) if m_eq else 1.0
+        twr_ret_m = ((end_nav_m / start_nav_m - 1.0) * 100.0) if (m_eq and start_nav_m > 0) else 0.0
+        strat_pnl_m = (end_eq_m - start_eq_m - net_flow_m) if m_eq else (
+            sum(float(r["net_pnl_usdt"]) for r in m_trades) + real_fund_m
+        )
         monthly = {
             "year_month": ym,
             "trade_count": len(m_trades),
@@ -70,6 +92,12 @@ def _read_db_overview(db_path: Path) -> Dict[str, Any]:
             "cost_usdt": round(sum(float(r["fee_usdt"]) + float(r["funding_usdt"]) for r in m_trades), 2),
             "fill_count": len(m_fills),
             "avg_slippage_bps": round(sum(slips) / len(slips), 2) if slips else 0.0,
+            "deposit_usdt": round(deposit_m, 2),
+            "withdraw_usdt": round(withdraw_m, 2),
+            "net_flow_usdt": round(net_flow_m, 2),
+            "strategy_pnl_usdt": round(strat_pnl_m, 2),
+            "twr_ret_pct": round(twr_ret_m, 2),
+            "real_funding_income_usdt": round(real_fund_m, 2),
         }
         return {
             "db_ready": True,
@@ -79,6 +107,7 @@ def _read_db_overview(db_path: Path) -> Dict[str, Any]:
             "pending": pending,
             "trades": trades,
             "equity": equity,
+            "flows": flows,
             "monthly": monthly,
         }
     finally:
@@ -101,7 +130,9 @@ def _read_tail_logs(log_dir: Path, max_lines: int = 80) -> List[str]:
 def _render_equity_svg(equity: List[Dict[str, Any]]) -> str:
     if len(equity) < 2:
         return '<div class="muted">暂无足够净值快照，首个收盘/巡检周期后自动绘制。</div>'
-    vals = [float(x["real_equity"]) for x in equity]
+    has_nav = any(float(x.get("nav", 1.0) or 1.0) != 1.0 for x in equity) or ("nav" in equity[-1])
+    vals = [float(x.get("nav", 1.0) or 1.0) for x in equity] if has_nav else [float(x["real_equity"]) for x in equity]
+    eq_vals = [float(x["real_equity"]) for x in equity]
     mn, mx = min(vals), max(vals)
     span = max(mx - mn, 1e-6)
     w, h, pad = 640, 160, 14
@@ -110,10 +141,15 @@ def _render_equity_svg(equity: List[Dict[str, Any]]) -> str:
         x = pad + (w - 2 * pad) * idx / (len(vals) - 1)
         y = h - pad - (h - 2 * pad) * (v - mn) / span
         pts.append(f"{x:.1f},{y:.1f}")
+    lbl = (
+        f"策略单位净值 NAV 最高 {mx:.4f} | 最低 {mn:.4f} | 最新 {vals[-1]:.4f}（总资产 {eq_vals[-1]:.2f}U）"
+        if has_nav
+        else f"最高 {mx:.2f}U | 最低 {mn:.2f}U | 最新 {vals[-1]:.2f}U"
+    )
     return (
         f'<svg viewBox="0 0 {w} {h}" style="width:100%;height:160px;background:#0f172a;border-radius:8px">'
         f'<polyline fill="none" stroke="#22c55e" stroke-width="2.2" points="{" ".join(pts)}" />'
-        f'<text x="12" y="18" fill="#94a3b8" font-size="11">最高 {mx:.2f}U | 最低 {mn:.2f}U | 最新 {vals[-1]:.2f}U</text>'
+        f'<text x="12" y="18" fill="#94a3b8" font-size="11">{lbl}</text>'
         f"</svg>"
     )
 
@@ -161,6 +197,19 @@ def render_dashboard_html(overview: Dict[str, Any], logs: List[str]) -> str:
         for t in overview.get("trades", [])
     ) or '<tr><td colspan="6" class="muted">暂无历史成交</td></tr>'
 
+    flow_rows = "".join(
+        f"<tr><td>{html.escape(str(fl['flow_date']))}</td>"
+        f"<td style='color:{'#22c55e' if float(fl['amount_usdt']) >= 0 else '#f59e0b'}'>{'转入' if float(fl['amount_usdt']) >= 0 else '转出'}</td>"
+        f"<td>{float(fl['amount_usdt']):+.2f} {html.escape(str(fl.get('asset', 'USDT')))}</td>"
+        f"<td>{html.escape(str(fl.get('source', '-')))}</td>"
+        f"<td>{float(fl.get('nav_before', 1.0)):.4f}</td>"
+        f"<td>{float(fl.get('equity_after', 0.0)):.2f}U</td>"
+        f"<td>{html.escape(str(fl.get('note', '')))}</td></tr>"
+        for fl in overview.get("flows", [])
+    ) or '<tr><td colspan="7" class="muted">暂无外部资金转入/转出记录</td></tr>'
+
+    cur_nav = float(latest_eq.get("nav", 1.0) or 1.0)
+    net_principal = float(st.get("nav_net_principal") or latest_eq.get("net_principal") or 0.0)
     log_txt = html.escape("\n".join(logs)) if logs else "暂无运行日志"
     dash_title = os.getenv("DASHBOARD_TITLE", "🛡️ SOP_US_v4 核卫全自动版（B 1.5% 档）只读监控看板")
 
@@ -179,15 +228,16 @@ pre{{background:#0f172a;padding:12px;border-radius:8px;overflow:auto;max-height:
 <h1 style="font-size:20px;margin:0 0 12px">{html.escape(dash_title)}</h1>
 <div class="grid">
   <div class="card"><div class="muted">系统状态</div><div class="kpi">{'🛑 已暂停' if paused else '🟢 运行中'}</div><div class="muted">只读隔离 · 无下单权限</div></div>
-  <div class="card"><div class="muted">账户净值 / 回撤</div><div class="kpi">{float(latest_eq.get('real_equity', 0.0)):.2f} U</div><div class="muted">回撤 {float(latest_eq.get('dd_pct', 0.0)):.2f}% | 杠杆 {float(latest_eq.get('leverage', 0.0)):.2f}x</div></div>
+  <div class="card"><div class="muted">账户总资产 / 策略净值</div><div class="kpi">{float(latest_eq.get('real_equity', 0.0)):.2f} U</div><div class="muted">NAV {cur_nav:.4f} | 真实回撤 {float(latest_eq.get('dd_pct', 0.0)):.2f}% | 杠杆 {float(latest_eq.get('leverage', 0.0)):.2f}x</div></div>
   <div class="card"><div class="muted">大盘四态宏观</div><div class="kpi" style="font-size:16px">{html.escape(str(macro.get('regime_text', '待收盘更新')))}</div><div class="muted">QQQ={macro.get('qqq_close', '-')} | VIX={macro.get('vix_close', '-')}</div></div>
   <div class="card"><div class="muted">持仓槽位</div><div class="kpi">卫星 {sat_cnt} / 8 槽</div><div class="muted">{html.escape(core_lbl)} | 收盘: {html.escape(str(st.get('last_post_close_date', '-')))}</div></div>
-  <div class="card"><div class="muted">本月归因 ({html.escape(str(monthly.get('year_month', '-')))})</div><div class="kpi">{float(monthly.get('net_pnl_usdt', 0.0)):+.2f} U</div><div class="muted">卫星 {int(monthly.get('sat_trade_count', monthly.get('trade_count', 0)))} 笔 / 核卫 {int(monthly.get('core_trade_count', 0))} 次 | 费 {float(monthly.get('cost_usdt', 0.0)):.2f}U | 滑点 {float(monthly.get('avg_slippage_bps', 0.0)):+.1f}bps</div></div>
+  <div class="card"><div class="muted">本月归因 ({html.escape(str(monthly.get('year_month', '-')))})</div><div class="kpi">{float(monthly.get('strategy_pnl_usdt', monthly.get('net_pnl_usdt', 0.0))):+.2f} U ({float(monthly.get('twr_ret_pct', 0.0)):+.2f}%)</div><div class="muted">净转入 {float(monthly.get('net_flow_usdt', 0.0)):+.2f}U | 累计本金 {net_principal:.0f}U | 费 {float(monthly.get('cost_usdt', 0.0)):.2f}U | 滑点 {float(monthly.get('avg_slippage_bps', 0.0)):+.1f}bps</div></div>
 </div>
-<h2>净值曲线</h2><div class="card">{_render_equity_svg(eq_list)}</div>
+<h2>策略单位净值曲线（已剔除出入金干扰）</h2><div class="card">{_render_equity_svg(eq_list)}</div>
 <h2>当前持仓与止损挂单</h2><table><thead><tr><th>标的</th><th>名称</th><th>引擎</th><th>数量</th><th>均价</th><th>当前止损</th><th>止盈</th><th>持仓</th></tr></thead><tbody>{pos_rows}</tbody></table>
 <h2>待执行开仓队列</h2><table><thead><tr><th>ID</th><th>执行日</th><th>标的</th><th>引擎</th><th>信号收盘</th><th>初始止损</th><th>状态/审批</th></tr></thead><tbody>{pend_rows}</tbody></table>
 <h2>最近历史成交</h2><table><thead><tr><th>平仓日</th><th>标的</th><th>引擎</th><th>进出价</th><th>净R</th><th>原因</th></tr></thead><tbody>{trade_rows}</tbody></table>
+<h2>外部资金转入 / 转出流水（最新 20 笔）</h2><table><thead><tr><th>日期</th><th>方向</th><th>金额</th><th>来源</th><th>变动前NAV</th><th>变动后净值</th><th>备注</th></tr></thead><tbody>{flow_rows}</tbody></table>
 <h2>运行日志（最新 80 行）</h2><pre>{log_txt}</pre>
 </div></body></html>"""
 

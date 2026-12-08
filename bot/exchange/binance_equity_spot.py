@@ -307,6 +307,112 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             open_positions_count=len(qty_by_sym),
         )
 
+    def get_capital_flows(self, start_time_ms: Optional[int] = None) -> List[Dict]:
+        """拉取美股现货子账号官方划转与充提流水（自动忽略资金↔现货同账户互转）。"""
+        if not self.api_key or not self.api_secret:
+            return []
+        usd_assets = {"USDT", "USDC", "USD", "BUSD", "FDUSD"}
+        out: List[Dict] = []
+        since = int(start_time_ms) if (start_time_ms and start_time_ms > 0) else None
+
+        # 1) 主子账号划转历史（type=1 转入, type=2 转出）
+        try:
+            params: Dict[str, Any] = {"limit": 500}
+            if since:
+                params["startTime"] = since
+            rows = self._signed_request("GET", "/sapi/v1/sub-account/transfer/subUserHistory", params)
+            if isinstance(rows, list):
+                for r in rows:
+                    if not isinstance(r, dict):
+                        continue
+                    asset = str(r.get("asset", "")).upper()
+                    if asset not in usd_assets:
+                        continue
+                    qty = float(r.get("qty", 0.0) or 0.0)
+                    if qty <= 0:
+                        continue
+                    t_type = int(r.get("type", 0) or 0)
+                    signed_amt = qty if t_type == 1 else (-qty if t_type == 2 else 0.0)
+                    if abs(signed_amt) <= 1e-8:
+                        continue
+                    tid = str(r.get("tranId") or f"{r.get('time', 0)}:{signed_amt}")
+                    out.append(
+                        {
+                            "external_id": f"SUB:{tid}",
+                            "ts_ms": int(r.get("time", 0) or 0),
+                            "amount_usdt": signed_amt,
+                            "asset": asset,
+                            "source": "BINANCE_SUB_TRANSFER",
+                            "note": "主子账号划转",
+                        }
+                    )
+        except Exception as exc:
+            logger.debug("读取子账号划转历史跳过: %s", exc)
+
+        # 2) 链上充值记录（status=1 成功）
+        try:
+            params_d: Dict[str, Any] = {"status": 1, "limit": 500}
+            if since:
+                params_d["startTime"] = since
+            d_rows = self._signed_request("GET", "/sapi/v1/capital/deposit/hisrec", params_d)
+            if isinstance(d_rows, list):
+                for r in d_rows:
+                    if not isinstance(r, dict):
+                        continue
+                    asset = str(r.get("coin", "")).upper()
+                    if asset not in usd_assets:
+                        continue
+                    amt = float(r.get("amount", 0.0) or 0.0)
+                    if amt <= 0:
+                        continue
+                    did = str(r.get("id") or r.get("txId") or f"{r.get('insertTime', 0)}:{amt}")
+                    out.append(
+                        {
+                            "external_id": f"DEP:{did}",
+                            "ts_ms": int(r.get("insertTime", 0) or 0),
+                            "amount_usdt": amt,
+                            "asset": asset,
+                            "source": "BINANCE_DEPOSIT",
+                            "note": "充值入金",
+                        }
+                    )
+        except Exception as exc:
+            logger.debug("读取充值历史跳过: %s", exc)
+
+        # 3) 链上提现记录（status=6 完成）
+        try:
+            params_w: Dict[str, Any] = {"status": 6, "limit": 500}
+            if since:
+                params_w["startTime"] = since
+            w_rows = self._signed_request("GET", "/sapi/v1/capital/withdraw/history", params_w)
+            if isinstance(w_rows, list):
+                for r in w_rows:
+                    if not isinstance(r, dict):
+                        continue
+                    asset = str(r.get("coin", "")).upper()
+                    if asset not in usd_assets:
+                        continue
+                    amt = float(r.get("amount", 0.0) or 0.0)
+                    if amt <= 0:
+                        continue
+                    wid = str(r.get("id") or r.get("txId") or f"{r.get('applyTime', 0)}:{amt}")
+                    ts_val = r.get("completeTime") or r.get("applyTime") or 0
+                    ts_ms = int(ts_val) if str(ts_val).isdigit() else int(time.time() * 1000)
+                    out.append(
+                        {
+                            "external_id": f"WD:{wid}",
+                            "ts_ms": ts_ms,
+                            "amount_usdt": -amt,
+                            "asset": asset,
+                            "source": "BINANCE_WITHDRAW",
+                            "note": "提现出金",
+                        }
+                    )
+        except Exception as exc:
+            logger.debug("读取提现历史跳过: %s", exc)
+
+        return out
+
     def get_open_orders(self, symbol: Optional[str] = None) -> List[Dict]:
         data = self._signed_request("GET", "/sapi/v1/equity/order/open-orders")
         raw_list = data if isinstance(data, list) else (data.get("data", []) if isinstance(data, dict) else [])

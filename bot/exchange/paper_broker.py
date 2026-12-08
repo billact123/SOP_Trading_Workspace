@@ -31,6 +31,12 @@ class PaperBrokerAdapter(BrokerAdapter):
         bal = self._wallet_balance() + delta
         self.db.set_state("paper_wallet_balance", f"{bal:.6f}")
 
+    def adjust_wallet_balance(self, signed_amount: float) -> float:
+        """手动增减模拟盘钱包余额（用于 /deposit /withdraw 模拟外部出入金）。"""
+        bal = self._wallet_balance() + float(signed_amount)
+        self.db.set_state("paper_wallet_balance", f"{bal:.6f}")
+        return bal
+
     def get_contract_specs(self, symbols: Optional[List[str]] = None) -> Dict[str, ContractSpec]:
         return self.public.get_contract_specs(symbols)
 

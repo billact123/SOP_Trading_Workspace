@@ -28,6 +28,7 @@ from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 from dotenv import load_dotenv
 
+from bot.core.capital_ledger import apply_manual_capital_flow, format_monthly_capital_section, sync_capital_and_nav
 from bot.core.models import ContractSpec, PositionRecord, SignalCandidate, SymbolConfig
 from bot.core.portfolio import check_drawdown_breaker, compute_order_plan, floor_to_step, rank_and_filter_candidates
 from bot.core.strategy_us_v3b import StrategyUsV3B, StrategyUsV4
@@ -118,6 +119,19 @@ class SopBotEngine:
         self.strategy_cfg = scfg
         self.strategy = StrategyUsV4(scfg) if "strategy_us_v4" in settings else StrategyUsV3B(scfg)
         self._sl_breach_ticks: Dict[str, int] = {}
+
+    def _sync_nav_status(self, notify_flows: bool = True):
+        cap = float(self.settings.get("capital", {}).get("capital_cap_usdt", 0.0))
+        return sync_capital_and_nav(
+            db=self.db,
+            broker=self.broker,
+            notifier=self.notifier,
+            mode=self.mode,
+            strategy_label=self.strategy.name,
+            capital_cap_usdt=cap,
+            max_dd_breaker_pct=self._max_dd_breaker_pct(),
+            notify_flows=notify_flows,
+        )
 
     def _max_dd_breaker_pct(self) -> float:
         return float(self.settings.get("capital", {}).get("max_dd_breaker_pct", 0.35))
@@ -488,16 +502,20 @@ class SopBotEngine:
                             )
 
         acc = self.broker.get_account_snapshot()
-        peak = self.db.update_peak_equity(acc.total_margin_balance)
-        tripped, dd = check_drawdown_breaker(
-            acc.total_margin_balance, peak, self._max_dd_breaker_pct()
-        )
-        cap = float(self.settings["capital"].get("capital_cap_usdt", 0.0))
-        eff = min(acc.total_margin_balance, cap) if cap > 0 else acc.total_margin_balance
+        nav_st = self._sync_nav_status(notify_flows=True)
         self.db.record_equity_snapshot(
-            acc.total_margin_balance, eff, peak, dd * 100.0, acc.total_notional, acc.open_positions_count
+            acc.total_margin_balance,
+            nav_st.effective_equity,
+            nav_st.eq_peak_adjusted,
+            nav_st.dd_pct * 100.0,
+            acc.total_notional,
+            acc.open_positions_count,
+            nav=nav_st.nav,
+            peak_nav=nav_st.peak_nav,
+            shares=nav_st.shares,
+            net_principal=nav_st.net_principal,
         )
-        return {"closed": closed_syms, "rescued": rescued_syms, "dd_pct": round(dd * 100.0, 2), "tripped": tripped}
+        return {"closed": closed_syms, "rescued": rescued_syms, "dd_pct": round(nav_st.dd_pct * 100.0, 2), "tripped": nav_st.tripped}
 
     def run_post_close(self, dry_run: bool = False) -> Dict:
         """美东 16:05 收盘任务：对账 → 双源拉日线 → 引擎A原子移损 → 引擎C标平 → 候选开仓落库。"""
@@ -680,15 +698,15 @@ class SopBotEngine:
             if sh_frac_open <= 0.0:
                 core_rebal_res = self._rebalance_core_sweep(exec_date, dry_run=dry_run, allow_buy=False)
 
-        # 3) 检查暂停状态与动态回撤熔断
+        # 3) 检查暂停状态与基金净值（NAV）动态回撤熔断（彻底免疫提现误熔断）
         acc = self.broker.get_account_snapshot()
-        peak = self.db.update_peak_equity(acc.total_margin_balance)
+        nav_st = self._sync_nav_status(notify_flows=not dry_run)
         breaker_pct = self._max_dd_breaker_pct()
-        tripped, dd = check_drawdown_breaker(acc.total_margin_balance, peak, breaker_pct)
+        tripped, dd = nav_st.tripped, nav_st.dd_pct
         if self.db.is_paused() or tripped:
             if tripped and (not self.db.is_paused()) and self._is_core_sweep_active() and core_rebal_res is None:
                 core_rebal_res = self._rebalance_core_sweep(exec_date, dry_run=dry_run, allow_buy=False)
-            reason = "人工暂停" if self.db.is_paused() else f"净值回撤 {dd*100:.2f}% 触发 {breaker_pct*100:.0f}% 熔断"
+            reason = "人工暂停" if self.db.is_paused() else f"策略净值回撤 {dd*100:.2f}% (NAV {nav_st.nav:.4f}) 触发 {breaker_pct*100:.0f}% 熔断"
             self.notifier.send_message(f"🛑 <b>[暂停新开仓]</b> {reason}，已有持仓照常受止损保护。")
             return {
                 "exec_date": exec_date,
@@ -916,16 +934,22 @@ class SopBotEngine:
         }
 
     def _record_equity_snapshot(self) -> None:
-        """持久化当前净值与回撤快照，供只读 Web 看板与 /status 指令读取。"""
+        """持久化当前净值、基金份额 NAV 与真实回撤快照，供只读 Web 看板与 /status 指令读取。"""
         try:
             acc = self.broker.get_account_snapshot()
-            cap = float(self.settings["capital"].get("capital_cap_usdt", 1000.0))
-            eff = min(acc.total_margin_balance, cap) if (cap and cap > 0) else acc.total_margin_balance
-            peak = self.db.update_peak_equity(acc.total_margin_balance)
-            _, dd = check_drawdown_breaker(acc.total_margin_balance, peak, self._max_dd_breaker_pct())
+            nav_st = self._sync_nav_status(notify_flows=True)
             active_cnt = len(self.db.get_open_positions())
             self.db.record_equity_snapshot(
-                acc.total_margin_balance, eff, peak, dd * 100.0, acc.total_notional, active_cnt
+                acc.total_margin_balance,
+                nav_st.effective_equity,
+                nav_st.eq_peak_adjusted,
+                nav_st.dd_pct * 100.0,
+                acc.total_notional,
+                active_cnt,
+                nav=nav_st.nav,
+                peak_nav=nav_st.peak_nav,
+                shares=nav_st.shares,
+                net_principal=nav_st.net_principal,
             )
         except Exception as exc:
             logger.warning("记录净值快照失败: %s", exc)
@@ -1003,23 +1027,20 @@ class SopBotEngine:
         return {"closed": closed, "failed": failed, "paused": True}
 
     def format_monthly_report(self, year_month: Optional[str] = None) -> str:
-        """生成中文月度实盘归因战报（盈亏、手续费、资金费、平均滑点与净值回撤）。"""
+        """生成中文月度实盘归因战报（出入金本金 vs 策略盈亏拆解、NAV 真实收益、手续费与滑点）。"""
         ym = year_month or now_et().strftime("%Y-%m")
         m = self.db.get_monthly_attribution(ym)
-        eq_line = (
-            f"净值变化: {m['start_equity']:.2f}U → {m['end_equity']:.2f}U ({m['month_ret_pct']:+.2f}%) | 最大回撤 {m['max_dd_pct']:.2f}%"
-            if m["start_equity"] > 0
-            else "净值变化: 本月暂无足够净值快照"
-        )
-        return (
-            f"📅 <b>[{self.strategy.name} 月度实盘归因] {m['year_month']}</b>\n"
-            f"卫星策略(A/C): {m['sat_trade_count']} 笔 | 胜率 {m['sat_win_rate_pct']:.1f}% | 合计 <b>{m['sat_sum_net_r']:+.2f}R</b> (均 {m['sat_avg_net_r']:+.2f}R) | 净盈亏 {m['sat_net_pnl_usdt']:+.2f}U\n"
-            f"核卫底仓(CORE): {m['core_trade_count']} 次卖出调仓 | 净盈亏 {m['core_net_pnl_usdt']:+.2f}U (估算费 -{m['core_fee_usdt']:.2f}U)\n"
-            f"全账户合计: 毛利 {m['gross_pnl_usdt']:+.2f}U | 手续费 -{m['fee_usdt']:.2f}U | 资金费 -{m['funding_usdt']:.2f}U | 净盈亏 <b>{m['net_pnl_usdt']:+.2f} USDT</b>\n"
-            f"成交滑点: {m['fill_count']} 次成交 | 平均 <b>{m['avg_slippage_bps']:+.2f} bps</b> ({m['avg_slippage_bps']/100.0:+.3f}%) | 最差 {m['max_slippage_bps']:+.2f} bps\n"
-            f"成交名义: {m['total_notional_usdt']:.1f} USDT\n"
-            f"{eq_line}"
-        )
+        cap_lines = format_monthly_capital_section(m)
+        lines = [
+            f"📅 <b>[{self.strategy.name} 月度实盘归因] {m['year_month']}</b>",
+            *cap_lines,
+            f"卫星策略(A/C): {m['sat_trade_count']} 笔 | 胜率 {m['sat_win_rate_pct']:.1f}% | 合计 <b>{m['sat_sum_net_r']:+.2f}R</b> (均 {m['sat_avg_net_r']:+.2f}R) | 净盈亏 {m['sat_net_pnl_usdt']:+.2f}U",
+            f"核卫底仓(CORE): {m['core_trade_count']} 次卖出调仓 | 净盈亏 {m['core_net_pnl_usdt']:+.2f}U (估算费 -{m['core_fee_usdt']:.2f}U)",
+            f"平仓费用拆解: 毛利 {m['gross_pnl_usdt']:+.2f}U | 手续费 -{m['fee_usdt']:.2f}U | 资金费 -{m['funding_usdt']:.2f}U | 平仓净额 <b>{m['net_pnl_usdt']:+.2f} USDT</b>",
+            f"成交滑点: {m['fill_count']} 次成交 | 平均 <b>{m['avg_slippage_bps']:+.2f} bps</b> ({m['avg_slippage_bps']/100.0:+.3f}%) | 最差 {m['max_slippage_bps']:+.2f} bps",
+            f"成交名义: {m['total_notional_usdt']:.1f} USDT",
+        ]
+        return "\n".join(lines)
 
     def run_monthly_report(self, year_month: Optional[str] = None, force: bool = False) -> Dict:
         """每月 1 日自动推送上月归因战报（支持手动指定 YYYY-MM）。"""
@@ -1096,9 +1117,10 @@ class SopBotEngine:
             return "RESUMED"
         if cmd == "/status":
             acc = self.broker.get_account_snapshot()
-            peak = self.db.get_peak_equity(acc.total_margin_balance)
+            nav_st = self._sync_nav_status(notify_flows=False)
             breaker_pct = self._max_dd_breaker_pct()
-            _, dd = check_drawdown_breaker(acc.total_margin_balance, peak, breaker_pct)
+            cap = float(self.settings.get("capital", {}).get("capital_cap_usdt", 0.0))
+            cap_lbl = "全额自动复利" if cap <= 0 else f"封顶 {cap:.0f}U"
             open_pos = self.db.get_open_positions()
             sat_cnt = sum(1 for p in open_pos.values() if p.engine != "CORE")
             core_pos = open_pos.get(self._core_symbol())
@@ -1110,7 +1132,9 @@ class SopBotEngine:
                 f"📡 <b>[{self.strategy.name} 系统状态]</b>\n"
                 f"载体: <b>{venue_lbl}</b>\n"
                 f"模式: <code>{self.mode}</code> | 状态: {'🛑 暂停' if self.db.is_paused() else '🟢 运行中'}\n"
-                f"账户净值: <b>{acc.total_margin_balance:.2f}U</b> (高点 {peak:.2f}U | 回撤 {dd*100:.2f}% / 熔断 {breaker_pct*100:.0f}%)\n"
+                f"账户总资产: <b>{acc.total_margin_balance:.2f}U</b> | 定仓口径: {cap_lbl}\n"
+                f"单位净值 NAV: <b>{nav_st.nav:.4f}</b> (高点 {nav_st.peak_nav:.4f} | 真实回撤 {nav_st.dd_pct*100:.2f}% / 熔断 {breaker_pct*100:.0f}%)\n"
+                f"累计净投入本金: {nav_st.net_principal:.2f}U | 累计策略盈亏: <b>{nav_st.cum_strategy_pnl:+.2f}U</b>\n"
                 f"卫星持仓: {sat_cnt} 槽 | 核卫底仓({self._core_symbol()}): {core_txt}\n"
                 f"名义总仓位: {acc.total_notional:.1f}U\n"
                 f"大盘宏观: {macro.get('regime_text', '待收盘更新')}"
@@ -1145,6 +1169,42 @@ class SopBotEngine:
             ym_arg = parts[1].strip() if len(parts) > 1 else None
             self.notifier.send_message(self.format_monthly_report(ym_arg))
             return "MONTHLY"
+        if cmd in ("/deposit", "/withdraw"):
+            parts = text.split(maxsplit=2)
+            if len(parts) < 2:
+                self.notifier.send_message(f"用法: <code>{cmd} 1000 [备注]</code>")
+                return "FLOW_HELP"
+            try:
+                raw_amt = float(parts[1])
+                if raw_amt <= 0:
+                    raise ValueError("金额必须大于 0")
+                signed_amt = raw_amt if cmd == "/deposit" else -raw_amt
+                note = parts[2].strip() if len(parts) > 2 else "Telegram手动登记"
+                res = apply_manual_capital_flow(self.db, self.broker, self.mode, signed_amt, note=note)
+                d_txt = "转入" if signed_amt > 0 else "转出"
+                self.notifier.send_message(
+                    f"💵 <b>[{self.strategy.name} 资金流水已登记]</b>\n"
+                    f"类型: {d_txt} <b>{res['amount_usdt']:+.2f}U</b> ({html.escape(note)})\n"
+                    f"当前总净值: <b>{res['equity_after']:.2f}U</b> | 单位净值 NAV: <b>{res['nav']:.4f}</b>\n"
+                    f"累计净投入本金: {res['net_principal']:.2f}U（下笔新信号将自动按最新净值缩放开仓）"
+                )
+                return "DEPOSIT" if signed_amt > 0 else "WITHDRAW"
+            except Exception as exc:
+                self.notifier.send_message(f"❌ 登记失败: {html.escape(str(exc))}")
+                return "FLOW_ERROR"
+        if cmd == "/flows":
+            flows = self.db.get_recent_capital_flows(10)
+            if not flows:
+                self.notifier.send_message("📭 暂无外部资金转入/转出记录。")
+            else:
+                lines = [f"💵 <b>[{self.strategy.name} 最近资金流水 ({len(flows)} 笔)]</b>"]
+                for fl in flows:
+                    lines.append(
+                        f"• {fl['flow_date']} <b>{float(fl['amount_usdt']):+.2f} {fl['asset']}</b> "
+                        f"[{fl['source']}] NAV={float(fl['nav_before']):.4f} {html.escape(str(fl['note']))}"
+                    )
+                self.notifier.send_message("\n".join(lines))
+            return "FLOWS"
         if cmd == "/flatten":
             pos_map = self.db.get_open_positions()
             try:
@@ -1172,7 +1232,9 @@ class SopBotEngine:
                 "/status — 查看净值、回撤、大盘宏观与运行状态\n"
                 "/positions — 查看当前持仓与止损/止盈挂单\n"
                 "/pending — 查看待开仓信号队列与审批状态\n"
-                "/monthly [YYYY-MM] — 查看月度实盘盈亏、费率与滑点归因\n"
+                "/monthly [YYYY-MM] — 查看月度本金/盈亏双维度归因\n"
+                "/deposit <金额> / /withdraw <金额> — 手动登记出入金\n"
+                "/flows — 查看最近外部资金划转流水\n"
                 "/pause — 紧急暂停新开仓（不影响已有止损）\n"
                 "/resume — 恢复新开仓\n"
                 "/flatten — 紧急一键全平全部持仓并暂停（需二次确认按钮）"

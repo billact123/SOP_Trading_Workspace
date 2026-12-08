@@ -236,6 +236,69 @@ class BinanceFuturesAdapter(BrokerAdapter):
             open_positions_count=open_cnt,
         )
 
+    def get_capital_flows(self, start_time_ms: Optional[int] = None) -> List[Dict]:
+        """拉取币安 U 本位永续子账号官方划转流水（incomeType=TRANSFER）。"""
+        if not self.api_key or not self.api_secret:
+            return []
+        params: Dict[str, Any] = {"incomeType": "TRANSFER", "limit": 1000}
+        if start_time_ms and start_time_ms > 0:
+            params["startTime"] = int(start_time_ms)
+        rows = self._signed_request("GET", "/fapi/v1/income", params)
+        if not isinstance(rows, list):
+            return []
+        usd_assets = {"USDT", "USDC", "BFUSD", "LDUSDT", "BUSD", "FDUSD"}
+        out: List[Dict] = []
+        for r in rows:
+            if not isinstance(r, dict):
+                continue
+            asset = str(r.get("asset", "")).upper()
+            if asset not in usd_assets:
+                continue
+            amt = float(r.get("income", 0.0) or 0.0)
+            if abs(amt) <= 1e-8:
+                continue
+            tran_id = str(r.get("tranId") or f"{r.get('time', 0)}:{amt}")
+            out.append(
+                {
+                    "external_id": f"FT:{tran_id}",
+                    "ts_ms": int(r.get("time", 0) or 0),
+                    "amount_usdt": amt,
+                    "asset": asset,
+                    "source": "BINANCE_FUTURES_TRANSFER",
+                    "note": str(r.get("info") or "永续子账号划转"),
+                }
+            )
+        return out
+
+    def get_funding_income(self, start_time_ms: Optional[int] = None) -> List[Dict]:
+        """拉取币安 U 本位永续官方 8H 资金费收支流水（incomeType=FUNDING_FEE）。"""
+        if not self.api_key or not self.api_secret:
+            return []
+        params: Dict[str, Any] = {"incomeType": "FUNDING_FEE", "limit": 1000}
+        if start_time_ms and start_time_ms > 0:
+            params["startTime"] = int(start_time_ms)
+        rows = self._signed_request("GET", "/fapi/v1/income", params)
+        if not isinstance(rows, list):
+            return []
+        out: List[Dict] = []
+        for r in rows:
+            if not isinstance(r, dict):
+                continue
+            amt = float(r.get("income", 0.0) or 0.0)
+            if abs(amt) <= 1e-10:
+                continue
+            tran_id = str(r.get("tranId") or f"{r.get('time', 0)}:{r.get('symbol', '')}:{amt}")
+            out.append(
+                {
+                    "external_id": f"FF:{tran_id}",
+                    "ts_ms": int(r.get("time", 0) or 0),
+                    "symbol": str(r.get("symbol", "")).upper(),
+                    "asset": str(r.get("asset", "USDT")).upper(),
+                    "amount_usdt": amt,
+                }
+            )
+        return out
+
     def get_exchange_positions(self) -> Dict[str, Dict]:
         rows = self._signed_request("GET", "/fapi/v2/positionRisk")
         out: Dict[str, Dict] = {}

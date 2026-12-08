@@ -17,8 +17,8 @@ execution:
 
 capital:
   # B 1.5% 档位（普通美股现货 0% 费率 · 严格零杠杆 · 27年 +13,129% / 夏普 1.00 / 近10年 +1,876.8%）
-  # 灰度阶段可先设为 1000.0，正式起步 10000.0，设为 0 表示按子账号全额净值复利
-  capital_cap_usdt: 10000.0
+  # 设为 0.0 表示按美股子账号全额真实净值无上限自动复利与 QQQ 核卫扫入（灰度试跑可设如 1000.0 或 10000.0）
+  capital_cap_usdt: 0.0
   paper_initial_equity: 10000.0
   risk_per_trade: 0.015
   max_single_notional_pct: 0.50

@@ -137,6 +137,33 @@ class StateDB:
                     fee_usdt REAL NOT NULL DEFAULT 0.0,
                     note TEXT NOT NULL DEFAULT ''
                 );
+
+                CREATE TABLE IF NOT EXISTS capital_flows (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ts TEXT NOT NULL,
+                    flow_date TEXT NOT NULL,
+                    direction TEXT NOT NULL,
+                    amount_usdt REAL NOT NULL,
+                    asset TEXT NOT NULL DEFAULT 'USDT',
+                    source TEXT NOT NULL DEFAULT 'MANUAL',
+                    external_id TEXT NOT NULL UNIQUE,
+                    nav_before REAL NOT NULL DEFAULT 1.0,
+                    shares_delta REAL NOT NULL DEFAULT 0.0,
+                    equity_after REAL NOT NULL DEFAULT 0.0,
+                    note TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS funding_income (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ts TEXT NOT NULL,
+                    income_date TEXT NOT NULL,
+                    symbol TEXT NOT NULL DEFAULT '',
+                    asset TEXT NOT NULL DEFAULT 'USDT',
+                    amount_usdt REAL NOT NULL,
+                    external_id TEXT NOT NULL UNIQUE,
+                    created_at TEXT NOT NULL
+                );
                 """
             )
             # 幂等迁移：为多空双向策略补齐 direction 列（1=做多, -1=做空），兼容存量美股数据库
@@ -144,6 +171,15 @@ class StateDB:
                 cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({tbl})").fetchall()}
                 if "direction" not in cols:
                     conn.execute(f"ALTER TABLE {tbl} ADD COLUMN direction INTEGER NOT NULL DEFAULT 1")
+            eq_cols = {r["name"] for r in conn.execute("PRAGMA table_info(equity_snapshots)").fetchall()}
+            for col_name, col_def in (
+                ("nav", "REAL NOT NULL DEFAULT 1.0"),
+                ("peak_nav", "REAL NOT NULL DEFAULT 1.0"),
+                ("shares", "REAL NOT NULL DEFAULT 0.0"),
+                ("net_principal", "REAL NOT NULL DEFAULT 0.0"),
+            ):
+                if col_name not in eq_cols:
+                    conn.execute(f"ALTER TABLE equity_snapshots ADD COLUMN {col_name} {col_def}")
 
     # --- bot_state ---
     def get_state(self, key: str, default: str = "") -> str:
@@ -181,6 +217,134 @@ class StateDB:
             self.set_state("peak_equity", f"{equity:.6f}")
             return equity
         return cur
+
+    # --- 基金份额净值（NAV）与出入金/资金费账本 ---
+    def ensure_nav_initialized(self, current_equity: float, now_ms: Optional[int] = None) -> Dict[str, float]:
+        """首次建账或存量升级时初始化基金份额与单位净值，兼容既有 peak_equity。"""
+        if self.get_state("nav_initialized", "") == "1":
+            return self.get_nav_state()
+        if current_equity <= 0:
+            return {
+                "shares": 0.0,
+                "peak_nav": 1.0,
+                "net_principal": 0.0,
+                "last_equity": 0.0,
+                "last_sync_ms": float(now_ms or 0),
+            }
+        raw_legacy_peak = self.get_state("peak_equity", "")
+        legacy_peak = float(raw_legacy_peak) if raw_legacy_peak else current_equity
+        base_shares = max(legacy_peak, current_equity)
+        sync_ms = int(now_ms) if now_ms is not None else int(datetime.now(tz=timezone.utc).timestamp() * 1000)
+        self.save_nav_state(
+            shares=base_shares,
+            peak_nav=1.0,
+            net_principal=base_shares,
+            last_equity=current_equity,
+            last_sync_ms=sync_ms,
+        )
+        self.set_state("nav_initialized", "1")
+        return self.get_nav_state()
+
+    def get_nav_state(self) -> Dict[str, float]:
+        return {
+            "shares": float(self.get_state("nav_shares", "0.0") or 0.0),
+            "peak_nav": float(self.get_state("nav_peak", "1.0") or 1.0),
+            "net_principal": float(self.get_state("nav_net_principal", "0.0") or 0.0),
+            "last_equity": float(self.get_state("nav_last_equity", "0.0") or 0.0),
+            "last_sync_ms": float(self.get_state("nav_last_sync_ms", "0") or 0),
+        }
+
+    def save_nav_state(
+        self,
+        shares: float,
+        peak_nav: float,
+        net_principal: float,
+        last_equity: float,
+        last_sync_ms: Optional[int] = None,
+    ) -> None:
+        self.set_state("nav_shares", f"{shares:.8f}")
+        self.set_state("nav_peak", f"{peak_nav:.8f}")
+        self.set_state("nav_net_principal", f"{net_principal:.6f}")
+        self.set_state("nav_last_equity", f"{last_equity:.6f}")
+        if last_sync_ms is not None:
+            self.set_state("nav_last_sync_ms", str(int(last_sync_ms)))
+
+    def has_capital_flow(self, external_id: str) -> bool:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM capital_flows WHERE external_id = ? LIMIT 1", (external_id,)
+            ).fetchone()
+            return row is not None
+
+    def record_capital_flow(
+        self,
+        ts_str: str,
+        flow_date: str,
+        direction: str,
+        amount_usdt: float,
+        asset: str,
+        source: str,
+        external_id: str,
+        nav_before: float,
+        shares_delta: float,
+        equity_after: float,
+        note: str = "",
+    ) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT OR IGNORE INTO capital_flows(
+                    ts, flow_date, direction, amount_usdt, asset, source, external_id,
+                    nav_before, shares_delta, equity_after, note, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    ts_str, flow_date, direction, float(amount_usdt), asset, source, external_id,
+                    float(nav_before), float(shares_delta), float(equity_after), note, _utc_now(),
+                ),
+            )
+            return cur.rowcount > 0
+
+    def get_recent_capital_flows(self, limit: int = 20) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM capital_flows ORDER BY id DESC LIMIT ?", (max(1, int(limit)),)
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_capital_flows_by_month(self, year_month: str) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM capital_flows WHERE flow_date LIKE ? ORDER BY id ASC", (f"{year_month}%",)
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def record_funding_income(
+        self,
+        ts_str: str,
+        income_date: str,
+        symbol: str,
+        asset: str,
+        amount_usdt: float,
+        external_id: str,
+    ) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT OR IGNORE INTO funding_income(
+                    ts, income_date, symbol, asset, amount_usdt, external_id, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (ts_str, income_date, symbol, asset, float(amount_usdt), external_id, _utc_now()),
+            )
+            return cur.rowcount > 0
+
+    def get_funding_income_by_month(self, year_month: str) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM funding_income WHERE income_date LIKE ? ORDER BY id ASC", (f"{year_month}%",)
+            ).fetchall()
+            return [dict(r) for r in rows]
 
     # --- positions ---
     def get_open_positions(self) -> Dict[str, PositionRecord]:
@@ -339,6 +503,10 @@ class StateDB:
         dd_pct: float,
         total_notional: float,
         active_count: int,
+        nav: float = 1.0,
+        peak_nav: float = 1.0,
+        shares: float = 0.0,
+        net_principal: float = 0.0,
     ) -> None:
         lev = (total_notional / real_equity) if real_equity > 0 else 0.0
         with self._connect() as conn:
@@ -346,10 +514,13 @@ class StateDB:
                 """
                 INSERT INTO equity_snapshots(
                     ts, real_equity, effective_equity, peak_equity, dd_pct,
-                    total_notional, leverage, active_count
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    total_notional, leverage, active_count, nav, peak_nav, shares, net_principal
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (_utc_now(), real_equity, effective_equity, peak_equity, dd_pct, total_notional, lev, active_count),
+                (
+                    _utc_now(), real_equity, effective_equity, peak_equity, dd_pct,
+                    total_notional, lev, active_count, nav, peak_nav, shares, net_principal,
+                ),
             )
 
     def log_audit(self, event_type: str, symbol: str, payload: Any, result: Any) -> None:
@@ -476,6 +647,12 @@ class StateDB:
             eq_rows = conn.execute(
                 "SELECT * FROM equity_snapshots WHERE ts LIKE ? ORDER BY id ASC", (like_pat,)
             ).fetchall()
+            flow_rows = conn.execute(
+                "SELECT * FROM capital_flows WHERE flow_date LIKE ? ORDER BY id ASC", (like_pat,)
+            ).fetchall()
+            fund_rows = conn.execute(
+                "SELECT * FROM funding_income WHERE income_date LIKE ? ORDER BY id ASC", (like_pat,)
+            ).fetchall()
 
         trade_count = len(tr_rows)
         win_count = sum(1 for r in tr_rows if float(r["net_pnl_usdt"]) > 0)
@@ -515,6 +692,34 @@ class StateDB:
         month_ret_pct = ((end_eq / start_eq - 1.0) * 100.0) if start_eq > 0 else 0.0
         max_dd_pct = max((float(r["dd_pct"]) for r in eq_rows), default=0.0)
 
+        deposit_usdt = sum(float(r["amount_usdt"]) for r in flow_rows if float(r["amount_usdt"]) > 0)
+        withdraw_usdt = sum(-float(r["amount_usdt"]) for r in flow_rows if float(r["amount_usdt"]) < 0)
+        net_flow_usdt = deposit_usdt - withdraw_usdt
+        real_funding_income_usdt = sum(float(r["amount_usdt"]) for r in fund_rows)
+
+        start_nav = float(eq_rows[0]["nav"]) if eq_rows and "nav" in eq_rows[0].keys() else 1.0
+        end_nav = float(eq_rows[-1]["nav"]) if eq_rows and "nav" in eq_rows[-1].keys() else 1.0
+        twr_ret_pct = ((end_nav / start_nav - 1.0) * 100.0) if (eq_rows and start_nav > 0) else 0.0
+
+        total_equity_change_usdt = (end_eq - start_eq) if eq_rows else (net_flow_usdt + net_pnl + real_funding_income_usdt)
+        total_equity_change_pct = ((total_equity_change_usdt / start_eq) * 100.0) if start_eq > 0 else 0.0
+        strategy_pnl_usdt = (end_eq - start_eq - net_flow_usdt) if eq_rows else (net_pnl + real_funding_income_usdt)
+        flow_pct_of_start = ((net_flow_usdt / start_eq) * 100.0) if start_eq > 0 else 0.0
+        strategy_pnl_pct_of_start = ((strategy_pnl_usdt / start_eq) * 100.0) if start_eq > 0 else 0.0
+
+        if abs(total_equity_change_usdt) > 1e-6 and (net_flow_usdt * strategy_pnl_usdt >= 0):
+            flow_share_of_change_pct: Optional[float] = round(net_flow_usdt / total_equity_change_usdt * 100.0, 1)
+            pnl_share_of_change_pct: Optional[float] = round(strategy_pnl_usdt / total_equity_change_usdt * 100.0, 1)
+        else:
+            flow_share_of_change_pct = None
+            pnl_share_of_change_pct = None
+
+        nav_state = self.get_nav_state()
+        net_principal_usdt = nav_state["net_principal"]
+        if eq_rows and "net_principal" in eq_rows[-1].keys() and float(eq_rows[-1]["net_principal"]) > 0:
+            net_principal_usdt = float(eq_rows[-1]["net_principal"])
+        cum_strategy_pnl_usdt = (end_eq - net_principal_usdt) if (eq_rows and net_principal_usdt > 0) else 0.0
+
         return {
             "year_month": ym,
             "trade_count": trade_count,
@@ -547,4 +752,22 @@ class StateDB:
             "end_equity": round(end_eq, 2),
             "month_ret_pct": round(month_ret_pct, 2),
             "max_dd_pct": round(max_dd_pct, 2),
+            "deposit_usdt": round(deposit_usdt, 2),
+            "withdraw_usdt": round(withdraw_usdt, 2),
+            "net_flow_usdt": round(net_flow_usdt, 2),
+            "flow_count": len(flow_rows),
+            "real_funding_income_usdt": round(real_funding_income_usdt, 2),
+            "funding_record_count": len(fund_rows),
+            "start_nav": round(start_nav, 4),
+            "end_nav": round(end_nav, 4),
+            "twr_ret_pct": round(twr_ret_pct, 2),
+            "total_equity_change_usdt": round(total_equity_change_usdt, 2),
+            "total_equity_change_pct": round(total_equity_change_pct, 2),
+            "strategy_pnl_usdt": round(strategy_pnl_usdt, 2),
+            "flow_pct_of_start": round(flow_pct_of_start, 2),
+            "strategy_pnl_pct_of_start": round(strategy_pnl_pct_of_start, 2),
+            "flow_share_of_change_pct": flow_share_of_change_pct,
+            "pnl_share_of_change_pct": pnl_share_of_change_pct,
+            "net_principal_usdt": round(net_principal_usdt, 2),
+            "cum_strategy_pnl_usdt": round(cum_strategy_pnl_usdt, 2),
         }

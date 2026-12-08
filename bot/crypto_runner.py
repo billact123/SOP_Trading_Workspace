@@ -30,8 +30,8 @@ from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 from dotenv import load_dotenv
 
+from bot.core.capital_ledger import apply_manual_capital_flow, format_monthly_capital_section, sync_capital_and_nav
 from bot.core.models import ContractSpec, PositionRecord
-from bot.core.portfolio import check_drawdown_breaker
 from bot.core.strategy_crypto_v7 import Bar4H, StrategyCryptoV7, compute_crypto_order_plan, make_bar_4h
 from bot.exchange.base import BrokerAdapter
 from bot.exchange.binance_futures import BinanceFuturesAdapter
@@ -101,6 +101,19 @@ class CryptoBotEngine:
         self.strategy_cfg = dict(settings.get("strategy_crypto_v7") or {})
         self.strategy = StrategyCryptoV7(self.strategy_cfg)
 
+    def _sync_nav_status(self, notify_flows: bool = True):
+        cap = float(self.settings.get("capital", {}).get("capital_cap_usdt", 0.0))
+        return sync_capital_and_nav(
+            db=self.db,
+            broker=self.broker,
+            notifier=self.notifier,
+            mode=self.mode,
+            strategy_label="SOP_Crypto_v7",
+            capital_cap_usdt=cap,
+            max_dd_breaker_pct=self._max_dd_breaker_pct(),
+            notify_flows=notify_flows,
+        )
+
     def _max_dd_breaker_pct(self) -> float:
         return float(self.settings.get("capital", {}).get("max_dd_breaker_pct", 0.40))
 
@@ -138,15 +151,22 @@ class CryptoBotEngine:
                 )
         return stats
 
-    def _record_equity_snapshot(self) -> None:
+    def _record_equity_snapshot(self):
         try:
             acc = self.broker.get_account_snapshot()
-            cap = float(self.settings.get("capital", {}).get("capital_cap_usdt", 0.0))
-            eff = min(acc.total_margin_balance, cap) if (cap and cap > 0) else acc.total_margin_balance
-            peak = self.db.update_peak_equity(acc.total_margin_balance)
-            _, dd = check_drawdown_breaker(acc.total_margin_balance, peak, self._max_dd_breaker_pct())
+            nav_st = self._sync_nav_status(notify_flows=True)
+            dd = nav_st.dd_pct
             self.db.record_equity_snapshot(
-                acc.total_margin_balance, eff, peak, dd * 100.0, acc.total_notional, len(self.db.get_open_positions())
+                acc.total_margin_balance,
+                nav_st.effective_equity,
+                nav_st.eq_peak_adjusted,
+                dd * 100.0,
+                acc.total_notional,
+                len(self.db.get_open_positions()),
+                nav=nav_st.nav,
+                peak_nav=nav_st.peak_nav,
+                shares=nav_st.shares,
+                net_principal=nav_st.net_principal,
             )
             warn_pct = self._dd_warn_pct()
             if dd >= warn_pct:
@@ -155,11 +175,13 @@ class CryptoBotEngine:
                     self.db.set_state("last_dd_warn_date", today_str)
                     self.notifier.send_message(
                         f"⚠️ <b>[SOP_Crypto_v7 回撤预警]</b>\n"
-                        f"加密子账号回撤已达 <b>{dd*100:.2f}%</b>（预警线 {warn_pct*100:.0f}% / 熔断线 {self._max_dd_breaker_pct()*100:.0f}%）\n"
-                        f"当前净值 {acc.total_margin_balance:.2f}U / 高水位 {peak:.2f}U，请评估是否通过主账号再平衡。"
+                        f"加密子账号策略回撤已达 <b>{dd*100:.2f}%</b>（NAV {nav_st.nav:.4f} / 高点 {nav_st.peak_nav:.4f} | 预警 {warn_pct*100:.0f}% / 熔断 {self._max_dd_breaker_pct()*100:.0f}%）\n"
+                        f"当前总净值 {acc.total_margin_balance:.2f}U，请评估是否通过主账号再平衡。"
                     )
+            return nav_st
         except Exception as exc:
             logger.warning("记录加密净值快照失败: %s", exc)
+            return None
 
     def fetch_closed_4h_bars(self, limit: int = 500) -> Dict[str, List[Bar4H]]:
         """从币安永续拉取核心 6 币严格已收盘 UTC 4H K 线（剔除未收盘进行中柱，零未来函数）。"""
@@ -315,11 +337,10 @@ class CryptoBotEngine:
                             f"已补挂{'多头' if d == 1 else '空头'}原生止损 SL={pos.cur_sl:.4f} ({html.escape(res.message)})"
                         )
 
-        self._record_equity_snapshot()
-        acc = self.broker.get_account_snapshot()
-        peak = self.db.get_peak_equity(acc.total_margin_balance)
-        tripped, dd = check_drawdown_breaker(acc.total_margin_balance, peak, self._max_dd_breaker_pct())
-        return {"closed": closed_syms, "rescued": rescued_syms, "dd_pct": round(dd * 100.0, 2), "tripped": tripped}
+        nav_st = self._record_equity_snapshot()
+        if nav_st is None:
+            nav_st = self._sync_nav_status(notify_flows=False)
+        return {"closed": closed_syms, "rescued": rescued_syms, "dd_pct": round(nav_st.dd_pct * 100.0, 2), "tripped": nav_st.tripped}
 
     def run_4h_cycle(self, dry_run: bool = False) -> Dict:
         """每根 UTC 4H 收盘主流程：对账 → 拉 6 币已收盘 4H → DC 原子移损 → 检查熔断 → 双向开仓执行。"""
@@ -375,15 +396,15 @@ class CryptoBotEngine:
                     self.db.upsert_position(pos)
                 moved_trails.append({"symbol": t.symbol, "old_sl": t.old_sl, "new_sl": t.new_sl, "msg": res.message})
 
-        # 2) 检查暂停与动态回撤熔断（40%）
+        # 2) 检查暂停与基于基金净值（NAV）的动态回撤熔断（40%，免疫提现误熔断）
         acc = self.broker.get_account_snapshot()
-        peak = self.db.update_peak_equity(acc.total_margin_balance)
-        tripped, dd = check_drawdown_breaker(acc.total_margin_balance, peak, self._max_dd_breaker_pct())
+        nav_st = self._sync_nav_status(notify_flows=not dry_run)
+        tripped, dd = nav_st.tripped, nav_st.dd_pct
         halted_reason = ""
         if self.db.is_paused():
             halted_reason = "人工暂停"
         elif tripped:
-            halted_reason = f"加密子账号回撤 {dd*100:.2f}% 触发 {self._max_dd_breaker_pct()*100:.0f}% 熔断"
+            halted_reason = f"加密子账号策略回撤 {dd*100:.2f}% (NAV {nav_st.nav:.4f}) 触发 {self._max_dd_breaker_pct()*100:.0f}% 熔断"
 
         opened: List[Dict] = []
         skipped: List[Dict] = []
@@ -609,18 +630,18 @@ class CryptoBotEngine:
         ym = year_month or datetime.now(timezone.utc).strftime("%Y-%m")
         m = self.db.get_monthly_attribution(ym)
         sl_st = self.db.get_recent_sl_slippage_stats(30)
-        eq_line = (
-            f"净值变化: {m['start_equity']:.2f}U → {m['end_equity']:.2f}U ({m['month_ret_pct']:+.2f}%) | 最大回撤 {m['max_dd_pct']:.2f}%"
-            if m["start_equity"] > 0
-            else "净值变化: 本月暂无足够净值快照"
-        )
-        return (
-            f"📅 <b>[SOP_Crypto_v7 月度实盘归因] {m['year_month']}</b>\n"
-            f"平仓统计: {m['sat_trade_count']} 笔 | 胜率 {m['sat_win_rate_pct']:.1f}% | 合计 <b>{m['sat_sum_net_r']:+.2f}R</b> (均 {m['sat_avg_net_r']:+.2f}R)\n"
-            f"盈亏拆解: 毛利 {m['gross_pnl_usdt']:+.2f}U | 手续费 -{m['fee_usdt']:.2f}U | 资金费 -{m['funding_usdt']:.2f}U | 净盈亏 <b>{m['net_pnl_usdt']:+.2f} USDT</b>\n"
-            f"止损滑点监控: 近 {sl_st['count']} 笔止损均滑点 {sl_st['avg_bps']:+.1f} bps (最差 {sl_st['max_bps']:+.1f} bps)\n"
-            f"{eq_line}"
-        )
+        cap_lines = format_monthly_capital_section(m)
+        real_fund = float(m.get("real_funding_income_usdt", 0.0))
+        fund_cnt = int(m.get("funding_record_count", 0))
+        fund_txt = f"{real_fund:+.2f}U (官方 {fund_cnt} 笔)" if fund_cnt > 0 else f"-{m['funding_usdt']:.2f}U"
+        lines = [
+            f"📅 <b>[SOP_Crypto_v7 月度实盘归因] {m['year_month']}</b>",
+            *cap_lines,
+            f"平仓统计: {m['sat_trade_count']} 笔 | 胜率 {m['sat_win_rate_pct']:.1f}% | 合计 <b>{m['sat_sum_net_r']:+.2f}R</b> (均 {m['sat_avg_net_r']:+.2f}R)",
+            f"盈亏与费用: 毛利 {m['gross_pnl_usdt']:+.2f}U | 手续费 -{m['fee_usdt']:.2f}U | 资金费 {fund_txt} | 平仓净额 <b>{m['net_pnl_usdt']:+.2f} USDT</b>",
+            f"止损滑点监控: 近 {sl_st['count']} 笔止损均滑点 {sl_st['avg_bps']:+.1f} bps (最差 {sl_st['max_bps']:+.1f} bps)",
+        ]
+        return "\n".join(lines)
 
     def handle_telegram_update(self, upd: Dict) -> str:
         cb = upd.get("callback_query")
@@ -664,15 +685,16 @@ class CryptoBotEngine:
             return "RESUMED"
         if cmd == "/status":
             acc = self.broker.get_account_snapshot()
-            peak = self.db.get_peak_equity(acc.total_margin_balance)
-            _, dd = check_drawdown_breaker(acc.total_margin_balance, peak, self._max_dd_breaker_pct())
+            nav_st = self._sync_nav_status(notify_flows=False)
             cap = float(self.settings.get("capital", {}).get("capital_cap_usdt", 0.0))
             cap_lbl = "全额自动复利" if cap <= 0 else f"封顶 {cap:.0f}U"
             self.notifier.send_message(
                 f"🪙 <b>[SOP_Crypto_v7 系统状态]</b>\n"
                 f"模式: <b>{self.mode}</b> | 状态: <b>{'🛑 已暂停' if self.db.is_paused() else '🟢 运行中'}</b>\n"
-                f"子账号净值: <b>{acc.total_margin_balance:.2f} USDT</b> (高水位 {peak:.2f}U | 回撤 {dd*100:.2f}% / 熔断 {self._max_dd_breaker_pct()*100:.0f}%)\n"
-                f"定仓基数: {cap_lbl} | 单笔风险: {float(self.settings['capital'].get('risk_per_trade', 0.0143))*100:.2f}% | 持仓: {len(self.db.get_open_positions())}/{self.strategy.max_slots} 槽\n"
+                f"子账号总资产: <b>{acc.total_margin_balance:.2f} USDT</b> | 定仓基数: {cap_lbl}\n"
+                f"单位净值 NAV: <b>{nav_st.nav:.4f}</b> (高点 {nav_st.peak_nav:.4f} | 真实回撤 {nav_st.dd_pct*100:.2f}% / 熔断 {self._max_dd_breaker_pct()*100:.0f}%)\n"
+                f"累计净投入本金: {nav_st.net_principal:.2f}U | 累计策略盈亏: <b>{nav_st.cum_strategy_pnl:+.2f}U</b>\n"
+                f"单笔风险: {float(self.settings['capital'].get('risk_per_trade', 0.0143))*100:.2f}% | 持仓: {len(self.db.get_open_positions())}/{self.strategy.max_slots} 槽\n"
                 f"最近 4H 扫描: {self.db.get_state('last_post_close_date', '未运行')}"
             )
             return "STATUS"
@@ -693,6 +715,42 @@ class CryptoBotEngine:
             ym = parts[1].strip() if len(parts) > 1 else None
             self.notifier.send_message(self.format_monthly_report(ym))
             return "MONTHLY"
+        if cmd in ("/deposit", "/withdraw"):
+            parts = text.split(maxsplit=2)
+            if len(parts) < 2:
+                self.notifier.send_message(f"用法: <code>{cmd} 1000 [备注]</code>")
+                return "FLOW_HELP"
+            try:
+                raw_amt = float(parts[1])
+                if raw_amt <= 0:
+                    raise ValueError("金额必须大于 0")
+                signed_amt = raw_amt if cmd == "/deposit" else -raw_amt
+                note = parts[2].strip() if len(parts) > 2 else "Telegram手动登记"
+                res = apply_manual_capital_flow(self.db, self.broker, self.mode, signed_amt, note=note)
+                d_txt = "转入" if signed_amt > 0 else "转出"
+                self.notifier.send_message(
+                    f"💵 <b>[SOP_Crypto_v7 资金流水已登记]</b>\n"
+                    f"类型: {d_txt} <b>{res['amount_usdt']:+.2f}U</b> ({html.escape(note)})\n"
+                    f"当前总净值: <b>{res['equity_after']:.2f}U</b> | 单位净值 NAV: <b>{res['nav']:.4f}</b>\n"
+                    f"累计净投入本金: {res['net_principal']:.2f}U（下笔新信号将自动按最新净值缩放开仓）"
+                )
+                return "DEPOSIT" if signed_amt > 0 else "WITHDRAW"
+            except Exception as exc:
+                self.notifier.send_message(f"❌ [SOP_Crypto_v7] 登记失败: {html.escape(str(exc))}")
+                return "FLOW_ERROR"
+        if cmd == "/flows":
+            flows = self.db.get_recent_capital_flows(10)
+            if not flows:
+                self.notifier.send_message("📭 [SOP_Crypto_v7] 暂无外部资金转入/转出记录。")
+            else:
+                lines = [f"💵 <b>[SOP_Crypto_v7 最近资金流水 ({len(flows)} 笔)]</b>"]
+                for fl in flows:
+                    lines.append(
+                        f"• {fl['flow_date']} <b>{float(fl['amount_usdt']):+.2f} {fl['asset']}</b> "
+                        f"[{fl['source']}] NAV={float(fl['nav_before']):.4f} {html.escape(str(fl['note']))}"
+                    )
+                self.notifier.send_message("\n".join(lines))
+            return "FLOWS"
         if cmd == "/flatten":
             pos_map = self.db.get_open_positions()
             if not pos_map:
@@ -711,7 +769,9 @@ class CryptoBotEngine:
                 "🪙 <b>SOP_Crypto_v7 远程指令</b>\n"
                 "/status — 查看净值、回撤、复利基数与状态\n"
                 "/positions — 查看当前多空持仓与止损/止盈\n"
-                "/monthly [YYYY-MM] — 月度归因与止损滑点监控\n"
+                "/monthly [YYYY-MM] — 月度本金/盈亏双维度归因与滑点监控\n"
+                "/deposit <金额> / /withdraw <金额> — 手动登记出入金\n"
+                "/flows — 查看最近外部资金划转流水\n"
                 "/pause / /resume — 暂停或恢复新开仓\n"
                 "/flatten — 二次确认一键全平全部加密持仓"
             )

@@ -93,3 +93,11 @@ class BrokerAdapter(ABC):
     @abstractmethod
     def cancel_all_orders(self, symbol: str) -> None:
         """撤销某合约全部活动挂单（用于引擎 B 单侧成交后清残单）。"""
+
+    def get_capital_flows(self, start_time_ms: Optional[int] = None) -> List[Dict]:
+        """拉取外部出入金/划转流水（可选实现，默认空列表以兼容模拟与测试适配器）。"""
+        return []
+
+    def get_funding_income(self, start_time_ms: Optional[int] = None) -> List[Dict]:
+        """拉取交易所真实资金费率收支流水（可选实现，默认空列表）。"""
+        return []
