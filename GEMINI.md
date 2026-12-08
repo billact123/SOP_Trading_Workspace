@@ -61,7 +61,7 @@
   - `forensics_002046_t3_analysis.md`：`002046` 国机精工 7–8 月连环 `[T3]` 接飞刀尸检与 `[T3]` 三重防线验证报告
   - `tradingview_test1_analysis.md`：指标体系拆解、信号颜色与周期权重说明
   - `walkthrough.md`：`v3` A/B 测试实盘对比与 2026-12-01~02 统一收尾记录
-  - `images/`：`test3_v3c_templates_overview.png`、`test3_v3c_alerts_verified.png`、`test3_v3c_clean_overview.png`、`test3_v3c_clean_polished.png`、`test3_20261201_alerts_verified.png`、`test3_20261201_v21_alerts_verified.png`、**`test3_20261202_unified_verified.png`**、**`test4_v4_btcusdt_verified_20261202.png`**、**`test4_v5_alerts_verified_20261203.png`**、**`test4_v6_verified_20261203.png`**、**`test4_v6_alerts_verified_20261203.png`**、**`test4_us_v4_b15_verified_20261208.png`**、**`test4_crypto_v7_alerts_verified_20261208.png`**
+  - `images/`：`test3_v3c_templates_overview.png`、`test3_v3c_alerts_verified.png`、`test3_v3c_clean_overview.png`、`test3_v3c_clean_polished.png`、`test3_20261201_alerts_verified.png`、`test3_20261201_v21_alerts_verified.png`、**`test3_20261202_unified_verified.png`**、**`test4_v4_btcusdt_verified_20261202.png`**、**`test4_v5_alerts_verified_20261203.png`**、**`test4_v6_verified_20261203.png`**、**`test4_v6_alerts_verified_20261203.png`**、**`test4_us_v4_b15_verified_20261208.png`**、**`test4_crypto_v7_alerts_verified_20261208.png`**、**`test4_v4_us_and_v7_crypto_alerts_verified_20261208.png`**
 - `backtest/` — 本地零第三方依赖回测引擎
   - **加密永续 `SOP_Crypto_v7 → V8` 消融与 A / B / C 综合大 PK（2026-12-07，Windows PowerShell 5.1 + 内联 C#）**：`fetch_crypto_v8_audit_data.ps1`、`fetch_paxg_4h.ps1`、`run_backtest_crypto_v8_ablation.ps1`、`run_backtest_crypto_v8_cert.ps1`、`run_backtest_crypto_abc_pk.ps1`、`results_crypto_v8_*.json`、`results_crypto_abc_pk.json`、`data/crypto_v8_audit/`（核心 6 币真实 8H 历史资金费率 + 10 老币 2017–2021 4H 盲测集 + 币安 `PAXGUSDT` 4H 现货）
   - **加密永续 `SOP_Crypto_v7`（`4H` 双引擎）5.9 年 `1D` vs `4H` PK 与五重反过拟合门禁认证（2026-12-07，Windows PowerShell 5.1 + 内联 C#）**：`run_backtest_crypto_1d_vs_4h.ps1`、`results_crypto_1d_vs_4h.json`（证伪加密 `1D` `p>0.07`）、`run_backtest_crypto_v7_short_upgrade.ps1`、`results_crypto_v7_short_upgrade.json`（多空均衡解剖与周末新开仓 `-10R` 排雷）、`run_backtest_crypto_v7_cert.ps1`、`results_crypto_v7_cert.json`（正式冠军 **`V7_VOL12_NOWKND`**：`V6+ADX25` + `DC40 放量≥1.2×` + 屏蔽周末新开仓，核心 6 币 `+623.0%` / 年化 `44.9%` / 回撤 `20.71%` / 因子 `1.61` / 夏普 `1.44` / 严苛费率 `+493.7%` / 全 10 币泛化 `+970.1%` / 6 年全正 / `p=0.0002`）
@@ -82,7 +82,7 @@
 
 | 布局名称 | URL | 角色与操作红线 |
 | :--- | :--- | :--- |
-| **`测试版4`** | `https://www.tradingview.com/chart/ckt1ey0k/` | **2026-12-08 同步升级为 `SOP 美股v4` (`SOP_US_v4 核卫B1.5%`, `b15_core_mode=true`) 前台看盘工作台**，与东京 VPS `B 1.5%` 完全对齐（保存于 `NASDAQ:NVDA` `1D`，`Autosave = OFF`，0 报错；**隐藏保留** `SOP 美股v3B`、`SOP 美股v3`、`SOP v6 自适应`、`SOP v5 智选`、`SOP v4 极简`；配套 34 只官方美股/正向 ETF 观察池 **`SOP 美股v4`**；现网 6 条加密 4H 单标的预警已于 2026-12-08 升级为 **`SOP 加密v7` (`[v7加密]`)**，所有旧观察池与 `v3C`/`v2.1` 预警原样保留）。 |
+| **`测试版4`** | `https://www.tradingview.com/chart/ckt1ey0k/` | **2026-12-08 同步升级为 `SOP 美股v4` (`SOP_US_v4 核卫B1.5%`, `b15_core_mode=true`) 前台看盘工作台**，与东京 VPS `B 1.5%` 完全对齐（保存于 `NASDAQ:NVDA` `1D`，`Autosave = OFF`，0 报错；**隐藏保留** `SOP 美股v3B`、`SOP 美股v3`、`SOP v6 自适应`、`SOP v5 智选`、`SOP v4 极简`；配套 34 只官方美股/正向 ETF 观察池 **`SOP 美股v4`**；现网全账号服务器预警已精简统一为 **7 条 `Active` 预警**：`1` 条美股 `1D` 观察池预警 **`[v4美股] SOP 美股v4 [1D] - SOP 美股v4`** + `6` 条加密 `4H` 单标的预警 **`[v7加密] ...`**，所有旧观察池与 `测试版3` 模板原样保留）。 |
 | **`测试版3`** | `https://www.tradingview.com/chart/DCIeXyPA/` | **加密/美股 `v3C` 看盘与预警工作台**（双屏：左 `4H` / 右 `1D`，2026-12-02 凌晨已完成 `SOP v3C 极简 v28` 前后台统一保存：`SRMTF 极速`, `EMA/MA`, `TLPv27.0`, **`SOP v3C 极简` (`v28`)** 与隐藏保留的 `SOP v3C 温和` + 3 副图）。 |
 | **`A股版本1`** | `https://cn.tradingview.com/chart/M6w6lgSp/` | **A股策略迭代与双版本对比工作台**（双屏：左 `2H` 执行 + 右 `1D` 宏观，当前保存于 `SZSE:002466`，两侧并列挂载 `SOP A股v1` + `SOP A股v1B` + `SRMTF`, `EMA/MA`, `TLPv27.0` + 3 副图，0 报错）。 |
 | **`测试版2`** | `https://www.tradingview.com/chart/BqVPeGYG/` | 生产稳定版 (`v2.1`)，**未经用户明确指令禁止打开或修改**。 |
@@ -106,24 +106,19 @@
 - **部署形态**：东京轻量服务器物理隔离独立双容器（`sop-crypto-v7-bot` + `8081` 端口只读看板 `sop-crypto-v7-web`，独立加密 Telegram Bot、独立 SQLite `bot/data_crypto/sop_crypto.db`、独立 `bot/.env.crypto` & `bot/.env.crypto.web`，与美股双容器零耦合）；`inspect_crypto` 6 核永续实盘探测全 `TRADING`、`scan_4h --dry-run` 正常、`pytest bot/tests/test_crypto_v7_parity.py` 容器内全过、独立 Telegram `/status` 与 `:8081` 看板均已验收通过。
 - **当前运行参数**：`mode: "paper"`、`paper_initial_equity=7000.0`、`capital_cap_usdt=0.0`（任意资金无上限全额自动复利）、`risk_per_trade=0.0143`、`max_single_notional_pct=0.714`、`max_total_leverage=3.0`、`dd_warn_pct=0.35`、`max_dd_breaker_pct=0.40`、连续 30 笔止损均滑点 `>0.30%` 告警；UTC `4H` 收盘后自动扫描 + `15m` 对账巡检 + 每日 `00:00 UTC` 报平安。
 
-### `测试版4`（`ckt1ey0k`）与加密主力 6 条 `4H` 预警（2026-12-08 核验）
+### `测试版4`（`ckt1ey0k`）与全账号现网 7 条统一预警（2026-12-08 核验）
 - **布局与指标**：单屏前台已同步为 **`SOP 美股v4` (`SOP_US_v4 核卫B1.5%`, `b15_core_mode=true`)**，与东京 VPS `B 1.5%` 实盘口径完全一致（消除双云端代差，保存于 `NASDAQ:NVDA` `1D`，`Autosave = OFF`，0 报错，配套 34 只官方观察池 **`SOP 美股v4`**）；**隐藏保留** `SOP 美股v3B`、`SOP 美股v3`、`SOP v6 自适应`、`SOP v5 智选`、`SOP v4 极简`。云端 Personal Scripts 已新增 **`SOP 加密v7 (4H双引擎多空)`**（0 报错）。
-- **观察池与服务器预警（`Notify in app=ON`, `Webhook=OFF`）**：
-  - **加密主力 6 条 `Active` 独立 `4H` 预警（2026-12-08 已全面由 `[v6加密]` 升级为 `[v7加密]`，驱动脚本 `SOP 加密v7 (4H双引擎多空)`，`Any alert() function call`）**：`[v7加密] BTCUSDT.P 4H - SOP 加密v7`、`[v7加密] ETHUSDT.P 4H - SOP 加密v7`、`[v7加密] SOLUSDT.P 4H - SOP 加密v7`、`[v7加密] BNBUSDT.P 4H - SOP 加密v7`、`[v7加密] LINKUSDT.P 4H - SOP 加密v7`、`[v7加密] SUIUSDT.P 4H - SOP 加密v7`（与东京 VPS `sop-crypto-v7-bot` 100% 同频，不占用账号 5 条观察列表预警上限；原 6 条 `[v6加密]` 预警已清理）。
-  - **手动观察池（暂不建自动化预警）**：`SOP v5-美股主力`（10 只）与 `SOP v5-美股基金`（5 只）保持原列表留作人工参考，原 21 条旧 `[v5*]` 服务器预警已全部清理。
+- **全账号现网服务器预警（共 `7` 条 `Active` / `0` 条暂停，均 `Notify in app=ON`, `Webhook=OFF`，观察列表预警配额 `1 / 5`）**：
+  - **美股主力 1 条 `Active` `1D` 观察列表预警（2026-12-08 新建，驱动脚本 `SOP 美股v4`，`Any alert() function call`）**：**`[v4美股] SOP 美股v4 [1D] - SOP 美股v4`**（覆盖 34 只官方美股/正向 ETF 观察池 **`SOP 美股v4`**，与东京 VPS `sop-us-v4-bot` `B 1.5%` 100% 同频）。
+  - **加密主力 6 条 `Active` 独立 `4H` 单标的预警（2026-12-08 已由 `[v6加密]` 升级为 `[v7加密]`，驱动脚本 `SOP 加密v7 (4H双引擎多空)`，`Any alert() function call`）**：`[v7加密] BTCUSDT.P 4H - SOP 加密v7`、`[v7加密] ETHUSDT.P 4H - SOP 加密v7`、`[v7加密] SOLUSDT.P 4H - SOP 加密v7`、`[v7加密] BNBUSDT.P 4H - SOP 加密v7`、`[v7加密] LINKUSDT.P 4H - SOP 加密v7`、`[v7加密] SUIUSDT.P 4H - SOP 加密v7`（与东京 VPS `sop-crypto-v7-bot` 100% 同频）。
+  - **旧预警清理说明**：按用户 2026-12-08 指令，原 6 条 `v3C` 预警与 7 条 `Stopped manually` `v2.1/v2` 历史预警已全部清空；`测试版3` 布局、3 个星标 `v3C` 模板、`测试版2` 布局、全部 Pine 脚本与历史观察池均原样保留。
+  - **手动观察池（暂不建自动化预警）**：`SOP v5-美股主力`（10 只）与 `SOP v5-美股基金`（5 只）保持原列表留作人工参考。
 
-### 加密 / 美股 `v3C` 现网模板与预警（2026-12-02 `v28` 统一核验）
+### 加密 / 美股 `v3C` 已归档模板（`测试版3` 保留，旧预警已按指令清空）
 - **已保存并收藏星标的 3 个指标模板**（均含 `SRMTF 极速` `Chart`、关闭 `Remember Symbol` 与 `Remember Interval`）：
-  - **`SOP v3C 加密实盘`**（对应加密 **`4H`** 预警）：`SOP v3C 温和` (`加密 (4H/1D)`, `极简防雷`, `降级为 [T3]`, `允许空头=ON`)。
-  - **`SOP v3C 加密1D极简`**（对应加密 **`1D`** 预警）：`SOP v3C 极简` **`v28`** (`加密 (4H/1D)`, `极简执行=ON`, `严格同向`, `均线顺排=ON`, `屏蔽周末=OFF`, `极简防雷`, `允许空头=ON`)。
-  - **`SOP v3C 美股实盘`**（对应美股 **`4H/1D`** 预警与 `测试版3` 前台左右双屏）：`SOP v3C 极简` **`v28`** (`美股永续 24x7 (4H/1D)`, `极简执行=ON`, `严格同向`, `均线顺排=ON`, `屏蔽周末新开仓信号=ON`, `极简防雷`, `允许空头=ON`)。
-- **当前 6 条生效中 (`Active`) 服务器预警**（均开启 `Notify in app`、关闭 `Webhook URL`，自选观察列表配额 `4 / 5`）：
-  1. **`出海游-美股USDT [4H] - SOP v3C极简预警`** — `出海游-美股USDT` | `4h` | **`SOP v3C 极简` `v28`**（`美股永续 24x7` + `严格同向` + `均线顺排` + `屏蔽周末`）
-  2. **`QQQUSDT [4H] - SOP v3C极简预警（美股）`** — `BINANCE:QQQUSDT.P` | `4h` | **`SOP v3C 极简` `v28`**（同上）
-  3. **`QQQUSDT 1D - SOP v3C极简预警（美股宏观）`** — `BINANCE:QQQUSDT.P` | `1D` | **`SOP v3C 极简` `v28`**（同上）
-  4. **`BTCUSDT 1D - SOP v3C极简预警 (加密宏观)`** — `BINANCE:BTCUSDT` | `1D` | **`SOP v3C 极简` `v28`**（`加密 (4H/1D)` + `严格同向` + `均线顺排` + `屏蔽周末=OFF`）
-  5. **`出海游-加密USDT [4H] - SOP v3C预警`** — `出海游-加密USDT` | `4h` | **`SOP v3C 温和`** (`加密 (4H/1D)` · `降级为 [T3]`)
-  6. **`BTCUSDT 4H - SOP v3C预警 (加密)`** — `BINANCE:BTCUSDT` | `4h` | **`SOP v3C 温和`** (`加密 (4H/1D)` · `降级为 [T3]`)
+  - **`SOP v3C 加密实盘`**（对应加密 `4H`）：`SOP v3C 温和` (`加密 (4H/1D)`, `极简防雷`, `降级为 [T3]`, `允许空头=ON`)。
+  - **`SOP v3C 加密1D极简`**（对应加密 `1D`）：`SOP v3C 极简` **`v28`** (`加密 (4H/1D)`, `极简执行=ON`, `严格同向`, `均线顺排=ON`, `屏蔽周末=OFF`, `极简防雷`, `允许空头=ON`)。
+  - **`SOP v3C 美股实盘`**（对应美股 `4H/1D` 与 `测试版3` 前台左右双屏）：`SOP v3C 极简` **`v28`** (`美股永续 24x7 (4H/1D)`, `极简执行=ON`, `严格同向`, `均线顺排=ON`, `屏蔽周末新开仓信号=ON`, `极简防雷`, `允许空头=ON`)。
 
 ### A股对比实验配置（`A股版本1` 双屏，暂未建预警与模板）
 - **`SOP A股v1`**（`Top Right` 看板）与 **`SOP A股v1B`**（`Bottom Right` 看板，**方案 B**：`A股精简防雷`、超宽止损 `12%` 与 `MACD-V<-50` 深空死叉直接屏蔽、`R逆底 = OFF`、`C` 需金叉或底背离、标签下移至 `low - atr14 * 2.1`）。
