@@ -87,6 +87,7 @@ var float  pos_entry   = na
 var float  pos_sl      = na
 var float  pos_tp      = na
 var float  pos_peak    = na
+var float  pos_init_sd = na
 var int    last_sig_bi = -999
 
 // 待执行的次根开盘挂单（1:1 对齐回测：收盘确认 → 次根开盘成交）
@@ -95,22 +96,26 @@ var string pend_eng    = ""
 var float  pend_sl     = na
 var float  pend_atr    = na
 
-bool exited_now   = false
-string exit_label = ""
-float exit_px_val = na
-bool trail_moved  = false
-float old_sl_val  = na
+bool exited_now    = false
+string exit_label  = ""
+float exit_px_val  = na
+float exit_ent_val = na
+float exit_r_val   = na
+bool exit_is_win   = false
+bool trail_moved   = false
+float old_sl_val   = na
 
 // 1) 若上一根收盘确认了信号，在本根开盘成交
 if pend_dir != 0 and pos_dir == 0
     dist_open = pend_dir == 1 ? (open - pend_sl) : (pend_sl - open)
     if dist_open > 0 and dist_open >= 0.5 * pend_atr and dist_open <= 5.0 * pend_atr
-        pos_dir   := pend_dir
-        pos_eng   := pend_eng
-        pos_entry := open
-        pos_sl    := pend_sl
-        pos_tp    := pend_eng == "V6" ? (pend_dir == 1 ? open + v6_tp_r * dist_open : open - v6_tp_r * dist_open) : na
-        pos_peak  := open
+        pos_dir     := pend_dir
+        pos_eng     := pend_eng
+        pos_entry   := open
+        pos_sl      := pend_sl
+        pos_tp      := pend_eng == "V6" ? (pend_dir == 1 ? open + v6_tp_r * dist_open : open - v6_tp_r * dist_open) : na
+        pos_peak    := open
+        pos_init_sd := dist_open
     pend_dir := 0
     pend_eng := ""
     pend_sl  := na
@@ -119,25 +124,33 @@ if pend_dir != 0 and pos_dir == 0
 // 2) 持仓管理（盘中止损优先 → 止盈 → DC40 收盘追踪移损）
 if pos_dir == 1
     if open <= pos_sl or low <= pos_sl
-        exit_px_val := open <= pos_sl ? open : pos_sl
-        exited_now  := true
-        exit_label  := pos_eng + " 多头止损"
-        pos_dir   := 0
-        pos_eng   := ""
-        pos_entry := na
-        pos_sl    := na
-        pos_tp    := na
-        pos_peak  := na
+        exit_px_val  := open <= pos_sl ? open : pos_sl
+        exit_ent_val := pos_entry
+        exit_r_val   := (not na(pos_init_sd) and pos_init_sd > 0) ? (exit_px_val - pos_entry) / pos_init_sd : -1.0
+        exit_is_win  := exit_px_val > pos_entry
+        exited_now   := true
+        exit_label   := exit_is_win ? ("✅ " + pos_eng + " 多头追踪止盈") : ("❌ " + pos_eng + " 多头止损")
+        pos_dir     := 0
+        pos_eng     := ""
+        pos_entry   := na
+        pos_sl      := na
+        pos_tp      := na
+        pos_peak    := na
+        pos_init_sd := na
     else if not na(pos_tp) and (open >= pos_tp or high >= pos_tp)
-        exit_px_val := open >= pos_tp ? open : pos_tp
-        exited_now  := true
-        exit_label  := "V6 多头止盈(+1.15R)"
-        pos_dir   := 0
-        pos_eng   := ""
-        pos_entry := na
-        pos_sl    := na
-        pos_tp    := na
-        pos_peak  := na
+        exit_px_val  := open >= pos_tp ? open : pos_tp
+        exit_ent_val := pos_entry
+        exit_r_val   := (not na(pos_init_sd) and pos_init_sd > 0) ? (exit_px_val - pos_entry) / pos_init_sd : v6_tp_r
+        exit_is_win  := true
+        exited_now   := true
+        exit_label   := "✅ V6 多头止盈"
+        pos_dir     := 0
+        pos_eng     := ""
+        pos_entry   := na
+        pos_sl      := na
+        pos_tp      := na
+        pos_peak    := na
+        pos_init_sd := na
     else if pos_eng == "DC" and not na(atr14) and barstate.isconfirmed
         pos_peak := math.max(pos_peak, high)
         cand_sl = pos_peak - dc_trail_atr * atr14
@@ -147,25 +160,33 @@ if pos_dir == 1
             trail_moved := true
 else if pos_dir == -1
     if open >= pos_sl or high >= pos_sl
-        exit_px_val := open >= pos_sl ? open : pos_sl
-        exited_now  := true
-        exit_label  := pos_eng + " 空头止损"
-        pos_dir   := 0
-        pos_eng   := ""
-        pos_entry := na
-        pos_sl    := na
-        pos_tp    := na
-        pos_peak  := na
+        exit_px_val  := open >= pos_sl ? open : pos_sl
+        exit_ent_val := pos_entry
+        exit_r_val   := (not na(pos_init_sd) and pos_init_sd > 0) ? (pos_entry - exit_px_val) / pos_init_sd : -1.0
+        exit_is_win  := exit_px_val < pos_entry
+        exited_now   := true
+        exit_label   := exit_is_win ? ("✅ " + pos_eng + " 空头追踪止盈") : ("❌ " + pos_eng + " 空头止损")
+        pos_dir     := 0
+        pos_eng     := ""
+        pos_entry   := na
+        pos_sl      := na
+        pos_tp      := na
+        pos_peak    := na
+        pos_init_sd := na
     else if not na(pos_tp) and (open <= pos_tp or low <= pos_tp)
-        exit_px_val := open <= pos_tp ? open : pos_tp
-        exited_now  := true
-        exit_label  := "V6 空头止盈(+1.15R)"
-        pos_dir   := 0
-        pos_eng   := ""
-        pos_entry := na
-        pos_sl    := na
-        pos_tp    := na
-        pos_peak  := na
+        exit_px_val  := open <= pos_tp ? open : pos_tp
+        exit_ent_val := pos_entry
+        exit_r_val   := (not na(pos_init_sd) and pos_init_sd > 0) ? (pos_entry - exit_px_val) / pos_init_sd : v6_tp_r
+        exit_is_win  := true
+        exited_now   := true
+        exit_label   := "✅ V6 空头止盈"
+        pos_dir     := 0
+        pos_eng     := ""
+        pos_entry   := na
+        pos_sl      := na
+        pos_tp      := na
+        pos_peak    := na
+        pos_init_sd := na
     else if pos_eng == "DC" and not na(atr14) and barstate.isconfirmed
         pos_peak := math.min(pos_peak, low)
         cand_sl = pos_peak + dc_trail_atr * atr14
@@ -217,7 +238,8 @@ if barstate.isconfirmed and (sig_long_v6 or sig_short_v6 or sig_long_dc or sig_s
 plot(show_ema200 ? ema200 : na, "4H EMA200", color=color.new(#f59e0b, 20), linewidth=2)
 plot(show_dc_band ? hh40 : na, "DC40 上轨", color=color.new(#22c55e, 60), linewidth=1)
 plot(show_dc_band ? ll40 : na, "DC40 下轨", color=color.new(#ef4444, 60), linewidth=1)
-plot(pos_dir != 0 ? pos_sl : na, "当前止损线", color=color.new(#ef4444, 0), style=plot.style_linebr, linewidth=2)
+bool sl_in_profit = pos_dir != 0 and not na(pos_sl) and not na(pos_entry) and ((pos_dir == 1 and pos_sl > pos_entry) or (pos_dir == -1 and pos_sl < pos_entry))
+plot(pos_dir != 0 ? pos_sl : na, "当前止损/追踪轨", color=sl_in_profit ? color.new(#22c55e, 0) : color.new(#ef4444, 0), style=plot.style_linebr, linewidth=2)
 plot(pos_dir != 0 and not na(pos_tp) ? pos_tp : na, "V6 固定止盈线", color=color.new(#22c55e, 0), style=plot.style_linebr, linewidth=2)
 
 if sig_long_v6
@@ -230,7 +252,9 @@ if sig_short_dc
     label.new(bar_index, high + 0.6 * atr14, "DC40 放量空\n损=" + str.tostring(sig_sl_px, format.mintick), style=label.style_label_down, color=#9333ea, textcolor=color.white, size=size.small)
 
 if exited_now
-    label.new(bar_index, exit_px_val, exit_label + "\n@" + str.tostring(exit_px_val, format.mintick), style=label.style_label_left, color=color.new(#475569, 15), textcolor=color.white, size=size.tiny)
+    r_txt = (exit_r_val >= 0 ? "+" : "") + str.tostring(exit_r_val, "0.00") + "R"
+    ent_s = not na(exit_ent_val) ? (str.tostring(exit_ent_val, format.mintick) + " → ") : ""
+    label.new(bar_index, exit_px_val, exit_label + " (" + r_txt + ")\n" + ent_s + str.tostring(exit_px_val, format.mintick), style=label.style_label_left, color=exit_is_win ? color.new(#15803d, 8) : color.new(#b91c1c, 8), textcolor=color.white, size=size.tiny)
 
 // ── 手机预警推送 ─────────────────────────────────────────────────────────────
 if enable_alerts and barstate.isconfirmed
