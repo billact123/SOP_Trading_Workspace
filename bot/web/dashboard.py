@@ -134,11 +134,13 @@ def render_dashboard_html(overview: Dict[str, Any], logs: List[str]) -> str:
     pos_row_parts: List[str] = []
     for p in pos_list:
         is_core = str(p.get("engine", "")) == "CORE"
+        d_val = int(p.get("direction", 1) or 1)
+        dir_badge = "" if is_core else (" 多" if d_val >= 0 else " 空")
         sl_txt = "宏观三态盾" if is_core else f"{float(p['cur_sl']):.2f}"
         tp_txt = "核卫扫入" if is_core else (f"{float(p['tp_price']):.2f}" if p.get("tp_price") is not None else "追踪")
         pos_row_parts.append(
             f"<tr><td>{html.escape(str(p['symbol']))}</td><td>{html.escape(str(p['cn_name']))}</td>"
-            f"<td>{html.escape(str(p['engine']))}</td><td>{float(p['qty']):.4f}</td>"
+            f"<td>{html.escape(str(p['engine']))}{dir_badge}</td><td>{float(p['qty']):.4f}</td>"
             f"<td>{float(p['entry_price']):.2f}</td><td>{sl_txt}</td>"
             f"<td>{tp_txt}</td><td>{int(p['hold_days'])}天</td></tr>"
         )
@@ -160,10 +162,11 @@ def render_dashboard_html(overview: Dict[str, Any], logs: List[str]) -> str:
     ) or '<tr><td colspan="6" class="muted">暂无历史成交</td></tr>'
 
     log_txt = html.escape("\n".join(logs)) if logs else "暂无运行日志"
+    dash_title = os.getenv("DASHBOARD_TITLE", "🛡️ SOP_US_v4 核卫全自动版（B 1.5% 档）只读监控看板")
 
     return f"""<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SOP_US_v4 只读监控看板</title>
+<title>{html.escape(dash_title)}</title>
 <style>
 body{{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#0b1120;color:#e2e8f0;margin:0;padding:16px}}
 .wrap{{max-width:1100px;margin:0 auto}} .grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:16px}}
@@ -173,7 +176,7 @@ h2{{font-size:16px;margin:18px 0 8px;color:#38bdf8}} table{{width:100%;border-co
 th,td{{padding:8px 10px;border-bottom:1px solid #1f2937;text-align:left}} th{{background:#1e293b;color:#cbd5e1}}
 pre{{background:#0f172a;padding:12px;border-radius:8px;overflow:auto;max-height:260px;font-size:12px;color:#cbd5e1}}
 </style></head><body><div class="wrap">
-<h1 style="font-size:20px;margin:0 0 12px">🛡️ SOP_US_v4 核卫全自动版（B 1.5% 档）只读监控看板</h1>
+<h1 style="font-size:20px;margin:0 0 12px">{html.escape(dash_title)}</h1>
 <div class="grid">
   <div class="card"><div class="muted">系统状态</div><div class="kpi">{'🛑 已暂停' if paused else '🟢 运行中'}</div><div class="muted">只读隔离 · 无下单权限</div></div>
   <div class="card"><div class="muted">账户净值 / 回撤</div><div class="kpi">{float(latest_eq.get('real_equity', 0.0)):.2f} U</div><div class="muted">回撤 {float(latest_eq.get('dd_pct', 0.0)):.2f}% | 杠杆 {float(latest_eq.get('leverage', 0.0)):.2f}x</div></div>

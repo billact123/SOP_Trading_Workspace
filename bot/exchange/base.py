@@ -61,6 +61,7 @@ class BrokerAdapter(ABC):
         pull_tp_r: float = 2.5,
         sl_working_type: str = "CONTRACT_PRICE",
         sl_price_protect: bool = True,
+        direction: int = 1,
     ) -> ExecutionResult:
         """保护性限价开仓 + 0.5 秒内挂交易所原生止损/止盈单（挂损3次失败立即市价自救平仓）。"""
 
@@ -74,6 +75,7 @@ class BrokerAdapter(ABC):
         spec: ContractSpec,
         sl_working_type: str = "CONTRACT_PRICE",
         sl_price_protect: bool = True,
+        direction: int = 1,
     ) -> ExecutionResult:
         """引擎 A 追踪止损原子上移：防 -2021 前置校验 + 严格先挂新单再撤旧单。"""
 
@@ -84,6 +86,7 @@ class BrokerAdapter(ABC):
         pos_qty: float,
         spec: ContractSpec,
         exit_slippage_pct: float = 0.0015,
+        direction: int = 1,
     ) -> ExecutionResult:
         """引擎 C 条件平仓：先撤止损单 → 保护性限价平仓 → 残仓市价清零。"""
 

@@ -1,0 +1,11 @@
+# SOP_Crypto_v7（V7_VOL12_NOWKND）死锁核心 6 主流币 U 本位永续观察池
+# 严格审计红线：严禁盲目扩入暴雷山寨币，仅交易以下 6 只币安顶级流动性主流永续
+benchmark_symbol: "BTCUSDT"
+
+symbols:
+  - { symbol: "BTCUSDT", cn_name: "比特币", category: "crypto_core" }
+  - { symbol: "ETHUSDT", cn_name: "以太坊", category: "crypto_core" }
+  - { symbol: "SOLUSDT", cn_name: "索拉纳", category: "crypto_core" }
+  - { symbol: "BNBUSDT", cn_name: "币安币", category: "crypto_core" }
+  - { symbol: "LINKUSDT", cn_name: "Chainlink", category: "crypto_core" }
+  - { symbol: "SUIUSDT", cn_name: "Sui", category: "crypto_core" }

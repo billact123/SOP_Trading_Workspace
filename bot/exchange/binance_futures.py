@@ -196,6 +196,27 @@ class BinanceFuturesAdapter(BrokerAdapter):
         data = self._public_get("/fapi/v1/ticker/price", {"symbol": symbol})
         return float(data["price"])
 
+    def get_klines(self, symbol: str, interval: str = "4h", limit: int = 500) -> List[Dict[str, Any]]:
+        """拉取币安永续 K 线（返回标准化字典列表，含 open_time_ms / close_time_ms / OHLCV）。"""
+        raw = self._public_get(
+            "/fapi/v1/klines",
+            {"symbol": symbol, "interval": interval, "limit": min(1500, max(10, int(limit)))},
+        )
+        out: List[Dict[str, Any]] = []
+        for row in raw:
+            out.append(
+                {
+                    "open_time_ms": int(row[0]),
+                    "open": float(row[1]),
+                    "high": float(row[2]),
+                    "low": float(row[3]),
+                    "close": float(row[4]),
+                    "volume": float(row[5]),
+                    "close_time_ms": int(row[6]),
+                }
+            )
+        return out
+
     # --- 账户与持仓 ---
     def get_account_snapshot(self) -> AccountSnapshot:
         acc = self._signed_request("GET", "/fapi/v2/account")
@@ -247,7 +268,7 @@ class BinanceFuturesAdapter(BrokerAdapter):
                 raise
         self._signed_request("POST", "/fapi/v1/leverage", {"symbol": symbol, "leverage": leverage})
 
-    # --- 原子保护性开仓 / 改止损 / 平仓 ---
+    # --- 原子保护性开仓 / 改止损 / 平仓（支持多空双向 direction=1/-1）---
     def _place_stop_loss_with_retry(
         self,
         symbol: str,
@@ -257,7 +278,9 @@ class BinanceFuturesAdapter(BrokerAdapter):
         working_type: str,
         price_protect: bool,
         max_retry: int = 3,
+        direction: int = 1,
     ) -> str:
+        close_side = "SELL" if direction >= 0 else "BUY"
         last_err: Optional[Exception] = None
         for attempt in range(1, max_retry + 1):
             try:
@@ -266,7 +289,7 @@ class BinanceFuturesAdapter(BrokerAdapter):
                     "/fapi/v1/order",
                     {
                         "symbol": symbol,
-                        "side": "SELL",
+                        "side": close_side,
                         "type": "STOP_MARKET",
                         "quantity": self._fmt(qty, spec.step_size),
                         "stopPrice": self._fmt(stop_price, spec.tick_size),
@@ -283,13 +306,14 @@ class BinanceFuturesAdapter(BrokerAdapter):
                 time.sleep(0.3 * attempt)
         raise RuntimeError(f"挂止损单连续{max_retry}次失败: {last_err}")
 
-    def _emergency_market_flatten(self, symbol: str, qty: float, spec: ContractSpec) -> None:
+    def _emergency_market_flatten(self, symbol: str, qty: float, spec: ContractSpec, direction: int = 1) -> None:
+        close_side = "SELL" if direction >= 0 else "BUY"
         self._signed_request(
             "POST",
             "/fapi/v1/order",
             {
                 "symbol": symbol,
-                "side": "SELL",
+                "side": close_side,
                 "type": "MARKET",
                 "quantity": self._fmt(qty, spec.step_size),
                 "reduceOnly": "true",
@@ -309,14 +333,18 @@ class BinanceFuturesAdapter(BrokerAdapter):
         pull_tp_r: float = 2.5,
         sl_working_type: str = "CONTRACT_PRICE",
         sl_price_protect: bool = True,
+        direction: int = 1,
     ) -> ExecutionResult:
+        is_long = direction >= 0
+        open_side = "BUY" if is_long else "SELL"
+        close_side = "SELL" if is_long else "BUY"
         filled_qty = 0.0
         avg_price = 0.0
         order_id = ""
 
         for slip in (entry_slippage_pct, retry_slippage_pct):
-            _, ask1 = self.get_book_ticker(symbol)
-            lim_px = ask1 * (1.0 + slip)
+            bid1, ask1 = self.get_book_ticker(symbol)
+            lim_px = ask1 * (1.0 + slip) if is_long else bid1 * (1.0 - slip)
             rem_qty = floor_to_step(qty - filled_qty, spec.step_size)
             if rem_qty < spec.min_qty:
                 break
@@ -325,7 +353,7 @@ class BinanceFuturesAdapter(BrokerAdapter):
                 "/fapi/v1/order",
                 {
                     "symbol": symbol,
-                    "side": "BUY",
+                    "side": open_side,
                     "type": "LIMIT",
                     "timeInForce": "IOC",
                     "quantity": self._fmt(rem_qty, spec.step_size),
@@ -343,16 +371,21 @@ class BinanceFuturesAdapter(BrokerAdapter):
                 break
 
         if filled_qty <= 0:
-            return ExecutionResult(success=False, symbol=symbol, action="OPEN", message="保护性限价买单未成交，放弃不追高")
+            return ExecutionResult(
+                success=False,
+                symbol=symbol,
+                action="OPEN",
+                message=f"保护性限价{'买单' if is_long else '卖单'}未成交，放弃不追单",
+            )
 
         # 0.5 秒内立即挂币安原生止损单；连续 3 次失败则立刻市价平仓自救！
         try:
             sl_oid = self._place_stop_loss_with_retry(
-                symbol, filled_qty, initial_sl, spec, sl_working_type, sl_price_protect, max_retry=3
+                symbol, filled_qty, initial_sl, spec, sl_working_type, sl_price_protect, max_retry=3, direction=direction
             )
         except Exception as exc:
             logger.critical("开仓后挂止损3次失败，立即市价平仓自救 %s: %s", symbol, exc)
-            self._emergency_market_flatten(symbol, filled_qty, spec)
+            self._emergency_market_flatten(symbol, filled_qty, spec, direction=direction)
             return ExecutionResult(
                 success=False,
                 symbol=symbol,
@@ -365,24 +398,34 @@ class BinanceFuturesAdapter(BrokerAdapter):
             )
 
         tp_oid = ""
-        if engine == "B":
-            sd = avg_price - initial_sl
+        if engine in ("B", "V6"):
+            sd = (avg_price - initial_sl) if is_long else (initial_sl - avg_price)
             if sd > 0:
-                tp_px = avg_price + pull_tp_r * sd
-                tp_resp = self._signed_request(
-                    "POST",
-                    "/fapi/v1/order",
-                    {
+                tp_px = (avg_price + pull_tp_r * sd) if is_long else (avg_price - pull_tp_r * sd)
+                if engine == "V6":
+                    tp_params = {
                         "symbol": symbol,
-                        "side": "SELL",
+                        "side": close_side,
+                        "type": "TAKE_PROFIT_MARKET",
+                        "quantity": self._fmt(filled_qty, spec.step_size),
+                        "stopPrice": self._fmt(tp_px, spec.tick_size),
+                        "reduceOnly": "true",
+                        "workingType": sl_working_type,
+                        "priceProtect": "TRUE" if sl_price_protect else "FALSE",
+                        "newClientOrderId": self._cid("TPV", symbol),
+                    }
+                else:
+                    tp_params = {
+                        "symbol": symbol,
+                        "side": close_side,
                         "type": "LIMIT",
                         "timeInForce": "GTC",
                         "quantity": self._fmt(filled_qty, spec.step_size),
                         "price": self._fmt(tp_px, spec.tick_size),
                         "reduceOnly": "true",
                         "newClientOrderId": self._cid("TPB", symbol),
-                    },
-                )
+                    }
+                tp_resp = self._signed_request("POST", "/fapi/v1/order", tp_params)
                 tp_oid = str(tp_resp.get("orderId", ""))
 
         return ExecutionResult(
@@ -394,7 +437,7 @@ class BinanceFuturesAdapter(BrokerAdapter):
             order_id=order_id,
             sl_order_id=sl_oid,
             tp_order_id=tp_oid,
-            message="开仓与原生保护挂单成功",
+            message=f"{'做多' if is_long else '做空'}开仓与原生保护挂单成功",
         )
 
     def replace_stop_loss_atomic(
@@ -406,18 +449,25 @@ class BinanceFuturesAdapter(BrokerAdapter):
         spec: ContractSpec,
         sl_working_type: str = "CONTRACT_PRICE",
         sl_price_protect: bool = True,
+        direction: int = 1,
     ) -> ExecutionResult:
-        # 1) 防 -2021 报错前置检查：若盘后最新价已击穿新止损，直接保护性平仓
+        is_long = direction >= 0
+        # 1) 防 -2021 报错前置检查：若最新价已击穿新止损，直接保护性平仓
         last_px = self.get_last_price(symbol)
-        if last_px <= new_sl * 1.001:
-            res = self.close_position_protective(symbol, pos_qty, spec)
+        breached = (last_px <= new_sl * 1.001) if is_long else (last_px >= new_sl * 0.999)
+        if breached:
+            res = (
+                self.close_position_protective(symbol, pos_qty, spec)
+                if is_long
+                else self.close_position_protective(symbol, pos_qty, spec, direction=direction)
+            )
             res.action = "TRAIL_BREACHED_CLOSE"
             res.message = f"最新价({last_px:.4f})已击穿新止损({new_sl:.4f})，已直接保护性平仓"
             return res
 
         # 2) 严格先挂新止损单成功，再撤旧止损单
         new_sl_oid = self._place_stop_loss_with_retry(
-            symbol, pos_qty, new_sl, spec, sl_working_type, sl_price_protect, max_retry=3
+            symbol, pos_qty, new_sl, spec, sl_working_type, sl_price_protect, max_retry=3, direction=direction
         )
         if old_sl_order_id:
             try:
@@ -440,16 +490,20 @@ class BinanceFuturesAdapter(BrokerAdapter):
         pos_qty: float,
         spec: ContractSpec,
         exit_slippage_pct: float = 0.0015,
+        direction: int = 1,
     ) -> ExecutionResult:
+        is_long = direction >= 0
+        close_side = "SELL" if is_long else "BUY"
         self.cancel_all_orders(symbol)
-        bid1, _ = self.get_book_ticker(symbol)
-        lim_px = bid1 * (1.0 - exit_slippage_pct)
+        bid1, ask1 = self.get_book_ticker(symbol)
+        ref_px = bid1 if is_long else ask1
+        lim_px = bid1 * (1.0 - exit_slippage_pct) if is_long else ask1 * (1.0 + exit_slippage_pct)
         resp = self._signed_request(
             "POST",
             "/fapi/v1/order",
             {
                 "symbol": symbol,
-                "side": "SELL",
+                "side": close_side,
                 "type": "LIMIT",
                 "timeInForce": "IOC",
                 "quantity": self._fmt(pos_qty, spec.step_size),
@@ -468,7 +522,7 @@ class BinanceFuturesAdapter(BrokerAdapter):
                 "/fapi/v1/order",
                 {
                     "symbol": symbol,
-                    "side": "SELL",
+                    "side": close_side,
                     "type": "MARKET",
                     "quantity": self._fmt(rem, spec.step_size),
                     "reduceOnly": "true",
@@ -476,7 +530,7 @@ class BinanceFuturesAdapter(BrokerAdapter):
                 },
             )
             m_q = float(m_resp.get("executedQty", 0.0)) or rem
-            m_px = float(m_resp.get("avgPrice", 0.0)) or bid1
+            m_px = float(m_resp.get("avgPrice", 0.0)) or ref_px
             avg_px = (avg_px * exec_q + m_px * m_q) / max(1e-9, exec_q + m_q)
             exec_q += m_q
 

@@ -139,6 +139,11 @@ class StateDB:
                 );
                 """
             )
+            # 幂等迁移：为多空双向策略补齐 direction 列（1=做多, -1=做空），兼容存量美股数据库
+            for tbl in ("positions", "pending_signals", "trade_history"):
+                cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({tbl})").fetchall()}
+                if "direction" not in cols:
+                    conn.execute(f"ALTER TABLE {tbl} ADD COLUMN direction INTEGER NOT NULL DEFAULT 1")
 
     # --- bot_state ---
     def get_state(self, key: str, default: str = "") -> str:
@@ -200,6 +205,7 @@ class StateDB:
                 pending_exit=bool(r["pending_exit"]),
                 pending_exit_reason=r["pending_exit_reason"],
                 status=r["status"],
+                direction=int(r["direction"]) if "direction" in r.keys() else 1,
             )
         return res
 
@@ -211,8 +217,8 @@ class StateDB:
                 INSERT INTO positions(
                     symbol, cn_name, engine, qty, entry_price, initial_sl, cur_sl, tp_price,
                     peak_fav, sl_order_id, tp_order_id, entry_date, hold_days,
-                    pending_exit, pending_exit_reason, status, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    pending_exit, pending_exit_reason, status, direction, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(symbol) DO UPDATE SET
                     cn_name=excluded.cn_name, engine=excluded.engine, qty=excluded.qty,
                     entry_price=excluded.entry_price, initial_sl=excluded.initial_sl,
@@ -220,14 +226,14 @@ class StateDB:
                     sl_order_id=excluded.sl_order_id, tp_order_id=excluded.tp_order_id,
                     entry_date=excluded.entry_date, hold_days=excluded.hold_days,
                     pending_exit=excluded.pending_exit, pending_exit_reason=excluded.pending_exit_reason,
-                    status=excluded.status, updated_at=excluded.updated_at
+                    status=excluded.status, direction=excluded.direction, updated_at=excluded.updated_at
                 """,
                 (
                     pos.symbol, pos.cn_name, pos.engine, pos.qty, pos.entry_price,
                     pos.initial_sl, pos.cur_sl, pos.tp_price, pos.peak_fav,
                     pos.sl_order_id, pos.tp_order_id, pos.entry_date, pos.hold_days,
                     1 if pos.pending_exit else 0, pos.pending_exit_reason,
-                    pos.status, now, now,
+                    pos.status, 1 if getattr(pos, "direction", 1) >= 0 else -1, now, now,
                 ),
             )
 
@@ -261,13 +267,13 @@ class StateDB:
                     INSERT OR IGNORE INTO pending_signals(
                         signal_date, exec_date, symbol, cn_name, category, engine,
                         signal_close, initial_sl, atr14, atr_pct, rs63,
-                        status, approval_status, reason, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?)
+                        status, approval_status, reason, direction, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?)
                     """,
                     (
                         c.signal_date, exec_date, c.symbol, c.cn_name, c.category, c.engine,
                         c.signal_close, c.initial_sl, c.atr14, c.atr_pct, c.rs63,
-                        approval_status, c.reason, now,
+                        approval_status, c.reason, 1 if getattr(c, "direction", 1) >= 0 else -1, now,
                     ),
                 )
                 inserted += cur.rowcount
@@ -300,12 +306,13 @@ class StateDB:
         qty_override: Optional[float] = None,
     ) -> float:
         qty = float(qty_override) if (qty_override is not None and qty_override > 0) else pos.qty
-        gross = (exit_price - pos.entry_price) * qty
+        direction = 1 if getattr(pos, "direction", 1) >= 0 else -1
+        gross = direction * (exit_price - pos.entry_price) * qty
         net = gross - fee_usdt - funding_usdt
         if pos.engine == "CORE" or pos.initial_sl <= 0:
             net_r = 0.0
         else:
-            risk_usd = max(1e-9, (pos.entry_price - pos.initial_sl) * qty)
+            risk_usd = max(1e-9, direction * (pos.entry_price - pos.initial_sl) * qty)
             net_r = net / risk_usd
         with self._connect() as conn:
             conn.execute(
@@ -313,13 +320,13 @@ class StateDB:
                 INSERT INTO trade_history(
                     symbol, cn_name, engine, entry_date, exit_date, entry_price, exit_price,
                     initial_sl, qty, gross_pnl_usdt, fee_usdt, funding_usdt,
-                    net_pnl_usdt, net_r, exit_reason, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    net_pnl_usdt, net_r, exit_reason, direction, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     pos.symbol, pos.cn_name, pos.engine, pos.entry_date, exit_date,
                     pos.entry_price, exit_price, pos.initial_sl, qty,
-                    gross, fee_usdt, funding_usdt, net, net_r, exit_reason, _utc_now(),
+                    gross, fee_usdt, funding_usdt, net, net_r, exit_reason, direction, _utc_now(),
                 ),
             )
         return net_r
@@ -437,6 +444,23 @@ class StateDB:
                 ),
             )
         return slip_bps
+
+    def get_recent_sl_slippage_stats(self, limit: int = 30) -> Dict[str, Any]:
+        """统计最近 N 笔止损平仓成交的平均与最差滑点（bps），用于连续 30 笔 >30bps 实盘告警。"""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT slippage_bps FROM execution_fills
+                WHERE side IN ('SL_CLOSE', 'CLOSE') AND (side = 'SL_CLOSE' OR note LIKE '%止损%')
+                ORDER BY id DESC LIMIT ?
+                """,
+                (max(1, int(limit)),),
+            ).fetchall()
+        vals = [float(r["slippage_bps"]) for r in rows]
+        cnt = len(vals)
+        avg_bps = (sum(vals) / cnt) if cnt > 0 else 0.0
+        max_bps = max(vals) if vals else 0.0
+        return {"count": cnt, "avg_bps": round(avg_bps, 2), "max_bps": round(max_bps, 2)}
 
     def get_monthly_attribution(self, year_month: Optional[str] = None) -> Dict[str, Any]:
         """按月份汇总平仓盈亏、手续费/资金费、实盘成交滑点与净值回撤。"""

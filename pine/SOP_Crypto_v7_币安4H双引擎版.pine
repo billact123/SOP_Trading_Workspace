@@ -1,0 +1,241 @@
+//@version=5
+// ============================================================================
+// SOP_Crypto_v7 币安 4H 多空双引擎版 (V7_VOL12_NOWKND · 方案 B 进取档)
+// ----------------------------------------------------------------------------
+// 实证认证：
+//   - 核心 6 币死锁：BTCUSDT.P / ETHUSDT.P / SOLUSDT.P / BNBUSDT.P / LINKUSDT.P / SUIUSDT.P
+//   - 双引擎多空对称：
+//       1) 引擎 V6+ADX25：4H BB(20,1.8σ) 展开 >= 1.6*ATR + 实体 <= 2.2*ATR + 已收盘日线 ADX14 >= 25
+//          + 日线顺势(EMA10/34) + 4H EMA200 顺势 + RSI7(30/70) 回勾 → SL 2.0*ATR / 固定止盈 1.15R
+//       2) 引擎 DC40 放量突破：Vol >= 1.2*SMA20 + 日线顺势 + 4H EMA200 顺势 + 突破前 40 根高/低点
+//          → SL 2.0*ATR / 3.5*ATR 双向追踪止损
+//   - 公共护栏：严格屏蔽 UTC 周六/周日新开仓、4 根 4H 冷却、按方向性 RS63 排 3 槽
+//   - 零未来函数：所有日线指标均通过 [1] + lookahead_on 读取严格已收盘 UTC 前一日数据
+// ============================================================================
+indicator("SOP 加密v7 (4H双引擎多空)", shorttitle="SOP 加密v7", overlay=true, max_labels_count=500, max_lines_count=500)
+
+// ── 参数面板（严格冻结认证值） ───────────────────────────────────────────────
+grpCore = "核心双引擎参数 (V7_VOL12_NOWKND)"
+bb_len          = input.int(20,     "V6 布林带周期", minval=5, group=grpCore)
+bb_mult         = input.float(1.8,  "V6 布林带倍差", step=0.1, group=grpCore)
+bb_expand_min   = input.float(1.6,  "V6 通道展开下限 (×ATR)", step=0.1, group=grpCore)
+max_body_atr    = input.float(2.2,  "V6 最大实体上限 (×ATR)", step=0.1, group=grpCore)
+daily_adx_min   = input.float(25.0, "V6 日线 ADX14 最低门槛", step=1.0, group=grpCore)
+v6_sl_atr       = input.float(2.0,  "V6 初始止损 (×ATR)", step=0.1, group=grpCore)
+v6_tp_r         = input.float(1.15, "V6 固定止盈倍数 (R)", step=0.05, group=grpCore)
+dc_len          = input.int(40,     "DC40 唐奇安突破周期", minval=10, group=grpCore)
+dc_vol_mult     = input.float(1.2,  "DC40 突破放量倍数 (×SMA20)", step=0.1, group=grpCore)
+dc_sl_atr       = input.float(2.0,  "DC40 初始止损 (×ATR)", step=0.1, group=grpCore)
+dc_trail_atr    = input.float(3.5,  "DC40 追踪止损 (×ATR)", step=0.1, group=grpCore)
+cooldown_bars   = input.int(4,      "同币冷却根数 (4H)", minval=1, group=grpCore)
+block_wknd_utc  = input.bool(true,  "屏蔽 UTC 周末新开仓", group=grpCore)
+
+grpUi = "看板与预警设置"
+bench_sym       = input.symbol("BINANCE:BTCUSDT.P", "RS63 基准 (BTC永续)", group=grpUi)
+show_ema200     = input.bool(true,  "显示 4H EMA200 顺势线", group=grpUi)
+show_dc_band    = input.bool(false, "显示 DC40 高低通道线", group=grpUi)
+show_dash       = input.bool(true,  "显示右上角中文状态看板", group=grpUi)
+enable_alerts   = input.bool(true,  "启用 alert() 手机预警推送", group=grpUi)
+
+// ── 核心 6 币白名单校验 ──────────────────────────────────────────────────────
+tkr_u = str.upper(syminfo.ticker)
+is_core6 = str.contains(tkr_u, "BTCUSDT") or str.contains(tkr_u, "ETHUSDT") or str.contains(tkr_u, "SOLUSDT") or str.contains(tkr_u, "BNBUSDT") or str.contains(tkr_u, "LINKUSDT") or str.contains(tkr_u, "SUIUSDT")
+
+// ── 4H 指标计算 ──────────────────────────────────────────────────────────────
+ema200  = ta.ema(close, 200)
+atr14   = ta.atr(14)
+bb_mid  = ta.sma(close, bb_len)
+bb_sd   = ta.stdev(close, bb_len)
+bb_hi   = bb_mid + bb_mult * bb_sd
+bb_lo   = bb_mid - bb_mult * bb_sd
+rsi7    = ta.rsi(close, 7)
+vol_sma = ta.sma(volume, 20)
+hh40    = ta.highest(high, dc_len)[1]
+ll40    = ta.lowest(low, dc_len)[1]
+
+// ── 严格因果已收盘 UTC 日线宏观（零未来函数：[1] + lookahead_on） ─────────────
+f_daily_stats() =>
+    e10 = ta.ema(close, 10)
+    e34 = ta.ema(close, 34)
+    [_, _, adx_v] = ta.dmi(14, 14)
+    r63 = close[63] > 0 ? (close - close[63]) / close[63] : 0.0
+    [close[1], e10[1], e34[1], adx_v[1], r63[1]]
+
+[d_close, d_e10, d_e34, d_adx, d_my_r63] = request.security(syminfo.tickerid, "D", f_daily_stats(), lookahead=barmerge.lookahead_on)
+d_btc_r63 = request.security(bench_sym, "D", (close[63] > 0 ? (close - close[63]) / close[63] : 0.0)[1], lookahead=barmerge.lookahead_on)
+
+day_ready = not na(d_e10) and not na(d_e34)
+day_bull  = day_ready and d_close > d_e34 and d_e10 > d_e34
+day_bear  = day_ready and d_close < d_e34 and d_e10 < d_e34
+rs63_ex   = nz(d_my_r63, 0.0) - nz(d_btc_r63, 0.0)
+
+// ── UTC 周末屏蔽（当前柱或次根 4H 开盘落入 UTC 周六/周日） ────────────────────
+cur_dow_utc  = dayofweek(time, "UTC")
+nxt_dow_utc  = dayofweek(time + 4 * 3600 * 1000, "UTC")
+is_wknd_cur  = cur_dow_utc == dayofweek.saturday or cur_dow_utc == dayofweek.sunday
+is_wknd_nxt  = nxt_dow_utc == dayofweek.saturday or nxt_dow_utc == dayofweek.sunday
+wknd_blocked = block_wknd_utc and (is_wknd_cur or is_wknd_nxt)
+
+// ── 状态机（单币单仓 + 冷却 + V6 固定止盈 / DC40 3.5*ATR 追踪止损） ───────────
+var int    pos_dir     = 0       // 0=空仓, 1=做多, -1=做空
+var string pos_eng     = ""      // "V6" | "DC"
+var float  pos_entry   = na
+var float  pos_sl      = na
+var float  pos_tp      = na
+var float  pos_peak    = na
+var int    last_sig_bi = -999
+
+// 待执行的次根开盘挂单（1:1 对齐回测：收盘确认 → 次根开盘成交）
+var int    pend_dir    = 0
+var string pend_eng    = ""
+var float  pend_sl     = na
+var float  pend_atr    = na
+
+bool exited_now   = false
+string exit_label = ""
+float exit_px_val = na
+bool trail_moved  = false
+float old_sl_val  = na
+
+// 1) 若上一根收盘确认了信号，在本根开盘成交
+if pend_dir != 0 and pos_dir == 0
+    dist_open = pend_dir == 1 ? (open - pend_sl) : (pend_sl - open)
+    if dist_open > 0 and dist_open >= 0.5 * pend_atr and dist_open <= 5.0 * pend_atr
+        pos_dir   := pend_dir
+        pos_eng   := pend_eng
+        pos_entry := open
+        pos_sl    := pend_sl
+        pos_tp    := pend_eng == "V6" ? (pend_dir == 1 ? open + v6_tp_r * dist_open : open - v6_tp_r * dist_open) : na
+        pos_peak  := open
+    pend_dir := 0
+    pend_eng := ""
+    pend_sl  := na
+    pend_atr := na
+
+// 2) 持仓管理（盘中止损优先 → 止盈 → DC40 收盘追踪移损）
+if pos_dir == 1
+    if open <= pos_sl or low <= pos_sl
+        exit_px_val := open <= pos_sl ? open : pos_sl
+        exited_now  := true
+        exit_label  := pos_eng + " 多头止损"
+        pos_dir := 0, pos_eng := "", pos_entry := na, pos_sl := na, pos_tp := na, pos_peak := na
+    else if not na(pos_tp) and (open >= pos_tp or high >= pos_tp)
+        exit_px_val := open >= pos_tp ? open : pos_tp
+        exited_now  := true
+        exit_label  := "V6 多头止盈(+1.15R)"
+        pos_dir := 0, pos_eng := "", pos_entry := na, pos_sl := na, pos_tp := na, pos_peak := na
+    else if pos_eng == "DC" and not na(atr14) and barstate.isconfirmed
+        pos_peak := math.max(pos_peak, high)
+        cand_sl = pos_peak - dc_trail_atr * atr14
+        if cand_sl > pos_sl
+            old_sl_val  := pos_sl
+            pos_sl      := cand_sl
+            trail_moved := true
+else if pos_dir == -1
+    if open >= pos_sl or high >= pos_sl
+        exit_px_val := open >= pos_sl ? open : pos_sl
+        exited_now  := true
+        exit_label  := pos_eng + " 空头止损"
+        pos_dir := 0, pos_eng := "", pos_entry := na, pos_sl := na, pos_tp := na, pos_peak := na
+    else if not na(pos_tp) and (open <= pos_tp or low <= pos_tp)
+        exit_px_val := open <= pos_tp ? open : pos_tp
+        exited_now  := true
+        exit_label  := "V6 空头止盈(+1.15R)"
+        pos_dir := 0, pos_eng := "", pos_entry := na, pos_sl := na, pos_tp := na, pos_peak := na
+    else if pos_eng == "DC" and not na(atr14) and barstate.isconfirmed
+        pos_peak := math.min(pos_peak, low)
+        cand_sl = pos_peak + dc_trail_atr * atr14
+        if cand_sl < pos_sl
+            old_sl_val  := pos_sl
+            pos_sl      := cand_sl
+            trail_moved := true
+
+// 3) 收盘新信号检测（空仓 + 非周末 + 过冷却）
+bool sig_long_v6  = false
+bool sig_short_v6 = false
+bool sig_long_dc  = false
+bool sig_short_dc = false
+float sig_sl_px   = na
+
+if pos_dir == 0 and not wknd_blocked and (bar_index - last_sig_bi >= cooldown_bars) and not na(atr14) and atr14 > 0 and not na(ema200)
+    // 引擎 1：V6 + 日线 ADX14 >= 25
+    v6_env = not na(bb_mid) and not na(bb_sd) and not na(rsi7) and not na(rsi7[1]) and math.abs(close - open) <= max_body_atr * atr14 and (bb_mult * bb_sd / atr14) >= bb_expand_min and not na(d_adx) and d_adx >= daily_adx_min
+    if v6_env
+        t_l = (not day_ready) or day_bull
+        t_s = (not day_ready) or day_bear
+        e_l = (low <= bb_lo or low[1] <= bb_lo[1]) and math.min(rsi7, rsi7[1]) <= 30.0
+        e_s = (high >= bb_hi or high[1] >= bb_hi[1]) and math.max(rsi7, rsi7[1]) >= 70.0
+        if t_l and e_l and close > bb_lo and close > open and rsi7 > rsi7[1] and close >= ema200
+            sig_long_v6 := true
+            sig_sl_px   := close - v6_sl_atr * atr14
+        else if t_s and e_s and close < bb_hi and close < open and rsi7 < rsi7[1] and close <= ema200
+            sig_short_v6 := true
+            sig_sl_px    := close + v6_sl_atr * atr14
+
+    // 引擎 2：DC40 放量突破
+    if not sig_long_v6 and not sig_short_v6 and not na(hh40) and not na(ll40)
+        vol_ok = not na(vol_sma) and vol_sma > 0 and volume >= dc_vol_mult * vol_sma
+        if vol_ok and day_bull and close > hh40 and close > ema200
+            sig_long_dc := true
+            sig_sl_px   := close - dc_sl_atr * atr14
+        else if vol_ok and day_bear and close < ll40 and close < ema200
+            sig_short_dc := true
+            sig_sl_px    := close + dc_sl_atr * atr14
+
+if barstate.isconfirmed and (sig_long_v6 or sig_short_v6 or sig_long_dc or sig_short_dc)
+    last_sig_bi := bar_index
+    pend_dir    := (sig_long_v6 or sig_long_dc) ? 1 : -1
+    pend_eng    := (sig_long_v6 or sig_short_v6) ? "V6" : "DC"
+    pend_sl     := sig_sl_px
+    pend_atr    := atr14
+
+// ── 图形绘制 ─────────────────────────────────────────────────────────────────
+plot(show_ema200 ? ema200 : na, "4H EMA200", color=color.new(#f59e0b, 20), linewidth=2)
+plot(show_dc_band ? hh40 : na, "DC40 上轨", color=color.new(#22c55e, 60), linewidth=1)
+plot(show_dc_band ? ll40 : na, "DC40 下轨", color=color.new(#ef4444, 60), linewidth=1)
+plot(pos_dir != 0 ? pos_sl : na, "当前止损线", color=color.new(#ef4444, 0), style=plot.style_linebr, linewidth=2)
+plot(pos_dir != 0 and not na(pos_tp) ? pos_tp : na, "V6 固定止盈线", color=color.new(#22c55e, 0), style=plot.style_linebr, linewidth=2)
+
+if sig_long_v6
+    label.new(bar_index, low - 0.6 * atr14, "V6 做多\n损=" + str.tostring(sig_sl_px, format.mintick), style=label.style_label_up, color=#16a34a, textcolor=color.white, size=size.small)
+if sig_short_v6
+    label.new(bar_index, high + 0.6 * atr14, "V6 做空\n损=" + str.tostring(sig_sl_px, format.mintick), style=label.style_label_down, color=#dc2626, textcolor=color.white, size=size.small)
+if sig_long_dc
+    label.new(bar_index, low - 0.6 * atr14, "DC40 放量多\n损=" + str.tostring(sig_sl_px, format.mintick), style=label.style_label_up, color=#0284c7, textcolor=color.white, size=size.small)
+if sig_short_dc
+    label.new(bar_index, high + 0.6 * atr14, "DC40 放量空\n损=" + str.tostring(sig_sl_px, format.mintick), style=label.style_label_down, color=#9333ea, textcolor=color.white, size=size.small)
+
+if exited_now
+    label.new(bar_index, exit_px_val, exit_label + "\n@" + str.tostring(exit_px_val, format.mintick), style=label.style_label_left, color=color.new(#475569, 15), textcolor=color.white, size=size.tiny)
+
+// ── 手机预警推送 ─────────────────────────────────────────────────────────────
+if enable_alerts and barstate.isconfirmed
+    if sig_long_v6 or sig_short_v6 or sig_long_dc or sig_short_dc
+        eng_s = (sig_long_v6 or sig_short_v6) ? "V6+ADX25" : "DC40放量"
+        dir_s = (sig_long_v6 or sig_long_dc) ? "做多 LONG" : "做空 SHORT"
+        rs_s  = (sig_long_v6 or sig_long_dc) ? rs63_ex : -rs63_ex
+        tp_s  = (sig_long_v6 or sig_short_v6) ? " | 固定止盈=1.15R" : " | 追踪止损=3.5×ATR"
+        alert("[SOP 加密v7] " + syminfo.ticker + " 4H " + eng_s + " " + dir_s + " | 收盘=" + str.tostring(close, format.mintick) + " | 止损=" + str.tostring(sig_sl_px, format.mintick) + tp_s + " | RS排槽=" + str.tostring(rs_s * 100, "#.1") + "%", alert.freq_once_per_bar_close)
+    if trail_moved
+        alert("[SOP 加密v7 移损] " + syminfo.ticker + " DC40 " + (pos_dir == 1 ? "多头" : "空头") + " 追踪止损调整: " + str.tostring(old_sl_val, format.mintick) + " -> " + str.tostring(pos_sl, format.mintick), alert.freq_once_per_bar_close)
+
+// ── 右上角中文状态看板 ────────────────────────────────────────────────────────
+var table dash = table.new(position.top_right, 2, 7, bgcolor=color.new(#0f172a, 12), border_width=1, border_color=#334155)
+if show_dash and barstate.islast
+    table.cell(dash, 0, 0, "SOP 加密v7 (4H多空)", text_color=#38bdf8, text_size=size.small, bgcolor=#1e293b)
+    table.cell(dash, 1, 0, is_core6 ? "✅ 核心6币白名单" : "⚠️ 非核心6币禁开", text_color=is_core6 ? #22c55e : #ef4444, text_size=size.small, bgcolor=#1e293b)
+    table.cell(dash, 0, 1, "已收盘日线趋势", text_color=#94a3b8, text_size=size.small)
+    table.cell(dash, 1, 1, day_bull ? "🟢 多头顺势" : (day_bear ? "🔴 空头顺势" : "⚪ 震荡中性"), text_color=day_bull ? #22c55e : (day_bear ? #ef4444 : #cbd5e1), text_size=size.small)
+    table.cell(dash, 0, 2, "日线 ADX14 / 4H放量", text_color=#94a3b8, text_size=size.small)
+    vol_r = vol_sma > 0 ? volume / vol_sma : 0.0
+    table.cell(dash, 1, 2, str.tostring(nz(d_adx, 0), "#.1") + (d_adx >= daily_adx_min ? " (V6通)" : " (V6闭)") + " | " + str.tostring(vol_r, "#.2") + "×", text_color=#e2e8f0, text_size=size.small)
+    table.cell(dash, 0, 3, "方向性 RS63 排槽", text_color=#94a3b8, text_size=size.small)
+    table.cell(dash, 1, 3, "多 " + str.tostring(rs63_ex * 100, "+#.1;-#.1") + "% / 空 " + str.tostring(-rs63_ex * 100, "+#.1;-#.1") + "%", text_color=#e2e8f0, text_size=size.small)
+    table.cell(dash, 0, 4, "UTC 周末护栏", text_color=#94a3b8, text_size=size.small)
+    table.cell(dash, 1, 4, wknd_blocked ? "🛑 周末禁开新仓" : "🟢 正常可开仓", text_color=wknd_blocked ? #f59e0b : #22c55e, text_size=size.small)
+    table.cell(dash, 0, 5, "当前持仓状态", text_color=#94a3b8, text_size=size.small)
+    pos_txt = pos_dir == 0 ? "空仓待机 (全局3槽)" : (pos_eng + (pos_dir == 1 ? " 做多" : " 做空") + " @ " + str.tostring(pos_entry, format.mintick))
+    table.cell(dash, 1, 5, pos_txt, text_color=pos_dir == 1 ? #22c55e : (pos_dir == -1 ? #ef4444 : #cbd5e1), text_size=size.small)
+    table.cell(dash, 0, 6, "止损 / 止盈线", text_color=#94a3b8, text_size=size.small)
+    sltp_txt = pos_dir == 0 ? "方案B进取: 1.43%风险 · 40%熔断" : ("SL=" + str.tostring(pos_sl, format.mintick) + (not na(pos_tp) ? (" | TP=" + str.tostring(pos_tp, format.mintick)) : " | 3.5ATR追踪"))
+    table.cell(dash, 1, 6, sltp_txt, text_color=#cbd5e1, text_size=size.small)

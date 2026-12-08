@@ -1,0 +1,48 @@
+services:
+  sop-crypto-v7-bot:
+    build:
+      context: ../..
+      dockerfile: bot/deploy/Dockerfile
+    container_name: sop-crypto-v7-bot
+    restart: unless-stopped
+    command: ["python", "-m", "bot.crypto_runner", "--daemon"]
+    environment:
+      - TZ=UTC
+    env_file:
+      - ../.env.crypto
+    volumes:
+      - ../config/crypto_settings.yaml:/app/bot/config/crypto_settings.yaml:ro
+      - ../data_crypto:/app/bot/data_crypto
+      - ../logs_crypto:/app/bot/logs_crypto
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  sop-crypto-v7-web:
+    build:
+      context: ../..
+      dockerfile: bot/deploy/Dockerfile
+    container_name: sop-crypto-v7-web
+    restart: unless-stopped
+    command: ["python", "-m", "bot.web.dashboard"]
+    environment:
+      - TZ=UTC
+      - DASHBOARD_TITLE=🪙 SOP_Crypto_v7 加密多空全自动版（方案B进取档）只读监控看板
+      - SOP_DB_PATH=/app/bot/data_crypto/sop_crypto.db
+      - SOP_LOG_DIR=/app/bot/logs_crypto
+      - WEB_DASHBOARD_PORT=8081
+    # 安全隔离：Web 容器仅加载看板密码，严禁挂载含币安 API 密钥的 bot/.env.crypto
+    env_file:
+      - ../.env.crypto.web
+    ports:
+      - "${CRYPTO_WEB_PORT:-8081}:8081"
+    volumes:
+      - ../data_crypto:/app/bot/data_crypto:ro
+      - ../logs_crypto:/app/bot/logs_crypto:ro
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "5m"
+        max-file: "3"

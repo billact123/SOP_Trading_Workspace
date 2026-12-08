@@ -43,6 +43,9 @@ class PaperBrokerAdapter(BrokerAdapter):
     def get_last_price(self, symbol: str) -> float:
         return self.public.get_last_price(symbol)
 
+    def get_klines(self, symbol: str, interval: str = "4h", limit: int = 500) -> List[Dict]:
+        return self.public.get_klines(symbol, interval=interval, limit=limit)
+
     def get_account_snapshot(self) -> AccountSnapshot:
         open_pos = self.db.get_open_positions()
         total_notional = 0.0
@@ -53,7 +56,8 @@ class PaperBrokerAdapter(BrokerAdapter):
             except Exception:
                 px = p.entry_price
             total_notional += p.qty * px
-            upnl += (px - p.entry_price) * p.qty
+            d = 1 if getattr(p, "direction", 1) >= 0 else -1
+            upnl += d * (px - p.entry_price) * p.qty
         bal = self._wallet_balance()
         if self.supports_native_stop_loss:
             avail = max(0.0, bal + upnl - total_notional / 5.0)
@@ -76,10 +80,11 @@ class PaperBrokerAdapter(BrokerAdapter):
                 px = self.get_last_price(sym)
             except Exception:
                 px = p.entry_price
+            d = 1 if getattr(p, "direction", 1) >= 0 else -1
             out[sym] = {
-                "qty": p.qty,
+                "qty": d * p.qty,
                 "entryPrice": p.entry_price,
-                "unRealizedProfit": (px - p.entry_price) * p.qty,
+                "unRealizedProfit": d * (px - p.entry_price) * p.qty,
                 "notional": p.qty * px,
                 "markPrice": px,
             }
@@ -112,23 +117,26 @@ class PaperBrokerAdapter(BrokerAdapter):
         pull_tp_r: float = 2.5,
         sl_working_type: str = "CONTRACT_PRICE",
         sl_price_protect: bool = True,
+        direction: int = 1,
     ) -> ExecutionResult:
-        _, ask1 = self.get_book_ticker(symbol)
-        fee = ask1 * qty * 0.0005
+        is_long = direction >= 0
+        bid1, ask1 = self.get_book_ticker(symbol)
+        fill_px = ask1 if is_long else bid1
+        fee = fill_px * qty * 0.0005
         self._add_wallet_pnl(-fee)
         oid = f"PAPER_ENT_{uuid.uuid4().hex[:8]}"
         sl_oid = f"PAPER_SL_{uuid.uuid4().hex[:8]}" if self.supports_native_stop_loss else "CLIENT_GUARD"
-        tp_oid = f"PAPER_TP_{uuid.uuid4().hex[:8]}" if engine == "B" else ""
+        tp_oid = f"PAPER_TP_{uuid.uuid4().hex[:8]}" if engine in ("B", "V6") else ""
         return ExecutionResult(
             success=True,
             symbol=symbol,
             action="PAPER_OPEN",
             filled_qty=qty,
-            avg_price=ask1,
+            avg_price=fill_px,
             order_id=oid,
             sl_order_id=sl_oid,
             tp_order_id=tp_oid,
-            message=f"[纸面模拟] 按实时卖一价 {ask1:.4f} 成交并启用{'原生止损' if self.supports_native_stop_loss else '客户端止损守护'} {initial_sl:.4f}",
+            message=f"[纸面模拟] {'做多' if is_long else '做空'}按实时{'卖一价' if is_long else '买一价'} {fill_px:.4f} 成交并启用{'原生止损' if self.supports_native_stop_loss else '客户端止损守护'} {initial_sl:.4f}",
         )
 
     def replace_stop_loss_atomic(
@@ -140,6 +148,7 @@ class PaperBrokerAdapter(BrokerAdapter):
         spec: ContractSpec,
         sl_working_type: str = "CONTRACT_PRICE",
         sl_price_protect: bool = True,
+        direction: int = 1,
     ) -> ExecutionResult:
         new_oid = f"PAPER_SL_{uuid.uuid4().hex[:8]}" if self.supports_native_stop_loss else "CLIENT_GUARD"
         return ExecutionResult(
@@ -156,19 +165,22 @@ class PaperBrokerAdapter(BrokerAdapter):
         pos_qty: float,
         spec: ContractSpec,
         exit_slippage_pct: float = 0.0015,
+        direction: int = 1,
     ) -> ExecutionResult:
-        bid1, _ = self.get_book_ticker(symbol)
+        bid1, ask1 = self.get_book_ticker(symbol)
         pos = self.db.get_open_positions().get(symbol)
+        d = (1 if getattr(pos, "direction", direction) >= 0 else -1) if pos else (1 if direction >= 0 else -1)
+        exit_px = bid1 if d >= 0 else ask1
         if pos:
-            pnl = (bid1 - pos.entry_price) * pos_qty - bid1 * pos_qty * 0.0005
+            pnl = d * (exit_px - pos.entry_price) * pos_qty - exit_px * pos_qty * 0.0005
             self._add_wallet_pnl(pnl)
         return ExecutionResult(
             success=True,
             symbol=symbol,
             action="PAPER_CLOSE",
             filled_qty=pos_qty,
-            avg_price=bid1,
-            message=f"[纸面模拟] 按实时买一价 {bid1:.4f} 平仓",
+            avg_price=exit_px,
+            message=f"[纸面模拟] 按实时{'买一价' if d >= 0 else '卖一价'} {exit_px:.4f} 平仓",
         )
 
     def cancel_all_orders(self, symbol: str) -> None:

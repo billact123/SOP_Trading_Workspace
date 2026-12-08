@@ -10,7 +10,10 @@ Thumbs.db
 # Trading Bot Secrets, State & Runtime
 bot/.env
 bot/.env.web
+bot/.env.crypto
+bot/.env.crypto.web
 bot/config/settings.yaml
+bot/config/crypto_settings.yaml
 bot/data/backups/
 bot/data/*.db
 bot/data/*.db-*
@@ -18,7 +21,9 @@ bot/data/*.sqlite*
 bot/data/*.json
 bot/data/*.csv
 bot/data/ohlcv_cache/
+bot/data_crypto/
 bot/logs/
+bot/logs_crypto/
 bot/.venv/
 __pycache__/
 *.pyc

@@ -1,0 +1,82 @@
+# SOP_Crypto_v7（V7_VOL12_NOWKND）币安 U 本位永续 4H 多空双引擎配置文件模板
+# 默认按「方案 B 进取档（总资金 65% 美股 B 1.5% + 35% 加密子账号 @ 1.43% 风险 / 40% 熔断）」预置
+# 复制为 bot/config/crypto_settings.yaml 后使用，密钥与独立 Telegram Bot Token 请放 bot/.env.crypto
+
+execution:
+  # 运行模式: paper (纸面模拟) | semi_auto (Telegram按钮确认开仓) | live (全自动实盘)
+  mode: "paper"
+  entry_slippage_pct: 0.0015
+  entry_retry_slippage_pct: 0.0025
+  exit_slippage_pct: 0.0015
+  sl_working_type: "CONTRACT_PRICE"
+  sl_price_protect: true
+  # paper 模式下按实时盘口检查止损/止盈的轮询秒数（模拟交易所 24H 原生挂单）
+  paper_sl_tp_interval_sec: 30
+  # 独立 Telegram Bot 设为 true（完整双向指令）；若临时与美股共用同一 Token 务必改为 false 防 409 冲突
+  telegram_poll_enabled: true
+
+capital:
+  # 设为 0.0 表示按加密子账号全额真实净值无上限自动复利（无论总资金 2W / 5W / 10W / 50W 均自动适配！）
+  # 灰度阶段如需封顶试跑，可临时设为例如 1000.0 或 7000.0
+  capital_cap_usdt: 0.0
+  # paper 模拟盘初始虚拟资金（按 20,000U 总资金的 35% 加密子账号示例；可随时改为任意金额）
+  paper_initial_equity: 7000.0
+  # 方案 B 进取档默认：0.0143（35% 加密垫子等效 50% 份额的 1.00% 风险）
+  # 若改用方案 B 稳健档改为 0.0107；若改用方案 A (50/50 零隐性杠杆) 改为 0.0100
+  risk_per_trade: 0.0143
+  # 单仓名义上限占子账号净值比例（0.50 / 0.70 = 0.714；方案 A 可改为 0.50）
+  max_single_notional_pct: 0.714
+  # 全子账号总名义杠杆上限（8.9 年实测历史峰值仅 2.08x，0 根柱超 3.0x）
+  max_total_leverage: 3.0
+  account_leverage: 5
+  margin_type: "CROSSED"
+  # 方案 B 进取档加密子账号独立回撤熔断线：40%（同时在触及 35% 时发 Telegram 预警提醒）
+  # 若改用方案 A (1.00%) 或方案 B 稳健档 (1.07%) 可收紧至 0.35
+  max_dd_breaker_pct: 0.40
+  dd_warn_pct: 0.35
+  min_risk_ratio: 0.50
+  max_risk_ratio: 1.35
+
+strategy_crypto_v7:
+  # 严格冻结认证参数（V7_VOL12_NOWKND），禁止随意微调
+  max_slots: 3
+  cooldown_bars: 4
+  block_weekend_utc: true
+  bb_len: 20
+  bb_mult: 1.8
+  bb_expand_ratio: 1.6
+  max_body_atr: 2.2
+  daily_adx_min: 25.0
+  rsi_len: 7
+  v6_sl_atr: 2.0
+  v6_tp_r: 1.15
+  dc_len: 40
+  dc_vol_mult: 1.2
+  dc_sl_atr: 2.0
+  dc_trail_atr: 3.5
+  min_sd_atr: 0.5
+  max_sd_atr: 5.0
+
+monitoring:
+  # 审计红线：连续 30 笔止损均滑点超过 0.30% (30 bps) 触发 Telegram 告警
+  sl_slippage_alert_window: 30
+  sl_slippage_alert_bps: 30.0
+  # 每日 00:00 UTC 收盘后必推一条报平安战报；其余 4H 柱有信号/移损/成交时必推
+  daily_heartbeat_utc_hour: 0
+
+liquidity:
+  min_24h_vol_usdt: 20000000.0
+  max_spread_pct: 0.0020
+
+web_dashboard:
+  host: "0.0.0.0"
+  port: 8081
+
+network:
+  # 本地 Windows 开发期可填代理；海外东京 VPS 部署时留空 ""
+  proxy_url: ""
+  timeout_sec: 20
+
+storage:
+  db_path: "bot/data_crypto/sop_crypto.db"
+  log_dir: "bot/logs_crypto"

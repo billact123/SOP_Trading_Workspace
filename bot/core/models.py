@@ -88,6 +88,7 @@ class SignalCandidate:
     rs63: float
     sma5: float = 0.0
     reason: str = ""
+    direction: int = 1  # 1=LONG, -1=SHORT
 
 
 @dataclass
@@ -133,6 +134,7 @@ class PositionRecord:
     pending_exit: bool = False
     pending_exit_reason: str = ""
     status: str = "OPEN"
+    direction: int = 1  # 1=LONG, -1=SHORT
 
 
 @dataclass
@@ -149,6 +151,7 @@ class OrderPlan:
     actual_risk_usd: float = 0.0
     actual_risk_pct: float = 0.0
     reject_reason: str = ""
+    direction: int = 1  # 1=LONG, -1=SHORT
 
 
 @dataclass
