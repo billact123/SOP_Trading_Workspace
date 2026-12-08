@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import logging
 import os
@@ -514,7 +515,14 @@ class SopBotEngine:
 
         # 同日防重校验
         if (not dry_run) and self.db.get_state("last_post_close_date") == sig_date:
+            today_et = now_et().strftime("%Y-%m-%d")
             logger.info("收盘任务 %s 已执行过，跳过重复运行", sig_date)
+            if sig_date < today_et:
+                logger.warning("行情最新日 %s 早于美东今日 %s，疑似数据源尚未更新当日日线", sig_date, today_et)
+                self.notifier.send_message(
+                    f"⚠️ <b>[{self.strategy.name} 收盘任务跳过]</b>\n"
+                    f"行情最新日为 {sig_date}（早于美东今日 {today_et}），且 {sig_date} 已执行过，请核查数据源是否尚未更新当日日线。"
+                )
             return {"signal_date": sig_date, "skipped_duplicate": True}
 
         exec_date = next_trading_day(datetime.strptime(sig_date, "%Y-%m-%d").date()).strftime("%Y-%m-%d")
@@ -594,7 +602,7 @@ class SopBotEngine:
             f"当前持仓: 卫星 {sat_cnt} 槽 | 追踪移损: {len(eval_res.trailing_updates)} | 引擎C待平: {len(eval_res.exit_plans)} | 次日候选: {len(ranked)}",
         ]
         if str(notes.get("VIX", "")).startswith("⚠️"):
-            lines.append(f"⚠️ <b>数据告警</b>: {notes['VIX']}")
+            lines.append(f"⚠️ <b>数据告警</b>: {html.escape(str(notes['VIX']))}")
         if self._is_core_sweep_active():
             _, sh_f = self._get_core_shield_frac()
             en_b = bool(self.strategy_cfg.get("enable_b", True))
@@ -694,6 +702,7 @@ class SopBotEngine:
         pending = self.db.get_pending_signals(exec_date)
         opened = []
         skipped = []
+        core_sells_for_sat: List[Dict] = []
 
         if pending:
             syms = [p["symbol"] for p in pending]
@@ -796,7 +805,11 @@ class SopBotEngine:
                                 sell_q = floor_to_step(
                                     min(core_pos_now.qty, (deficit / c_bid) * 1.003), core_spec.step_size
                                 )
-                                self._sell_core_position(sell_q, exec_date, f"为卫星{sym}开仓腾挪现金", core_spec)
+                                sold_core = self._sell_core_position(
+                                    sell_q, exec_date, f"为卫星{sym}开仓腾挪现金", core_spec
+                                )
+                                if sold_core:
+                                    core_sells_for_sat.append(sold_core)
 
                 self.broker.ensure_account_settings(
                     sym, int(cap_cfg.get("account_leverage", 5)), str(cap_cfg.get("margin_type", "CROSSED"))
@@ -864,12 +877,41 @@ class SopBotEngine:
         if not dry_run:
             self.db.set_state("last_market_open_date", exec_date)
             self._record_equity_snapshot()
+            has_core_rebal_fill = bool(core_rebal_res and core_rebal_res.get("action") in ("BUY", "SELL"))
+            if closed_c or opened or skipped or core_sells_for_sat or has_core_rebal_fill:
+                open_lines = [
+                    f"🚀 <b>[{self.strategy.name} 开盘执行战报] {exec_date} ({self.mode})</b>",
+                    f"引擎C平仓: {len(closed_c)} | 新开卫星: {len(opened)} | 跳过候选: {len(skipped)} | QQQ腾挪: {len(core_sells_for_sat)}",
+                ]
+                for c_item in closed_c:
+                    open_lines.append(
+                        f"  • 📤 [C平仓] {c_item['symbol']} 成交={c_item['exit_price']:.2f} ({c_item['net_r']:+.2f}R)"
+                    )
+                for cs in core_sells_for_sat:
+                    open_lines.append(
+                        f"  • 🔄 [QQQ腾挪] 卖出 {cs['qty']:.4f} 股 @ {cs['avg_price']:.2f} ({html.escape(str(cs.get('reason', '')))})"
+                    )
+                for o_item in opened:
+                    open_lines.append(
+                        f"  • ✅ [{o_item['engine']}开仓] {o_item['symbol']} 数量={o_item['qty']} 均价={o_item['avg_price']:.2f}"
+                    )
+                if has_core_rebal_fill and core_rebal_res:
+                    act_lbl = "扫入买入" if core_rebal_res["action"] == "BUY" else "再平衡卖出"
+                    open_lines.append(
+                        f"  • 🛡️ [核卫{act_lbl}] {core_rebal_res['symbol']} 数量={core_rebal_res['qty']:.4f} @ {core_rebal_res['avg_price']:.2f}"
+                    )
+                for sk in skipped:
+                    open_lines.append(
+                        f"  • ⏭️ [跳过] {sk['symbol']}: {html.escape(str(sk.get('reason', '')))}"
+                    )
+                self.notifier.send_message("\n".join(open_lines))
 
         return {
             "exec_date": exec_date,
             "closed_c": closed_c,
             "opened": opened,
             "skipped": skipped,
+            "core_sells_for_sat": core_sells_for_sat,
             "core_rebalance": core_rebal_res,
         }
 
@@ -971,9 +1013,9 @@ class SopBotEngine:
         )
         return (
             f"📅 <b>[{self.strategy.name} 月度实盘归因] {m['year_month']}</b>\n"
-            f"平仓统计: {m['trade_count']} 笔 | 胜率 {m['win_rate_pct']:.1f}% | 合计 <b>{m['sum_net_r']:+.2f}R</b> (均 {m['avg_net_r']:+.2f}R)\n"
-            f"盈亏拆解: 毛利 {m['gross_pnl_usdt']:+.2f}U | 手续费 -{m['fee_usdt']:.2f}U | 资金费 -{m['funding_usdt']:.2f}U\n"
-            f"净盈亏额: <b>{m['net_pnl_usdt']:+.2f} USDT</b>\n"
+            f"卫星策略(A/C): {m['sat_trade_count']} 笔 | 胜率 {m['sat_win_rate_pct']:.1f}% | 合计 <b>{m['sat_sum_net_r']:+.2f}R</b> (均 {m['sat_avg_net_r']:+.2f}R) | 净盈亏 {m['sat_net_pnl_usdt']:+.2f}U\n"
+            f"核卫底仓(CORE): {m['core_trade_count']} 次卖出调仓 | 净盈亏 {m['core_net_pnl_usdt']:+.2f}U (估算费 -{m['core_fee_usdt']:.2f}U)\n"
+            f"全账户合计: 毛利 {m['gross_pnl_usdt']:+.2f}U | 手续费 -{m['fee_usdt']:.2f}U | 资金费 -{m['funding_usdt']:.2f}U | 净盈亏 <b>{m['net_pnl_usdt']:+.2f} USDT</b>\n"
             f"成交滑点: {m['fill_count']} 次成交 | 平均 <b>{m['avg_slippage_bps']:+.2f} bps</b> ({m['avg_slippage_bps']/100.0:+.3f}%) | 最差 {m['max_slippage_bps']:+.2f} bps\n"
             f"成交名义: {m['total_notional_usdt']:.1f} USDT\n"
             f"{eq_line}"
@@ -1356,11 +1398,27 @@ def main() -> None:
 
         def _guarded_post_close() -> None:
             if is_nyse_trading_day(now_et().date()):
-                engine.run_post_close(dry_run=args.dry_run)
+                try:
+                    engine.run_post_close(dry_run=args.dry_run)
+                except Exception as exc:
+                    logger.exception("收盘定时任务 post_close 执行异常")
+                    engine.notifier.send_message(
+                        f"🚨 <b>[定时任务异常] 收盘扫描 post_close 失败</b>\n"
+                        f"{html.escape(str(exc)[:300])}\n"
+                        f"请检查 VPS 日志：sudo docker logs --tail 80 sop-us-v4-bot"
+                    )
 
         def _guarded_market_open() -> None:
             if is_nyse_trading_day(now_et().date()):
-                engine.run_market_open(dry_run=args.dry_run)
+                try:
+                    engine.run_market_open(dry_run=args.dry_run)
+                except Exception as exc:
+                    logger.exception("开盘定时任务 market_open 执行异常")
+                    engine.notifier.send_message(
+                        f"🚨 <b>[定时任务异常] 开盘执行 market_open 失败</b>\n"
+                        f"{html.escape(str(exc)[:300])}\n"
+                        f"请检查 VPS 日志：sudo docker logs --tail 80 sop-us-v4-bot"
+                    )
 
         sched.add_job(_guarded_post_close, CronTrigger(hour=16, minute=5, timezone=ET_TZ), id="post_close", max_instances=1)
         sched.add_job(_guarded_market_open, CronTrigger(hour=9, minute=32, timezone=ET_TZ), id="market_open", max_instances=1)

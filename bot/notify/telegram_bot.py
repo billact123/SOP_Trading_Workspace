@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
+import html
 import logging
 import os
+import re
 from typing import Dict, List, Optional
 
 import requests
 
 logger = logging.getLogger(__name__)
+
+
+def _strip_html_tags(text: str) -> str:
+    """去除 Telegram HTML 标签并还原实体，供 400 降级纯文本重发使用。"""
+    return html.unescape(re.sub(r"<[^>]+>", "", text))
 
 
 class TelegramNotifier:
@@ -30,6 +37,12 @@ class TelegramNotifier:
         if proxy_url:
             self.session.proxies = {"http": proxy_url, "https": proxy_url}
 
+    def _redact(self, text: str) -> str:
+        """脱敏日志中的 Bot Token，避免异常输出泄露密钥。"""
+        if self.bot_token:
+            return text.replace(self.bot_token, "***")
+        return text
+
     def send_message(self, text: str, reply_markup: Optional[Dict] = None) -> bool:
         """推送中文战报或告警；未配置时打印日志保证本地演练不中断。"""
         if not self.enabled:
@@ -47,10 +60,25 @@ class TelegramNotifier:
             payload["reply_markup"] = reply_markup
         try:
             resp = self.session.post(url, json=payload, timeout=self.timeout_sec)
+            if resp.status_code == 400:
+                logger.warning(
+                    "Telegram HTML 推送返回 400，降级纯文本重试: %s",
+                    self._redact((resp.text or "")[:200]),
+                )
+                plain_payload: Dict = {
+                    "chat_id": self.chat_id,
+                    "text": _strip_html_tags(text),
+                    "disable_web_page_preview": True,
+                }
+                if reply_markup:
+                    plain_payload["reply_markup"] = reply_markup
+                resp2 = self.session.post(url, json=plain_payload, timeout=self.timeout_sec)
+                resp2.raise_for_status()
+                return True
             resp.raise_for_status()
             return True
         except Exception as exc:
-            logger.error("Telegram 推送失败: %s", exc)
+            logger.error("Telegram 推送失败: %s", self._redact(str(exc)))
             return False
 
     def send_semi_auto_approval(self, sig_id: int, symbol: str, cn_name: str, engine: str, detail: str) -> bool:
@@ -108,7 +136,7 @@ class TelegramNotifier:
                     allowed.append(r)
             return allowed
         except Exception as exc:
-            logger.warning("拉取 Telegram 指令失败: %s", exc)
+            logger.warning("拉取 Telegram 指令失败: %s", self._redact(str(exc)))
             return []
 
     def answer_callback_query(self, callback_query_id: str, text: str = "已收到") -> bool:
@@ -125,7 +153,7 @@ class TelegramNotifier:
             resp.raise_for_status()
             return True
         except Exception as exc:
-            logger.warning("answerCallbackQuery 失败: %s", exc)
+            logger.warning("answerCallbackQuery 失败: %s", self._redact(str(exc)))
             return False
 
     def clear_inline_buttons(self, message_id: int) -> bool:
@@ -142,5 +170,5 @@ class TelegramNotifier:
             resp.raise_for_status()
             return True
         except Exception as exc:
-            logger.warning("clear_inline_buttons 失败: %s", exc)
+            logger.warning("clear_inline_buttons 失败: %s", self._redact(str(exc)))
             return False

@@ -59,9 +59,13 @@ def _read_db_overview(db_path: Path) -> Dict[str, Any]:
         except sqlite3.OperationalError:
             m_fills = []
         slips = [float(r["slippage_bps"]) for r in m_fills]
+        sat_cnt_m = sum(1 for r in m_trades if str(r["engine"]).upper() != "CORE")
+        core_cnt_m = len(m_trades) - sat_cnt_m
         monthly = {
             "year_month": ym,
             "trade_count": len(m_trades),
+            "sat_trade_count": sat_cnt_m,
+            "core_trade_count": core_cnt_m,
             "net_pnl_usdt": round(sum(float(r["net_pnl_usdt"]) for r in m_trades), 2),
             "cost_usdt": round(sum(float(r["fee_usdt"]) + float(r["funding_usdt"]) for r in m_trades), 2),
             "fill_count": len(m_fills),
@@ -175,7 +179,7 @@ pre{{background:#0f172a;padding:12px;border-radius:8px;overflow:auto;max-height:
   <div class="card"><div class="muted">账户净值 / 回撤</div><div class="kpi">{float(latest_eq.get('real_equity', 0.0)):.2f} U</div><div class="muted">回撤 {float(latest_eq.get('dd_pct', 0.0)):.2f}% | 杠杆 {float(latest_eq.get('leverage', 0.0)):.2f}x</div></div>
   <div class="card"><div class="muted">大盘四态宏观</div><div class="kpi" style="font-size:16px">{html.escape(str(macro.get('regime_text', '待收盘更新')))}</div><div class="muted">QQQ={macro.get('qqq_close', '-')} | VIX={macro.get('vix_close', '-')}</div></div>
   <div class="card"><div class="muted">持仓槽位</div><div class="kpi">卫星 {sat_cnt} / 8 槽</div><div class="muted">{html.escape(core_lbl)} | 收盘: {html.escape(str(st.get('last_post_close_date', '-')))}</div></div>
-  <div class="card"><div class="muted">本月归因 ({html.escape(str(monthly.get('year_month', '-')))})</div><div class="kpi">{float(monthly.get('net_pnl_usdt', 0.0)):+.2f} U</div><div class="muted">平仓 {int(monthly.get('trade_count', 0))} 笔 | 费 {float(monthly.get('cost_usdt', 0.0)):.2f}U | 滑点 {float(monthly.get('avg_slippage_bps', 0.0)):+.1f}bps</div></div>
+  <div class="card"><div class="muted">本月归因 ({html.escape(str(monthly.get('year_month', '-')))})</div><div class="kpi">{float(monthly.get('net_pnl_usdt', 0.0)):+.2f} U</div><div class="muted">卫星 {int(monthly.get('sat_trade_count', monthly.get('trade_count', 0)))} 笔 / 核卫 {int(monthly.get('core_trade_count', 0))} 次 | 费 {float(monthly.get('cost_usdt', 0.0)):.2f}U | 滑点 {float(monthly.get('avg_slippage_bps', 0.0)):+.1f}bps</div></div>
 </div>
 <h2>净值曲线</h2><div class="card">{_render_equity_svg(eq_list)}</div>
 <h2>当前持仓与止损挂单</h2><table><thead><tr><th>标的</th><th>名称</th><th>引擎</th><th>数量</th><th>均价</th><th>当前止损</th><th>止盈</th><th>持仓</th></tr></thead><tbody>{pos_rows}</tbody></table>

@@ -259,3 +259,175 @@ def test_telegram_flatten_two_step_confirmation_and_cancel(tmp_path: Path):
     assert len(db.get_open_positions()) == 0
     assert len(db.get_recent_trades(10)) == 1
     assert eng.handle_telegram_update({"callback_query": {"id": "c3", "data": f"FLATTEN_CONFIRM:{tok2}", "message": {"message_id": 21}}}) == "FLATTEN_EXPIRED"
+
+
+def test_telegram_html_400_falls_back_to_plain_text_and_redacts_token(caplog):
+    """验证 Telegram HTML 400 自动降级纯文本重发，且所有异常日志均脱敏 Bot Token。"""
+    secret_token = "999999999:AAFakeSecretTokenForUnitTest12345"
+    notifier = TelegramNotifier(bot_token=secret_token, chat_id="123456")
+    sent_payloads: list[dict] = []
+
+    class _Resp:
+        def __init__(self, status_code: int, text: str = ""):
+            self.status_code = status_code
+            self.text = text
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise RuntimeError(f"HTTP {self.status_code} for https://api.telegram.org/bot{secret_token}/sendMessage")
+
+    def fake_post(url, json=None, timeout=None):
+        sent_payloads.append(dict(json or {}))
+        if len(sent_payloads) == 1:
+            return _Resp(400, f"Bad Request: unsupported tag near bot{secret_token}")
+        return _Resp(200, '{"ok":true}')
+
+    notifier.session.post = fake_post
+    with caplog.at_level(logging.WARNING):
+        ok = notifier.send_message("⚠️ <b>数据告警</b>: 2026-12-04<2026-12-07")
+    assert ok is True
+    assert len(sent_payloads) == 2
+    assert sent_payloads[0].get("parse_mode") == "HTML"
+    assert "parse_mode" not in sent_payloads[1]
+    assert "<b>" not in sent_payloads[1]["text"]
+    assert "2026-12-04<2026-12-07" in sent_payloads[1]["text"]
+    assert secret_token not in caplog.text
+
+    # 验证彻底失败时日志同样不泄露 Token
+    caplog.clear()
+    notifier.session.post = lambda url, json=None, timeout=None: _Resp(500, "Server Error")
+    with caplog.at_level(logging.ERROR):
+        ok2 = notifier.send_message("test")
+    assert ok2 is False
+    assert secret_token not in caplog.text
+    assert "***" in caplog.text
+
+
+def test_monthly_attribution_splits_satellite_and_core(tmp_path: Path):
+    """验证月度归因将卫星策略(A/C)与核卫底仓(CORE)拆分统计，CORE 腾挪不稀释卫星胜率与均 R。"""
+    db = StateDB(str(tmp_path / "monthly_split.db"))
+    sat_pos = PositionRecord(
+        symbol="NVDAUSDT",
+        cn_name="英伟达",
+        engine="A",
+        qty=2.0,
+        entry_price=140.0,
+        initial_sl=130.0,
+        cur_sl=135.0,
+        tp_price=None,
+        peak_fav=152.0,
+        sl_order_id="sl1",
+        tp_order_id="",
+        entry_date="2026-12-01",
+    )
+    core_pos = PositionRecord(
+        symbol="QQQUSDT",
+        cn_name="纳指100 ETF",
+        engine="CORE",
+        qty=10.0,
+        entry_price=500.0,
+        initial_sl=0.0,
+        cur_sl=0.0,
+        tp_price=None,
+        peak_fav=505.0,
+        sl_order_id="MACRO_SHIELD",
+        tp_order_id="",
+        entry_date="2026-12-02",
+    )
+    db.record_trade_history(sat_pos, "2026-12-05", 150.0, 0.29, 0.0, "追踪止损平仓")
+    db.record_trade_history(core_pos, "2026-12-06", 495.0, 1.0, 0.0, "为卫星NVDAUSDT开仓腾挪现金", qty_override=2.0)
+    db.record_trade_history(core_pos, "2026-12-07", 506.0, 1.0, 0.0, "宏观早警半仓减持QQQ", qty_override=2.0)
+
+    m = db.get_monthly_attribution("2026-12")
+    assert m["trade_count"] == 3
+    assert m["sat_trade_count"] == 1
+    assert m["sat_win_count"] == 1
+    assert m["sat_win_rate_pct"] == 100.0
+    assert m["sat_avg_net_r"] > 0.9
+    assert m["core_trade_count"] == 2
+    assert abs(m["core_net_pnl_usdt"] - ((-10.0 - 1.0) + (12.0 - 1.0))) < 1e-6
+    assert abs(m["net_pnl_usdt"] - (m["sat_net_pnl_usdt"] + m["core_net_pnl_usdt"])) < 1e-6
+
+    settings = {
+        "execution": {"mode": "paper"},
+        "capital": {"capital_cap_usdt": 10000.0},
+        "strategy_us_v4": {"min_atr_pct": 2.5},
+    }
+    eng = SopBotEngine(settings, {}, [], "paper", db, _DummyBroker(), None, TelegramNotifier(bot_token="", chat_id=""))
+    report = eng.format_monthly_report("2026-12")
+    assert "卫星策略(A/C): 1 笔 | 胜率 100.0%" in report
+    assert "核卫底仓(CORE): 2 次卖出调仓" in report
+
+
+def test_market_open_sends_telegram_execution_summary(tmp_path: Path):
+    """验证美东 09:32 开盘完成核卫扫入/卫星开仓后主动推送中文开盘执行战报。"""
+    db = StateDB(str(tmp_path / "open_notify.db"))
+    db.set_state("last_macro_json", json.dumps({"regime": 2, "regime_text": "强牛"}))
+
+    class _OpenBroker(_DummyBroker):
+        supports_native_stop_loss = False
+
+        def get_exchange_positions(self):
+            return {}
+
+        def get_open_orders(self):
+            return []
+
+        def get_account_snapshot(self) -> AccountSnapshot:
+            return AccountSnapshot(
+                total_margin_balance=10000.0,
+                available_balance=10000.0,
+                total_notional=0.0,
+                unrealized_pnl=0.0,
+                open_positions_count=0,
+            )
+
+        def get_contract_specs(self, symbols=None):
+            return {
+                "QQQUSDT": ContractSpec(
+                    symbol="QQQUSDT",
+                    status="TRADING",
+                    contract_type="EQUITY_SPOT",
+                    tick_size=0.01,
+                    step_size=0.0001,
+                    min_qty=0.0001,
+                    min_notional=5.0,
+                )
+            }
+
+        def get_book_ticker(self, symbol: str):
+            return (500.0, 500.05)
+
+        def open_position_with_protection(self, symbol, engine, qty, initial_sl, spec, **kwargs):
+            return ExecutionResult(
+                success=True,
+                symbol=symbol,
+                action="OPEN",
+                filled_qty=qty,
+                avg_price=500.05,
+                message="已买入",
+            )
+
+    sent_msgs: list[str] = []
+    notifier = TelegramNotifier(bot_token="", chat_id="")
+    notifier.send_message = lambda text, reply_markup=None: (sent_msgs.append(text) or True)
+
+    settings = {
+        "execution": {"venue": "equity_spot", "mode": "paper", "entry_slippage_pct": 0.0015},
+        "capital": {"capital_cap_usdt": 10000.0, "max_dd_breaker_pct": 0.35},
+        "strategy_us_v4": {"enable_b": False, "min_atr_pct": 2.5},
+        "core_sweep": {
+            "enabled": True,
+            "symbol": "QQQUSDT",
+            "max_qqq_pct": 1.0,
+            "rebalance_deadband_pct": 0.05,
+            "regime2_mult": 1.0,
+            "regime1_mult": 0.5,
+            "regime_bear_mult": 0.0,
+        },
+        "liquidity": {"min_24h_vol_usdt": 5000000.0, "max_spread_pct": 0.0025},
+    }
+    eng = SopBotEngine(settings, {}, [], "paper", db, _OpenBroker(), None, notifier)
+    res = eng.run_market_open(dry_run=False, exec_date_override="2026-12-08")
+    assert res["core_rebalance"]["action"] == "BUY"
+    assert any("开盘执行战报" in m and "核卫扫入买入" in m and "QQQUSDT" in m for m in sent_msgs)

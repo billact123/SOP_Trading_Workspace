@@ -463,6 +463,23 @@ class StateDB:
         sum_net_r = sum(float(r["net_r"]) for r in tr_rows)
         avg_net_r = (sum_net_r / trade_count) if trade_count > 0 else 0.0
 
+        sat_rows = [r for r in tr_rows if str(r["engine"]).upper() != "CORE"]
+        core_rows = [r for r in tr_rows if str(r["engine"]).upper() == "CORE"]
+        sat_trade_count = len(sat_rows)
+        sat_win_count = sum(1 for r in sat_rows if float(r["net_pnl_usdt"]) > 0)
+        sat_win_rate_pct = (sat_win_count / sat_trade_count * 100.0) if sat_trade_count > 0 else 0.0
+        sat_gross_pnl = sum(float(r["gross_pnl_usdt"]) for r in sat_rows)
+        sat_fee_usdt = sum(float(r["fee_usdt"]) for r in sat_rows)
+        sat_funding_usdt = sum(float(r["funding_usdt"]) for r in sat_rows)
+        sat_net_pnl = sum(float(r["net_pnl_usdt"]) for r in sat_rows)
+        sat_sum_net_r = sum(float(r["net_r"]) for r in sat_rows)
+        sat_avg_net_r = (sat_sum_net_r / sat_trade_count) if sat_trade_count > 0 else 0.0
+
+        core_trade_count = len(core_rows)
+        core_gross_pnl = sum(float(r["gross_pnl_usdt"]) for r in core_rows)
+        core_fee_usdt = sum(float(r["fee_usdt"]) for r in core_rows)
+        core_net_pnl = sum(float(r["net_pnl_usdt"]) for r in core_rows)
+
         fill_count = len(fill_rows)
         slips = [float(r["slippage_bps"]) for r in fill_rows]
         avg_slip = (sum(slips) / fill_count) if fill_count > 0 else 0.0
@@ -485,6 +502,19 @@ class StateDB:
             "net_pnl_usdt": round(net_pnl, 2),
             "sum_net_r": round(sum_net_r, 2),
             "avg_net_r": round(avg_net_r, 2),
+            "sat_trade_count": sat_trade_count,
+            "sat_win_count": sat_win_count,
+            "sat_win_rate_pct": round(sat_win_rate_pct, 1),
+            "sat_gross_pnl_usdt": round(sat_gross_pnl, 2),
+            "sat_fee_usdt": round(sat_fee_usdt, 2),
+            "sat_funding_usdt": round(sat_funding_usdt, 2),
+            "sat_net_pnl_usdt": round(sat_net_pnl, 2),
+            "sat_sum_net_r": round(sat_sum_net_r, 2),
+            "sat_avg_net_r": round(sat_avg_net_r, 2),
+            "core_trade_count": core_trade_count,
+            "core_gross_pnl_usdt": round(core_gross_pnl, 2),
+            "core_fee_usdt": round(core_fee_usdt, 2),
+            "core_net_pnl_usdt": round(core_net_pnl, 2),
             "fill_count": fill_count,
             "avg_slippage_bps": round(avg_slip, 2),
             "max_slippage_bps": round(max_slip, 2),

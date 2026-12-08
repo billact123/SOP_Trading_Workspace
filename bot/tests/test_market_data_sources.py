@@ -206,3 +206,4 @@ def test_vix_all_sources_stale_marks_warning(tmp_path):
     )
     assert bars[-1].date_str == "2026-12-06"
     assert note.startswith("⚠️VIX滞后")
+    assert "<" not in note and ">" not in note

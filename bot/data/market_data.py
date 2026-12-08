@@ -356,7 +356,11 @@ class MarketDataFetcher:
                 try:
                     cand_bars = loader()
                 except Exception as exc:
-                    errs.append(f"{cand_src}:{exc}")
+                    err_msg = str(exc)
+                    if self.twelvedata_api_key:
+                        err_msg = err_msg.replace(self.twelvedata_api_key, "***")
+                    errs.append(f"{cand_src}:{err_msg}")
+                    logger.warning("VIX 备源 %s 拉取失败: %s", cand_src, err_msg)
                     continue
                 if not cand_bars:
                     errs.append(f"{cand_src}:empty")
@@ -367,7 +371,7 @@ class MarketDataFetcher:
                 if (not expected_date) or (latest.date_str >= expected_date):
                     return cand_bars, f"VIX合理性通过({cand_src}:{latest.close:.2f})"
                 logger.warning(
-                    "%s VIX 日期滞后(%s < %s)，尝试回退实时数据源...",
+                    "%s VIX 日期滞后(%s 早于 %s)，尝试回退实时数据源...",
                     cand_src,
                     latest.date_str,
                     expected_date,
@@ -378,16 +382,18 @@ class MarketDataFetcher:
             if stale_best is not None:
                 s_bars, s_src = stale_best
                 s_latest = s_bars[-1]
+                err_suffix = f" | 备源失败: {'; '.join(errs)}" if errs else ""
                 logger.warning(
-                    "⚠️ VIX 全部数据源均滞后于 %s，降级使用最新可用 %s(%s=%.2f)",
+                    "⚠️ VIX 全部数据源均滞后于 %s，降级使用最新可用 %s(%s=%.2f)%s",
                     expected_date,
                     s_src,
                     s_latest.date_str,
                     s_latest.close,
+                    err_suffix,
                 )
                 return (
                     s_bars,
-                    f"⚠️VIX滞后({s_src}:{s_latest.close:.2f}@{s_latest.date_str}<{expected_date})",
+                    f"⚠️VIX滞后({s_src}:{s_latest.close:.2f} @ {s_latest.date_str} 早于 {expected_date})",
                 )
             raise RuntimeError(f"VIX 全部数据源拉取失败: {'; '.join(errs)}")
 
