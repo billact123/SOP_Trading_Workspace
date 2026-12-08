@@ -82,7 +82,7 @@
 
 | 布局名称 | URL | 角色与操作红线 |
 | :--- | :--- | :--- |
-| **`测试版4`** | `https://www.tradingview.com/chart/ckt1ey0k/` | **2026-12-08 同步升级为 `SOP 美股v4` (`SOP_US_v4 核卫B1.5%`, `b15_core_mode=true`) 前台看盘工作台**，与东京 VPS `B 1.5%` 完全对齐（保存于 `NASDAQ:NVDA` `1D`，`Autosave = OFF`，0 报错；**隐藏保留** `SOP 美股v3B`、`SOP 美股v3`、`SOP v6 自适应`、`SOP v5 智选`、`SOP v4 极简`；配套 34 只官方美股/正向 ETF 观察池 **`SOP 美股v4`**；现网全账号服务器预警已精简统一为 **7 条 `Active` 预警**：`1` 条美股 `1D` 观察池预警 **`[v4美股] SOP 美股v4 [1D] - SOP 美股v4`** + `6` 条加密 `4H` 单标的预警 **`[v7加密] ...`**，所有旧观察池与 `测试版3` 模板原样保留）。 |
+| **`测试版4`** | `https://www.tradingview.com/chart/ckt1ey0k/` | **2026-12-08 同步升级为 `SOP 美股v4` (`SOP_US_v4 核卫B1.5%`, `b15_core_mode=true`) 前台看盘工作台**，与东京 VPS `B 1.5%` 完全对齐（保存于 `NASDAQ:NVDA` `1D`，`Autosave = OFF`，0 报错；**隐藏保留** `SOP 美股v3B`、`SOP 美股v3`、`SOP v6 自适应`、`SOP v5 智选`、`SOP v4 极简`；全账号自定义观察池已精简为 **2 个主池**：34 只美股 **`SOP 美股v4`** + 6 只加密 **`SOP 加密v7`**；现网全账号服务器预警统一为 **7 条 `Active` 预警**：`1` 条美股 `1D` 观察池预警 **`[v4美股] SOP 美股v4 [1D] - SOP 美股v4`** + `6` 条加密 `4H` 单标的预警 **`[v7加密] ...`**）。 |
 | **`测试版3`** | `https://www.tradingview.com/chart/DCIeXyPA/` | **加密/美股 `v3C` 看盘与预警工作台**（双屏：左 `4H` / 右 `1D`，2026-12-02 凌晨已完成 `SOP v3C 极简 v28` 前后台统一保存：`SRMTF 极速`, `EMA/MA`, `TLPv27.0`, **`SOP v3C 极简` (`v28`)** 与隐藏保留的 `SOP v3C 温和` + 3 副图）。 |
 | **`A股版本1`** | `https://cn.tradingview.com/chart/M6w6lgSp/` | **A股策略迭代与双版本对比工作台**（双屏：左 `2H` 执行 + 右 `1D` 宏观，当前保存于 `SZSE:002466`，两侧并列挂载 `SOP A股v1` + `SOP A股v1B` + `SRMTF`, `EMA/MA`, `TLPv27.0` + 3 副图，0 报错）。 |
 | **`测试版2`** | `https://www.tradingview.com/chart/BqVPeGYG/` | 生产稳定版 (`v2.1`)，**未经用户明确指令禁止打开或修改**。 |
@@ -111,8 +111,7 @@
 - **全账号现网服务器预警（共 `7` 条 `Active` / `0` 条暂停，均 `Notify in app=ON`, `Webhook=OFF`，观察列表预警配额 `1 / 5`）**：
   - **美股主力 1 条 `Active` `1D` 观察列表预警（2026-12-08 新建，驱动脚本 `SOP 美股v4`，`Any alert() function call`）**：**`[v4美股] SOP 美股v4 [1D] - SOP 美股v4`**（覆盖 34 只官方美股/正向 ETF 观察池 **`SOP 美股v4`**，与东京 VPS `sop-us-v4-bot` `B 1.5%` 100% 同频）。
   - **加密主力 6 条 `Active` 独立 `4H` 单标的预警（2026-12-08 已由 `[v6加密]` 升级为 `[v7加密]`，驱动脚本 `SOP 加密v7 (4H双引擎多空)`，`Any alert() function call`）**：`[v7加密] BTCUSDT.P 4H - SOP 加密v7`、`[v7加密] ETHUSDT.P 4H - SOP 加密v7`、`[v7加密] SOLUSDT.P 4H - SOP 加密v7`、`[v7加密] BNBUSDT.P 4H - SOP 加密v7`、`[v7加密] LINKUSDT.P 4H - SOP 加密v7`、`[v7加密] SUIUSDT.P 4H - SOP 加密v7`（与东京 VPS `sop-crypto-v7-bot` 100% 同频）。
-  - **旧预警清理说明**：按用户 2026-12-08 指令，原 6 条 `v3C` 预警与 7 条 `Stopped manually` `v2.1/v2` 历史预警已全部清空；`测试版3` 布局、3 个星标 `v3C` 模板、`测试版2` 布局、全部 Pine 脚本与历史观察池均原样保留。
-  - **手动观察池（暂不建自动化预警）**：`SOP v5-美股主力`（10 只）与 `SOP v5-美股基金`（5 只）保持原列表留作人工参考。
+  - **观察池与旧预警清理说明**：按用户 2026-12-08 指令，原 6 条 `v3C` 预警与 7 条 `Stopped manually` `v2.1/v2` 历史预警已全部清空；自定义观察池亦已精简为 **仅保留 2 个主力池**——**`SOP 美股v4`**（34 只美股/正向 ETF）与 **`SOP 加密v7`**（由 `SOP v6-加密主力` 重命名，含 6 核心加密永续），其余 10 个旧 SOP / 个人自定义观察池（`SOP v5-美股主力`、`SOP v5-美股基金`、`出海游-美股USDT`、`出海游-加密USDT`、`😅`、`出海游`、`待观察`、`关注`、`关注一下`、`预备`）均已删除；`测试版3` 布局、3 个星标 `v3C` 模板、`测试版2` 布局与全部 Pine 脚本均原样保留。
 
 ### 加密 / 美股 `v3C` 已归档模板（`测试版3` 保留，旧预警已按指令清空）
 - **已保存并收藏星标的 3 个指标模板**（均含 `SRMTF 极速` `Chart`、关闭 `Remember Symbol` 与 `Remember Interval`）：
