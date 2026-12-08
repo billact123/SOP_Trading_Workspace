@@ -62,7 +62,11 @@ f_daily_stats() =>
     [close[1], e10[1], e34[1], adx_v[1], r63[1]]
 
 [d_close, d_e10, d_e34, d_adx, d_my_r63] = request.security(syminfo.tickerid, "D", f_daily_stats(), lookahead=barmerge.lookahead_on)
-d_btc_r63 = request.security(bench_sym, "D", (close[63] > 0 ? (close - close[63]) / close[63] : 0.0)[1], lookahead=barmerge.lookahead_on)
+f_daily_r63() =>
+    r = close[63] > 0 ? (close - close[63]) / close[63] : 0.0
+    r[1]
+
+d_btc_r63 = request.security(bench_sym, "D", f_daily_r63(), lookahead=barmerge.lookahead_on)
 
 day_ready = not na(d_e10) and not na(d_e34)
 day_bull  = day_ready and d_close > d_e34 and d_e10 > d_e34
@@ -118,12 +122,22 @@ if pos_dir == 1
         exit_px_val := open <= pos_sl ? open : pos_sl
         exited_now  := true
         exit_label  := pos_eng + " 多头止损"
-        pos_dir := 0, pos_eng := "", pos_entry := na, pos_sl := na, pos_tp := na, pos_peak := na
+        pos_dir   := 0
+        pos_eng   := ""
+        pos_entry := na
+        pos_sl    := na
+        pos_tp    := na
+        pos_peak  := na
     else if not na(pos_tp) and (open >= pos_tp or high >= pos_tp)
         exit_px_val := open >= pos_tp ? open : pos_tp
         exited_now  := true
         exit_label  := "V6 多头止盈(+1.15R)"
-        pos_dir := 0, pos_eng := "", pos_entry := na, pos_sl := na, pos_tp := na, pos_peak := na
+        pos_dir   := 0
+        pos_eng   := ""
+        pos_entry := na
+        pos_sl    := na
+        pos_tp    := na
+        pos_peak  := na
     else if pos_eng == "DC" and not na(atr14) and barstate.isconfirmed
         pos_peak := math.max(pos_peak, high)
         cand_sl = pos_peak - dc_trail_atr * atr14
@@ -136,12 +150,22 @@ else if pos_dir == -1
         exit_px_val := open >= pos_sl ? open : pos_sl
         exited_now  := true
         exit_label  := pos_eng + " 空头止损"
-        pos_dir := 0, pos_eng := "", pos_entry := na, pos_sl := na, pos_tp := na, pos_peak := na
+        pos_dir   := 0
+        pos_eng   := ""
+        pos_entry := na
+        pos_sl    := na
+        pos_tp    := na
+        pos_peak  := na
     else if not na(pos_tp) and (open <= pos_tp or low <= pos_tp)
         exit_px_val := open <= pos_tp ? open : pos_tp
         exited_now  := true
         exit_label  := "V6 空头止盈(+1.15R)"
-        pos_dir := 0, pos_eng := "", pos_entry := na, pos_sl := na, pos_tp := na, pos_peak := na
+        pos_dir   := 0
+        pos_eng   := ""
+        pos_entry := na
+        pos_sl    := na
+        pos_tp    := na
+        pos_peak  := na
     else if pos_eng == "DC" and not na(atr14) and barstate.isconfirmed
         pos_peak := math.min(pos_peak, low)
         cand_sl = pos_peak + dc_trail_atr * atr14
