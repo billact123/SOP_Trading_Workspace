@@ -180,6 +180,54 @@ class StateDB:
             ):
                 if col_name not in eq_cols:
                     conn.execute(f"ALTER TABLE equity_snapshots ADD COLUMN {col_name} {col_def}")
+        self._backfill_legacy_nav_if_needed()
+
+    def _backfill_legacy_nav_if_needed(self) -> None:
+        """存量旧库升级自愈：按最早快照锚定真实本金并逐条回填历史 NAV 与回撤。"""
+        if self.get_state("nav_backfilled_v2", "") == "1":
+            return
+        nav_update: Optional[tuple[float, float, float]] = None
+        with self._connect() as conn:
+            flow_cnt_row = conn.execute("SELECT COUNT(1) AS c FROM capital_flows").fetchone()
+            flow_cnt = int(flow_cnt_row["c"]) if flow_cnt_row else 0
+            rows = conn.execute(
+                "SELECT id, real_equity, shares FROM equity_snapshots ORDER BY id ASC"
+            ).fetchall()
+            has_legacy = any(float(r["shares"] or 0.0) <= 0 and float(r["real_equity"] or 0.0) > 0 for r in rows)
+            if flow_cnt == 0 and has_legacy:
+                valid_rows = [r for r in rows if float(r["real_equity"] or 0.0) > 0]
+                if valid_rows:
+                    base_shares = float(valid_rows[0]["real_equity"])
+                    running_peak_nav = 1.0
+                    last_eq = base_shares
+                    for r in valid_rows:
+                        eq_i = float(r["real_equity"])
+                        nav_i = eq_i / base_shares
+                        if nav_i > running_peak_nav:
+                            running_peak_nav = nav_i
+                        dd_pct_i = max(0.0, (running_peak_nav - nav_i) / running_peak_nav * 100.0)
+                        peak_eq_i = running_peak_nav * base_shares
+                        conn.execute(
+                            """
+                            UPDATE equity_snapshots
+                            SET nav = ?, peak_nav = ?, shares = ?, net_principal = ?, peak_equity = ?, dd_pct = ?
+                            WHERE id = ?
+                            """,
+                            (nav_i, running_peak_nav, base_shares, base_shares, peak_eq_i, dd_pct_i, int(r["id"])),
+                        )
+                        last_eq = eq_i
+                    nav_update = (base_shares, running_peak_nav, last_eq)
+        if nav_update is not None:
+            base_shares, running_peak_nav, last_eq = nav_update
+            self.save_nav_state(
+                shares=base_shares,
+                peak_nav=running_peak_nav,
+                net_principal=base_shares,
+                last_equity=last_eq,
+            )
+            self.set_state("peak_equity", f"{running_peak_nav * base_shares:.6f}")
+            self.set_state("nav_initialized", "1")
+        self.set_state("nav_backfilled_v2", "1")
 
     # --- bot_state ---
     def get_state(self, key: str, default: str = "") -> str:
@@ -234,6 +282,12 @@ class StateDB:
         raw_legacy_peak = self.get_state("peak_equity", "")
         legacy_peak = float(raw_legacy_peak) if raw_legacy_peak else current_equity
         base_shares = max(legacy_peak, current_equity)
+        with self._connect() as conn:
+            first_snap = conn.execute(
+                "SELECT real_equity FROM equity_snapshots WHERE real_equity > 0 ORDER BY id ASC LIMIT 1"
+            ).fetchone()
+            if first_snap and float(first_snap["real_equity"]) > 0:
+                base_shares = float(first_snap["real_equity"])
         sync_ms = int(now_ms) if now_ms is not None else int(datetime.now(tz=timezone.utc).timestamp() * 1000)
         self.save_nav_state(
             shares=base_shares,

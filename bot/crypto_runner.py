@@ -252,9 +252,10 @@ class CryptoBotEngine:
                     triggered.append({"symbol": sym, "reason": reason, "exit_price": res.avg_price, "net_r": round(net_r, 2)})
                     dir_lbl = "做多" if d == 1 else "做空"
                     icon = "🛡️" if hit_sl else "🎯"
+                    net_pct = (d * (res.avg_price - pos.entry_price) / pos.entry_price * 100.0) if pos.entry_price > 0 else 0.0
                     self.notifier.send_message(
                         f"{icon} <b>[SOP_Crypto_v7 {reason}] {sym}({pos.cn_name}) · {pos.engine} {dir_lbl}</b>\n"
-                        f"入场 {pos.entry_price:.4f} → 成交 {res.avg_price:.4f} ({net_r:+.2f}R)"
+                        f"入场 {pos.entry_price:.4f} → 成交 {res.avg_price:.4f} ({net_pct:+.2f}%)"
                     )
                     if hit_sl:
                         self._check_and_alert_sl_slippage()
@@ -298,10 +299,12 @@ class CryptoBotEngine:
                 )
                 self.db.mark_position_closed(sym)
                 closed_syms.append(sym)
-                dir_lbl = "做多" if getattr(pos, "direction", 1) >= 0 else "做空"
+                d_val = 1 if getattr(pos, "direction", 1) >= 0 else -1
+                dir_lbl = "做多" if d_val >= 0 else "做空"
+                net_pct = (d_val * (last_px - pos.entry_price) / pos.entry_price * 100.0) if pos.entry_price > 0 else 0.0
                 self.notifier.send_message(
                     f"🔔 <b>[SOP_Crypto_v7 {reason}] {sym}({pos.cn_name}) · {pos.engine} {dir_lbl}</b>\n"
-                    f"入场 {pos.entry_price:.4f} → 落点约 {last_px:.4f} ({net_r:+.2f}R)\n已清理残余对手挂单并释放槽位。"
+                    f"入场 {pos.entry_price:.4f} → 落点约 {last_px:.4f} ({net_pct:+.2f}%)\n已清理残余对手挂单并释放槽位。"
                 )
                 if not is_tp:
                     self._check_and_alert_sl_slippage()
@@ -609,18 +612,20 @@ class CryptoBotEngine:
             res = self.broker.close_position_protective(sym, qty, spec, exit_slip, direction=d)
             if res.success:
                 net_r = 0.0
+                net_pct = 0.0
                 if pos:
                     fee_est = (pos.entry_price + res.avg_price) * qty * 0.0005
                     net_r = self.db.record_trade_history(pos, today_str, res.avg_price, fee_est, 0.0, reason)
+                    net_pct = (d * (res.avg_price - pos.entry_price) / pos.entry_price * 100.0) if pos.entry_price > 0 else 0.0
                     self.db.mark_position_closed(sym)
-                closed.append({"symbol": sym, "qty": qty, "exit_price": res.avg_price, "net_r": round(net_r, 2)})
+                closed.append({"symbol": sym, "qty": qty, "exit_price": res.avg_price, "net_r": round(net_r, 2), "net_pct": round(net_pct, 2)})
             else:
                 failed.append({"symbol": sym, "reason": res.message})
 
         self._record_equity_snapshot()
         lines = [f"🚨 <b>[SOP_Crypto_v7 紧急全平完成]</b> 已平 {len(closed)} / 失败 {len(failed)} | 已自动暂停"]
         for c in closed:
-            lines.append(f"  • ✅ {c['symbol']} 量={c['qty']} 价={c['exit_price']:.4f} ({c['net_r']:+.2f}R)")
+            lines.append(f"  • ✅ {c['symbol']} 量={c['qty']} 价={c['exit_price']:.4f} ({c.get('net_pct', 0.0):+.2f}%)")
         for f_item in failed:
             lines.append(f"  • ❌ {f_item['symbol']}: {html.escape(str(f_item['reason']))}")
         self.notifier.send_message("\n".join(lines))
@@ -637,7 +642,7 @@ class CryptoBotEngine:
         lines = [
             f"📅 <b>[SOP_Crypto_v7 月度实盘归因] {m['year_month']}</b>",
             *cap_lines,
-            f"平仓统计: {m['sat_trade_count']} 笔 | 胜率 {m['sat_win_rate_pct']:.1f}% | 合计 <b>{m['sat_sum_net_r']:+.2f}R</b> (均 {m['sat_avg_net_r']:+.2f}R)",
+            f"平仓统计: {m['sat_trade_count']} 笔 | 胜率 {m['sat_win_rate_pct']:.1f}% | 净盈亏 <b>{m['sat_net_pnl_usdt']:+.2f}U</b>",
             f"盈亏与费用: 毛利 {m['gross_pnl_usdt']:+.2f}U | 手续费 -{m['fee_usdt']:.2f}U | 资金费 {fund_txt} | 平仓净额 <b>{m['net_pnl_usdt']:+.2f} USDT</b>",
             f"止损滑点监控: 近 {sl_st['count']} 笔止损均滑点 {sl_st['avg_bps']:+.1f} bps (最差 {sl_st['max_bps']:+.1f} bps)",
         ]

@@ -398,9 +398,10 @@ class SopBotEngine:
                         self.db.mark_position_closed(sym)
                         self._sl_breach_ticks.pop(sym, None)
                         triggered.append({"symbol": sym, "reason": "CLIENT_SL", "exit_price": res.avg_price, "net_r": round(net_r, 2)})
+                        net_pct = ((res.avg_price - pos.entry_price) / pos.entry_price * 100.0) if pos.entry_price > 0 else 0.0
                         self.notifier.send_message(
                             f"🛡️ <b>[客户端止损触发] {sym} ({pos.cn_name}) · 引擎 {pos.engine}</b>\n"
-                            f"止损线 {pos.cur_sl:.2f} | 实时买一 {bid1:.2f} → 成交 {res.avg_price:.2f} ({net_r:+.2f}R)"
+                            f"止损线 {pos.cur_sl:.2f} | 实时买一 {bid1:.2f} → 成交 {res.avg_price:.2f} ({net_pct:+.2f}%)"
                         )
                 continue
 
@@ -421,9 +422,10 @@ class SopBotEngine:
                     )
                     self.db.mark_position_closed(sym)
                     triggered.append({"symbol": sym, "reason": "PAPER_TP", "exit_price": res.avg_price, "net_r": round(net_r, 2)})
+                    net_pct = ((res.avg_price - pos.entry_price) / pos.entry_price * 100.0) if pos.entry_price > 0 else 0.0
                     self.notifier.send_message(
                         f"🎯 <b>[模拟盘止盈平仓] {sym} ({pos.cn_name}) · 引擎 {pos.engine}</b>\n"
-                        f"目标 {pos.tp_price:.2f} → 成交 {res.avg_price:.2f} ({net_r:+.2f}R)"
+                        f"目标 {pos.tp_price:.2f} → 成交 {res.avg_price:.2f} ({net_pct:+.2f}%)"
                     )
 
         return {"checked": len(open_pos), "triggered": triggered}
@@ -463,9 +465,10 @@ class SopBotEngine:
                 net_r = self.db.record_trade_history(pos, today_str, exit_px, fee_est, 0.0, "24H原生挂单触发平仓")
                 self.db.mark_position_closed(sym)
                 closed_syms.append(sym)
+                net_pct = ((exit_px - pos.entry_price) / pos.entry_price * 100.0) if pos.entry_price > 0 else 0.0
                 self.notifier.send_message(
                     f"🔔 <b>[24H 原生挂单平仓] {sym} ({pos.cn_name}) · 引擎 {pos.engine}</b>\n"
-                    f"入场 {pos.entry_price:.2f} → 估算落点 {exit_px:.2f} ({net_r:+.2f}R)\n"
+                    f"入场 {pos.entry_price:.2f} → 估算落点 {exit_px:.2f} ({net_pct:+.2f}%)\n"
                     f"已自动撤销残余对手挂单并释放槽位。"
                 )
 
@@ -689,7 +692,8 @@ class SopBotEngine:
                         pos.pending_exit_reason or "引擎C条件平仓",
                     )
                     self.db.mark_position_closed(pos.symbol)
-                    closed_c.append({"symbol": pos.symbol, "exit_price": res.avg_price, "net_r": round(net_r, 2)})
+                    net_pct = ((res.avg_price - pos.entry_price) / pos.entry_price * 100.0) if pos.entry_price > 0 else 0.0
+                    closed_c.append({"symbol": pos.symbol, "exit_price": res.avg_price, "net_r": round(net_r, 2), "net_pct": round(net_pct, 2)})
 
         # 2) 核卫深熊优先风控：若宏观进入深熊（shield_frac <= 0），优先清零 QQQ 底仓
         core_rebal_res: Optional[Dict] = None
@@ -903,7 +907,7 @@ class SopBotEngine:
                 ]
                 for c_item in closed_c:
                     open_lines.append(
-                        f"  • 📤 [C平仓] {c_item['symbol']} 成交={c_item['exit_price']:.2f} ({c_item['net_r']:+.2f}R)"
+                        f"  • 📤 [C平仓] {c_item['symbol']} 成交={c_item['exit_price']:.2f} ({c_item.get('net_pct', 0.0):+.2f}%)"
                     )
                 for cs in core_sells_for_sat:
                     open_lines.append(
@@ -994,9 +998,11 @@ class SopBotEngine:
             self.db.log_audit("FLATTEN", sym, {"qty": qty, "reason": reason}, res.__dict__)
             if res.success:
                 net_r = 0.0
+                net_pct = 0.0
                 if pos:
                     fee_est = (pos.entry_price + res.avg_price) * qty * 0.0005
                     net_r = self.db.record_trade_history(pos, today_str, res.avg_price, fee_est, 0.0, reason)
+                    net_pct = ((res.avg_price - pos.entry_price) / pos.entry_price * 100.0) if pos.entry_price > 0 else 0.0
                     self.db.mark_position_closed(sym)
                 self.db.record_execution_fill(
                     today_str,
@@ -1009,7 +1015,7 @@ class SopBotEngine:
                     res.avg_price * qty * 0.0005,
                     reason,
                 )
-                closed.append({"symbol": sym, "qty": qty, "exit_price": res.avg_price, "net_r": round(net_r, 2)})
+                closed.append({"symbol": sym, "qty": qty, "exit_price": res.avg_price, "net_r": round(net_r, 2), "net_pct": round(net_pct, 2)})
             else:
                 failed.append({"symbol": sym, "reason": res.message})
 
@@ -1019,7 +1025,7 @@ class SopBotEngine:
             f"已平仓: <b>{len(closed)}</b> 只 | 失败: <b>{len(failed)}</b> 只 | 系统状态: 🛑 <b>已自动暂停</b>",
         ]
         for c in closed:
-            lines.append(f"  • ✅ {c['symbol']} 数量={c['qty']} 成交={c['exit_price']:.2f} ({c['net_r']:+.2f}R)")
+            lines.append(f"  • ✅ {c['symbol']} 数量={c['qty']} 成交={c['exit_price']:.2f} ({c.get('net_pct', 0.0):+.2f}%)")
         for f_item in failed:
             lines.append(f"  • ❌ {f_item['symbol']} 失败: {f_item['reason']}（请立即登录币安 App 手动核查！）")
         lines.append("后续需恢复运行请发送 /resume。")
@@ -1034,7 +1040,7 @@ class SopBotEngine:
         lines = [
             f"📅 <b>[{self.strategy.name} 月度实盘归因] {m['year_month']}</b>",
             *cap_lines,
-            f"卫星策略(A/C): {m['sat_trade_count']} 笔 | 胜率 {m['sat_win_rate_pct']:.1f}% | 合计 <b>{m['sat_sum_net_r']:+.2f}R</b> (均 {m['sat_avg_net_r']:+.2f}R) | 净盈亏 {m['sat_net_pnl_usdt']:+.2f}U",
+            f"卫星策略(A/C): {m['sat_trade_count']} 笔 | 胜率 {m['sat_win_rate_pct']:.1f}% | 净盈亏 <b>{m['sat_net_pnl_usdt']:+.2f}U</b>",
             f"核卫底仓(CORE): {m['core_trade_count']} 次卖出调仓 | 净盈亏 {m['core_net_pnl_usdt']:+.2f}U (估算费 -{m['core_fee_usdt']:.2f}U)",
             f"平仓费用拆解: 毛利 {m['gross_pnl_usdt']:+.2f}U | 手续费 -{m['fee_usdt']:.2f}U | 资金费 -{m['funding_usdt']:.2f}U | 平仓净额 <b>{m['net_pnl_usdt']:+.2f} USDT</b>",
             f"成交滑点: {m['fill_count']} 次成交 | 平均 <b>{m['avg_slippage_bps']:+.2f} bps</b> ({m['avg_slippage_bps']/100.0:+.3f}%) | 最差 {m['max_slippage_bps']:+.2f} bps",

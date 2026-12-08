@@ -326,3 +326,75 @@ def test_watchdogs_sync_nav_and_flows(tmp_path: Path):
     res_cr = eng_cr.run_watchdog()
     assert res_cr["tripped"] is False
     assert db_cr.get_recent_equity_snapshots(1)[0]["nav"] == 1.0
+
+
+def test_legacy_db_backfill_fixes_zero_pct_and_principal_drift(tmp_path: Path):
+    """复现东京 VPS 存量库升级场景：10000->10038->10042.76，自愈回填后应显示 +0.43% 与本金 10000U。"""
+    db_path = tmp_path / "legacy_vps.db"
+    db = StateDB(str(db_path))
+    ym = datetime.now(timezone.utc).strftime("%Y-%m")
+    # 模拟升级前遗留快照（shares=0, nav=1.0）以及首次初始化误锚定 10038U
+    with db._connect() as conn:
+        conn.execute(
+            "INSERT INTO equity_snapshots(ts, real_equity, effective_equity, peak_equity, dd_pct, total_notional, leverage, active_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (f"{ym}-07T10:00:00Z", 10000.0, 10000.0, 10000.0, 0.0, 0.0, 0.0, 0),
+        )
+        conn.execute(
+            "INSERT INTO equity_snapshots(ts, real_equity, effective_equity, peak_equity, dd_pct, total_notional, leverage, active_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (f"{ym}-08T10:00:00Z", 10038.0, 10038.0, 10038.0, 0.0, 5000.0, 0.5, 1),
+        )
+        conn.execute(
+            "INSERT INTO equity_snapshots(ts, real_equity, effective_equity, peak_equity, dd_pct, total_notional, leverage, active_count, nav, peak_nav, shares, net_principal) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (f"{ym}-08T15:00:00Z", 10042.76, 10042.76, 10042.76, 0.0, 5000.0, 0.5, 1, 1.0, 1.0, 10038.0, 10038.0),
+        )
+    db.set_state("nav_backfilled_v2", "0")
+    db.save_nav_state(shares=10038.0, peak_nav=1.0, net_principal=10038.0, last_equity=10042.76)
+
+    # 重新打开 StateDB 触发自愈回填
+    db2 = StateDB(str(db_path))
+    st = db2.get_nav_state()
+    assert abs(st["net_principal"] - 10000.0) < 1e-6
+    assert abs(st["shares"] - 10000.0) < 1e-6
+    m = db2.get_monthly_attribution(ym)
+    assert abs(m["start_nav"] - 1.0) < 1e-4
+    assert abs(m["end_nav"] - 1.0043) < 1e-4
+    assert abs(m["twr_ret_pct"] - 0.43) < 0.02
+    assert abs(m["net_principal_usdt"] - 10000.0) < 1e-6
+
+
+def test_dashboard_shows_net_pct_instead_of_net_r(tmp_path: Path):
+    """验证 Web 看板最近历史成交彻底移除净R，按百分比展示 CORE 与卫星盈亏。"""
+    db_path = tmp_path / "pct_dash.db"
+    db = StateDB(str(db_path))
+    pos = PositionRecord(
+        symbol="QQQUSDT",
+        cn_name="纳指100 ETF",
+        engine="CORE",
+        qty=7.7293,
+        entry_price=643.46,
+        initial_sl=0.0,
+        cur_sl=0.0,
+        tp_price=None,
+        peak_fav=646.68,
+        sl_order_id="MACRO_SHIELD",
+        tp_order_id="",
+        entry_date="2026-12-07",
+    )
+    db.record_trade_history(pos, "2026-12-08", 646.68, 4.99, 0.0, "核卫宏观降档减仓(宏观=1/系数=50%)")
+
+    srv = create_dashboard_server("127.0.0.1", 0, str(db_path), str(tmp_path), "admin", "StrongPass123!")
+    port = srv.server_address[1]
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        token = base64.b64encode(b"admin:StrongPass123!").decode("ascii")
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/", headers={"Authorization": f"Basic {token}"})
+        with urllib.request.urlopen(req, timeout=3) as r:
+            body = r.read().decode("utf-8")
+            assert "<th>净盈亏 (%)</th>" in body
+            assert "<th>净R</th>" not in body
+            assert "+0.40%" in body
+            assert "+0.00R" not in body
+    finally:
+        srv.shutdown()
+        srv.server_close()
