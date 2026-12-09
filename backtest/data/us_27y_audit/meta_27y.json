@@ -1,0 +1,1348 @@
+﻿{
+    "generatedAtUtc":  "2026-12-09T01:20:23Z",
+    "totalRequested":  104,
+    "totalSuccess":  102,
+    "totalFailed":  2,
+    "failed":  [
+                   {
+                       "yahoo":  "ROKU",
+                       "symbol":  "ROKUUSDT",
+                       "error":  "无法连接到远程服务器"
+                   },
+                   {
+                       "yahoo":  "WBD",
+                       "symbol":  "WBDUSDT",
+                       "error":  "无法连接到远程服务器"
+                   }
+               ],
+    "items":  [
+                  {
+                      "symbol":  "VIX",
+                      "yahoo":  "^VIX",
+                      "cnName":  "恐慌指数VIX",
+                      "cat":  "macro",
+                      "csv":  "us27y__VIX_1d.csv",
+                      "tags":  [
+                                   "macro"
+                               ],
+                      "bars":  7029,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-08"
+                  },
+                  {
+                      "symbol":  "QQQUSDT",
+                      "yahoo":  "QQQ",
+                      "cnName":  "纳指100 ETF",
+                      "cat":  "etf_pos",
+                      "csv":  "us27y_QQQ_1d.csv",
+                      "tags":  [
+                                   "macro",
+                                   "main34"
+                               ],
+                      "bars":  6980,
+                      "startStr":  "1999-03-10",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "SPYUSDT",
+                      "yahoo":  "SPY",
+                      "cnName":  "标普500 ETF",
+                      "cat":  "etf_pos",
+                      "csv":  "us27y_SPY_1d.csv",
+                      "tags":  [
+                                   "macro",
+                                   "main34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "NVDAUSDT",
+                      "yahoo":  "NVDA",
+                      "cnName":  "英伟达",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_NVDA_1d.csv",
+                      "tags":  [
+                                   "main34"
+                               ],
+                      "bars":  7012,
+                      "startStr":  "1999-01-22",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "AAPLUSDT",
+                      "yahoo":  "AAPL",
+                      "cnName":  "苹果",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_AAPL_1d.csv",
+                      "tags":  [
+                                   "main34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "MSFTUSDT",
+                      "yahoo":  "MSFT",
+                      "cnName":  "微软",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_MSFT_1d.csv",
+                      "tags":  [
+                                   "main34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "AMZNUSDT",
+                      "yahoo":  "AMZN",
+                      "cnName":  "亚马逊",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_AMZN_1d.csv",
+                      "tags":  [
+                                   "main34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "GOOGLUSDT",
+                      "yahoo":  "GOOGL",
+                      "cnName":  "谷歌A",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_GOOGL_1d.csv",
+                      "tags":  [
+                                   "main34"
+                               ],
+                      "bars":  5611,
+                      "startStr":  "2004-08-19",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "METAUSDT",
+                      "yahoo":  "META",
+                      "cnName":  "Meta平台",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_META_1d.csv",
+                      "tags":  [
+                                   "main34"
+                               ],
+                      "bars":  3659,
+                      "startStr":  "2012-05-18",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "AVGOUSDT",
+                      "yahoo":  "AVGO",
+                      "cnName":  "博通",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_AVGO_1d.csv",
+                      "tags":  [
+                                   "main34"
+                               ],
+                      "bars":  4361,
+                      "startStr":  "2009-08-06",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "TSLAUSDT",
+                      "yahoo":  "TSLA",
+                      "cnName":  "特斯拉",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_TSLA_1d.csv",
+                      "tags":  [
+                                   "main34"
+                               ],
+                      "bars":  4136,
+                      "startStr":  "2010-06-29",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "TSMUSDT",
+                      "yahoo":  "TSM",
+                      "cnName":  "台积电",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_TSM_1d.csv",
+                      "tags":  [
+                                   "main34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "BRKBUSDT",
+                      "yahoo":  "BRK-B",
+                      "cnName":  "伯克希尔B",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_BRK-B_1d.csv",
+                      "tags":  [
+                                   "main34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "ORCLUSDT",
+                      "yahoo":  "ORCL",
+                      "cnName":  "甲骨文",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_ORCL_1d.csv",
+                      "tags":  [
+                                   "main34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "BABAUSDT",
+                      "yahoo":  "BABA",
+                      "cnName":  "阿里巴巴",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_BABA_1d.csv",
+                      "tags":  [
+                                   "main34"
+                               ],
+                      "bars":  3072,
+                      "startStr":  "2014-09-19",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "PLTRUSDT",
+                      "yahoo":  "PLTR",
+                      "cnName":  "Palantir",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_PLTR_1d.csv",
+                      "tags":  [
+                                   "main34"
+                               ],
+                      "bars":  1554,
+                      "startStr":  "2020-09-30",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "AMDUSDT",
+                      "yahoo":  "AMD",
+                      "cnName":  "AMD",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_AMD_1d.csv",
+                      "tags":  [
+                                   "main34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "QCOMUSDT",
+                      "yahoo":  "QCOM",
+                      "cnName":  "高通",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_QCOM_1d.csv",
+                      "tags":  [
+                                   "main34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "INTCUSDT",
+                      "yahoo":  "INTC",
+                      "cnName":  "英特尔",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_INTC_1d.csv",
+                      "tags":  [
+                                   "main34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "ARMUSDT",
+                      "yahoo":  "ARM",
+                      "cnName":  "Arm控股",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_ARM_1d.csv",
+                      "tags":  [
+                                   "main34"
+                               ],
+                      "bars":  811,
+                      "startStr":  "2023-09-14",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "MUUSDT",
+                      "yahoo":  "MU",
+                      "cnName":  "美光科技",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_MU_1d.csv",
+                      "tags":  [
+                                   "main34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "DELLUSDT",
+                      "yahoo":  "DELL",
+                      "cnName":  "戴尔科技",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_DELL_1d.csv",
+                      "tags":  [
+                                   "main34"
+                               ],
+                      "bars":  2591,
+                      "startStr":  "2016-08-17",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "MRVLUSDT",
+                      "yahoo":  "MRVL",
+                      "cnName":  "迈威尔科技",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_MRVL_1d.csv",
+                      "tags":  [
+                                   "main34"
+                               ],
+                      "bars":  6648,
+                      "startStr":  "2000-06-30",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "IWMUSDT",
+                      "yahoo":  "IWM",
+                      "cnName":  "罗素2000 ETF",
+                      "cat":  "etf_pos",
+                      "csv":  "us27y_IWM_1d.csv",
+                      "tags":  [
+                                   "main34"
+                               ],
+                      "bars":  6672,
+                      "startStr":  "2000-05-26",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "SMHUSDT",
+                      "yahoo":  "SMH",
+                      "cnName":  "半导体 ETF",
+                      "cat":  "etf_pos",
+                      "csv":  "us27y_SMH_1d.csv",
+                      "tags":  [
+                                   "main34"
+                               ],
+                      "bars":  6667,
+                      "startStr":  "2000-06-05",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "SOXLUSDT",
+                      "yahoo":  "SOXL",
+                      "cnName":  "三倍做多芯片",
+                      "cat":  "etf_pos",
+                      "csv":  "us27y_SOXL_1d.csv",
+                      "tags":  [
+                                   "main34"
+                               ],
+                      "bars":  4212,
+                      "startStr":  "2010-03-11",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "TQQQUSDT",
+                      "yahoo":  "TQQQ",
+                      "cnName":  "三倍做多纳指",
+                      "cat":  "etf_pos",
+                      "csv":  "us27y_TQQQ_1d.csv",
+                      "tags":  [
+                                   "main34"
+                               ],
+                      "bars":  4231,
+                      "startStr":  "2010-02-11",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "LLYUSDT",
+                      "yahoo":  "LLY",
+                      "cnName":  "礼来",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_LLY_1d.csv",
+                      "tags":  [
+                                   "main34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "WMTUSDT",
+                      "yahoo":  "WMT",
+                      "cnName":  "沃尔玛",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_WMT_1d.csv",
+                      "tags":  [
+                                   "main34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "COSTUSDT",
+                      "yahoo":  "COST",
+                      "cnName":  "开市客",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_COST_1d.csv",
+                      "tags":  [
+                                   "main34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "JPMUSDT",
+                      "yahoo":  "JPM",
+                      "cnName":  "摩根大通",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_JPM_1d.csv",
+                      "tags":  [
+                                   "main34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "GSUSDT",
+                      "yahoo":  "GS",
+                      "cnName":  "高盛",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_GS_1d.csv",
+                      "tags":  [
+                                   "main34"
+                               ],
+                      "bars":  6942,
+                      "startStr":  "1999-05-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "XOMUSDT",
+                      "yahoo":  "XOM",
+                      "cnName":  "埃克森美孚",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_XOM_1d.csv",
+                      "tags":  [
+                                   "main34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "CATUSDT",
+                      "yahoo":  "CAT",
+                      "cnName":  "卡特彼勒",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_CAT_1d.csv",
+                      "tags":  [
+                                   "main34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "NFLXUSDT",
+                      "yahoo":  "NFLX",
+                      "cnName":  "奈飞",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_NFLX_1d.csv",
+                      "tags":  [
+                                   "main34"
+                               ],
+                      "bars":  6175,
+                      "startStr":  "2002-05-23",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "CSCOUSDT",
+                      "yahoo":  "CSCO",
+                      "cnName":  "思科",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_CSCO_1d.csv",
+                      "tags":  [
+                                   "legacy2000"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "IBM_USDT",
+                      "yahoo":  "IBM",
+                      "cnName":  "IBM",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_IBM_1d.csv",
+                      "tags":  [
+                                   "legacy2000"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "GE_USDT",
+                      "yahoo":  "GE",
+                      "cnName":  "通用电气",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_GE_1d.csv",
+                      "tags":  [
+                                   "legacy2000"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "C_USDT",
+                      "yahoo":  "C",
+                      "cnName":  "花旗集团",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_C_1d.csv",
+                      "tags":  [
+                                   "legacy2000"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "AIGUSDT",
+                      "yahoo":  "AIG",
+                      "cnName":  "美国国际集团",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_AIG_1d.csv",
+                      "tags":  [
+                                   "legacy2000"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "F_USDT",
+                      "yahoo":  "F",
+                      "cnName":  "福特汽车",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_F_1d.csv",
+                      "tags":  [
+                                   "legacy2000"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "XRXUSDT",
+                      "yahoo":  "XRX",
+                      "cnName":  "施乐",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_XRX_1d.csv",
+                      "tags":  [
+                                   "legacy2000"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "HPQUSDT",
+                      "yahoo":  "HPQ",
+                      "cnName":  "惠普",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_HPQ_1d.csv",
+                      "tags":  [
+                                   "legacy2000"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "NOKUSDT",
+                      "yahoo":  "NOK",
+                      "cnName":  "诺基亚",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_NOK_1d.csv",
+                      "tags":  [
+                                   "legacy2000"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "T_USDT",
+                      "yahoo":  "T",
+                      "cnName":  "AT\u0026T",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_T_1d.csv",
+                      "tags":  [
+                                   "legacy2000"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "VZ_USDT",
+                      "yahoo":  "VZ",
+                      "cnName":  "威瑞森",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_VZ_1d.csv",
+                      "tags":  [
+                                   "legacy2000"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "TXNUSDT",
+                      "yahoo":  "TXN",
+                      "cnName":  "德州仪器",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_TXN_1d.csv",
+                      "tags":  [
+                                   "legacy2000"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "AMATUSDT",
+                      "yahoo":  "AMAT",
+                      "cnName":  "应用材料",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_AMAT_1d.csv",
+                      "tags":  [
+                                   "legacy2000"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "KLACUSDT",
+                      "yahoo":  "KLAC",
+                      "cnName":  "科磊",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_KLAC_1d.csv",
+                      "tags":  [
+                                   "legacy2000"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "LRCXUSDT",
+                      "yahoo":  "LRCX",
+                      "cnName":  "泛林集团",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_LRCX_1d.csv",
+                      "tags":  [
+                                   "legacy2000"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "ADBEUSDT",
+                      "yahoo":  "ADBE",
+                      "cnName":  "Adobe",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_ADBE_1d.csv",
+                      "tags":  [
+                                   "legacy2000"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "PYPLUSDT",
+                      "yahoo":  "PYPL",
+                      "cnName":  "PayPal",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_PYPL_1d.csv",
+                      "tags":  [
+                                   "crashed19"
+                               ],
+                      "bars":  2874,
+                      "startStr":  "2015-07-06",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "ZM_USDT",
+                      "yahoo":  "ZM",
+                      "cnName":  "Zoom",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_ZM_1d.csv",
+                      "tags":  [
+                                   "crashed19"
+                               ],
+                      "bars":  1920,
+                      "startStr":  "2019-04-18",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "PTONUSDT",
+                      "yahoo":  "PTON",
+                      "cnName":  "Peloton",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_PTON_1d.csv",
+                      "tags":  [
+                                   "crashed19"
+                               ],
+                      "bars":  1809,
+                      "startStr":  "2019-09-26",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "MRNAUSDT",
+                      "yahoo":  "MRNA",
+                      "cnName":  "Moderna",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_MRNA_1d.csv",
+                      "tags":  [
+                                   "crashed19"
+                               ],
+                      "bars":  2010,
+                      "startStr":  "2018-12-07",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "RIVNUSDT",
+                      "yahoo":  "RIVN",
+                      "cnName":  "Rivian",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_RIVN_1d.csv",
+                      "tags":  [
+                                   "crashed19"
+                               ],
+                      "bars":  1273,
+                      "startStr":  "2021-11-10",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "LCIDUSDT",
+                      "yahoo":  "LCID",
+                      "cnName":  "Lucid",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_LCID_1d.csv",
+                      "tags":  [
+                                   "crashed19"
+                               ],
+                      "bars":  1562,
+                      "startStr":  "2020-09-18",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "SNAPUSDT",
+                      "yahoo":  "SNAP",
+                      "cnName":  "Snap",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_SNAP_1d.csv",
+                      "tags":  [
+                                   "crashed19"
+                               ],
+                      "bars":  2456,
+                      "startStr":  "2017-03-02",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "XYZUSDT",
+                      "yahoo":  "XYZ",
+                      "cnName":  "Block(Square)",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_XYZ_1d.csv",
+                      "tags":  [
+                                   "crashed19"
+                               ],
+                      "bars":  2777,
+                      "startStr":  "2015-11-19",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "TDOCUSDT",
+                      "yahoo":  "TDOC",
+                      "cnName":  "Teladoc",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_TDOC_1d.csv",
+                      "tags":  [
+                                   "crashed19"
+                               ],
+                      "bars":  2877,
+                      "startStr":  "2015-06-30",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "NIOUSDT",
+                      "yahoo":  "NIO",
+                      "cnName":  "蔚来",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_NIO_1d.csv",
+                      "tags":  [
+                                   "crashed19"
+                               ],
+                      "bars":  2070,
+                      "startStr":  "2018-09-12",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "BYNDUSDT",
+                      "yahoo":  "BYND",
+                      "cnName":  "BeyondMeat",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_BYND_1d.csv",
+                      "tags":  [
+                                   "crashed19"
+                               ],
+                      "bars":  1911,
+                      "startStr":  "2019-05-02",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "DOCUUSDT",
+                      "yahoo":  "DOCU",
+                      "cnName":  "DocuSign",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_DOCU_1d.csv",
+                      "tags":  [
+                                   "crashed19"
+                               ],
+                      "bars":  2165,
+                      "startStr":  "2018-04-27",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "CHWYUSDT",
+                      "yahoo":  "CHWY",
+                      "cnName":  "Chewy",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_CHWY_1d.csv",
+                      "tags":  [
+                                   "crashed19"
+                               ],
+                      "bars":  1881,
+                      "startStr":  "2019-06-14",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "ETSYUSDT",
+                      "yahoo":  "ETSY",
+                      "cnName":  "Etsy",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_ETSY_1d.csv",
+                      "tags":  [
+                                   "crashed19"
+                               ],
+                      "bars":  2929,
+                      "startStr":  "2015-04-16",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "COINUSDT",
+                      "yahoo":  "COIN",
+                      "cnName":  "Coinbase",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_COIN_1d.csv",
+                      "tags":  [
+                                   "crashed19"
+                               ],
+                      "bars":  1420,
+                      "startStr":  "2021-04-14",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "HOODUSDT",
+                      "yahoo":  "HOOD",
+                      "cnName":  "Robinhood",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_HOOD_1d.csv",
+                      "tags":  [
+                                   "crashed19"
+                               ],
+                      "bars":  1346,
+                      "startStr":  "2021-07-29",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "U_USDT",
+                      "yahoo":  "U",
+                      "cnName":  "Unity",
+                      "cat":  "tech_us",
+                      "csv":  "us27y_U_1d.csv",
+                      "tags":  [
+                                   "crashed19"
+                               ],
+                      "bars":  1562,
+                      "startStr":  "2020-09-18",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "JNJUSDT",
+                      "yahoo":  "JNJ",
+                      "cnName":  "强生",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_JNJ_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "PG_USDT",
+                      "yahoo":  "PG",
+                      "cnName":  "宝洁",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_PG_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "KO_USDT",
+                      "yahoo":  "KO",
+                      "cnName":  "可口可乐",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_KO_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "PEPUSDT",
+                      "yahoo":  "PEP",
+                      "cnName":  "百事可乐",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_PEP_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "UNHUSDT",
+                      "yahoo":  "UNH",
+                      "cnName":  "联合健康",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_UNH_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "V_USDT",
+                      "yahoo":  "V",
+                      "cnName":  "Visa",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_V_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  4710,
+                      "startStr":  "2008-03-19",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "MA_USDT",
+                      "yahoo":  "MA",
+                      "cnName":  "万事达",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_MA_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  5166,
+                      "startStr":  "2006-05-25",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "HD_USDT",
+                      "yahoo":  "HD",
+                      "cnName":  "家得宝",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_HD_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "DISUSDT",
+                      "yahoo":  "DIS",
+                      "cnName":  "迪士尼",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_DIS_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "MCDUSDT",
+                      "yahoo":  "MCD",
+                      "cnName":  "麦当劳",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_MCD_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "NKEUSDT",
+                      "yahoo":  "NKE",
+                      "cnName":  "耐克",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_NKE_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "SBUXUSDT",
+                      "yahoo":  "SBUX",
+                      "cnName":  "星巴克",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_SBUX_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "HONUSDT",
+                      "yahoo":  "HON",
+                      "cnName":  "霍尼韦尔",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_HON_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "BA_USDT",
+                      "yahoo":  "BA",
+                      "cnName":  "波音",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_BA_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "MMMUSDT",
+                      "yahoo":  "MMM",
+                      "cnName":  "3M",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_MMM_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "CVXUSDT",
+                      "yahoo":  "CVX",
+                      "cnName":  "雪佛龙",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_CVX_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "COPUSDT",
+                      "yahoo":  "COP",
+                      "cnName":  "康菲石油",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_COP_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "SLBUSDT",
+                      "yahoo":  "SLB",
+                      "cnName":  "斯伦贝谢",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_SLB_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "BACUSDT",
+                      "yahoo":  "BAC",
+                      "cnName":  "美国银行",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_BAC_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "WFCUSDT",
+                      "yahoo":  "WFC",
+                      "cnName":  "富国银行",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_WFC_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "AXPUSDT",
+                      "yahoo":  "AXP",
+                      "cnName":  "美国运通",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_AXP_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "BLKUSDT",
+                      "yahoo":  "BLK",
+                      "cnName":  "贝莱德",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_BLK_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  6837,
+                      "startStr":  "1999-10-01",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "PFEUSDT",
+                      "yahoo":  "PFE",
+                      "cnName":  "辉瑞",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_PFE_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "MRKUSDT",
+                      "yahoo":  "MRK",
+                      "cnName":  "默沙东",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_MRK_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "ABBVUSDT",
+                      "yahoo":  "ABBV",
+                      "cnName":  "艾伯维",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_ABBV_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  3504,
+                      "startStr":  "2013-01-02",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "TMOUSDT",
+                      "yahoo":  "TMO",
+                      "cnName":  "赛默飞世尔",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_TMO_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "DHRUSDT",
+                      "yahoo":  "DHR",
+                      "cnName":  "丹纳赫",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_DHR_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "UNPUSDT",
+                      "yahoo":  "UNP",
+                      "cnName":  "联合太平洋",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_UNP_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "UPSUSDT",
+                      "yahoo":  "UPS",
+                      "cnName":  "联合包裹",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_UPS_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  6809,
+                      "startStr":  "1999-11-10",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "LOWUSDT",
+                      "yahoo":  "LOW",
+                      "cnName":  "劳氏",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_LOW_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "GILDUSDT",
+                      "yahoo":  "GILD",
+                      "cnName":  "吉利德科学",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_GILD_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "MDTUSDT",
+                      "yahoo":  "MDT",
+                      "cnName":  "美敦力",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_MDT_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "DE_USDT",
+                      "yahoo":  "DE",
+                      "cnName":  "迪尔农机",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_DE_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  },
+                  {
+                      "symbol":  "RTXUSDT",
+                      "yahoo":  "RTX",
+                      "cnName":  "雷神技术",
+                      "cat":  "nontech_us",
+                      "csv":  "us27y_RTX_1d.csv",
+                      "tags":  [
+                                   "indep34"
+                               ],
+                      "bars":  7025,
+                      "startStr":  "1999-01-04",
+                      "endStr":  "2026-12-07"
+                  }
+              ]
+}

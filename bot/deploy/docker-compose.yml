@@ -28,7 +28,12 @@ services:
     env_file:
       - ../.env.web
     ports:
-      - "${WEB_PORT:-8080}:8080"
+      - "127.0.0.1:${WEB_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=5)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     volumes:
       - ../data:/app/bot/data:ro
       - ../logs:/app/bot/logs:ro

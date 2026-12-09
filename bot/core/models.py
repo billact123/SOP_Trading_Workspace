@@ -168,6 +168,8 @@ class ExecutionResult:
     tp_order_id: str = ""
     message: str = ""
     emergency_flattened: bool = False
+    is_partial: bool = False
+    requested_qty: float = 0.0
 
 
 @dataclass

@@ -101,3 +101,25 @@ class BrokerAdapter(ABC):
     def get_funding_income(self, start_time_ms: Optional[int] = None) -> List[Dict]:
         """拉取交易所真实资金费率收支流水（可选实现，默认空列表）。"""
         return []
+
+    def get_recent_exit_fill(self, symbol: str, since_ms: int, direction: int = 1) -> Optional[Dict]:
+        """查询交易所最近平仓真实成交均价与手续费（可选实现，查不到返回 None）。"""
+        return None
+
+    def place_take_profit_order(
+        self,
+        symbol: str,
+        engine: str,
+        qty: float,
+        tp_price: float,
+        spec: ContractSpec,
+        sl_working_type: str = "CONTRACT_PRICE",
+        sl_price_protect: bool = True,
+        direction: int = 1,
+    ) -> str:
+        """补挂止盈单（可选实现，用于看门狗恢复缺失止盈）。"""
+        return ""
+
+    def check_api_restrictions(self) -> Dict:
+        """校验币安 API 权限（禁止提现、IP 白名单等），默认模拟/测试适配器跳过。"""
+        return {"checked": False}

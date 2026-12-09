@@ -93,29 +93,120 @@ class BinanceFuturesAdapter(BrokerAdapter):
         sig = hmac.new(self.api_secret.encode("utf-8"), query.encode("utf-8"), hashlib.sha256).hexdigest()
         url = f"{self.BASE_URL}{path}?{query}&signature={sig}"
 
+        method_u = method.upper()
+        is_write = method_u in ("POST", "PUT", "DELETE")
+        max_attempts = 1 if is_write else 3
         last_err: Optional[Exception] = None
-        for attempt in range(1, 4):
+        for attempt in range(1, max_attempts + 1):
             try:
-                resp = self.session.request(method, url, timeout=self.timeout_sec)
+                resp = self.session.request(method_u, url, timeout=self.timeout_sec)
+                if resp.status_code in (429, 418):
+                    retry_after = float(resp.headers.get("Retry-After", 1.5 * attempt) or (1.5 * attempt))
+                    if not is_write and attempt < max_attempts:
+                        time.sleep(min(retry_after, 10.0))
+                        continue
+                    raise BinanceAPIError(resp.status_code, f"触发限频({resp.status_code}): {resp.text[:200]}")
                 data = resp.json()
                 if resp.status_code >= 400:
                     code = int(data.get("code", resp.status_code))
                     msg = str(data.get("msg", resp.text))
-                    if code == -1021:  # Timestamp ahead/behind
+                    if code == -1021 and attempt <= max_attempts:  # Timestamp ahead/behind (safe before order accepted)
                         self.sync_server_time()
                         payload["timestamp"] = int(time.time() * 1000) + self._time_offset_ms
                         query = urllib.parse.urlencode(payload, doseq=True)
                         sig = hmac.new(self.api_secret.encode("utf-8"), query.encode("utf-8"), hashlib.sha256).hexdigest()
                         url = f"{self.BASE_URL}{path}?{query}&signature={sig}"
-                        continue
+                        resp = self.session.request(method_u, url, timeout=self.timeout_sec)
+                        data2 = resp.json()
+                        if resp.status_code >= 400:
+                            raise BinanceAPIError(int(data2.get("code", resp.status_code)), str(data2.get("msg", resp.text)))
+                        return data2
                     raise BinanceAPIError(code, msg)
                 return data
             except BinanceAPIError:
                 raise
             except Exception as exc:
                 last_err = exc
+                if is_write:
+                    raise RuntimeError(f"币安写请求 {method_u} {path} 传输异常(禁止盲目重发): {exc}") from exc
                 time.sleep(0.5 * attempt)
-        raise RuntimeError(f"币安签名请求 {method} {path} 失败: {last_err}")
+        raise RuntimeError(f"币安签名请求 {method_u} {path} 失败: {last_err}")
+
+    def _query_order_by_cid(self, symbol: str, client_order_id: str) -> Optional[Dict[str, Any]]:
+        """按 origClientOrderId 查询订单真实成交状态，防止 ACK 或超时导致重复下单。"""
+        if not client_order_id:
+            return None
+        try:
+            return self._signed_request(
+                "GET", "/fapi/v1/order", {"symbol": symbol, "origClientOrderId": client_order_id}
+            )
+        except BinanceAPIError as e:
+            if e.code in (-2013, -2011):  # Order does not exist
+                return None
+            logger.warning("按 clientOrderId 查单异常 (%s %s): %s", symbol, client_order_id, e)
+            return None
+        except Exception as exc:
+            logger.warning("按 clientOrderId 查单失败 (%s %s): %s", symbol, client_order_id, exc)
+            return None
+
+    def get_recent_exit_fill(self, symbol: str, since_ms: int, direction: int = 1) -> Optional[Dict]:
+        """从币安 /fapi/v1/userTrades 查询最近平仓真实加权成交均价与手续费。"""
+        if not self.api_key or not self.api_secret:
+            return None
+        try:
+            rows = self._signed_request(
+                "GET",
+                "/fapi/v1/userTrades",
+                {"symbol": symbol, "startTime": max(0, int(since_ms)), "limit": 50},
+            )
+        except Exception as exc:
+            logger.warning("查询 %s userTrades 失败: %s", symbol, exc)
+            return None
+        if not isinstance(rows, list) or not rows:
+            return None
+        close_side = "SELL" if direction >= 0 else "BUY"
+        matched = [
+            r for r in rows
+            if isinstance(r, dict)
+            and (str(r.get("side", "")).upper() == close_side or abs(float(r.get("realizedPnl", 0.0) or 0.0)) > 1e-8)
+        ]
+        if not matched:
+            return None
+        tot_q = 0.0
+        tot_not = 0.0
+        tot_fee = 0.0
+        for r in matched:
+            q = abs(float(r.get("qty", 0.0) or 0.0))
+            px = float(r.get("price", 0.0) or 0.0)
+            fee = abs(float(r.get("commission", 0.0) or 0.0))
+            if q > 0 and px > 0:
+                tot_q += q
+                tot_not += q * px
+                tot_fee += fee
+        if tot_q <= 0:
+            return None
+        return {"avg_price": tot_not / tot_q, "filled_qty": tot_q, "fee_usdt": tot_fee, "is_estimated": False}
+
+    def check_api_restrictions(self) -> Dict:
+        """启动前校验币安 API 权限：严禁开启提现权限，并检查 IP 白名单。"""
+        if not self.api_key or not self.api_secret:
+            return {"checked": False}
+        payload = {"recvWindow": self.recv_window, "timestamp": int(time.time() * 1000) + self._time_offset_ms}
+        query = urllib.parse.urlencode(payload, doseq=True)
+        sig = hmac.new(self.api_secret.encode("utf-8"), query.encode("utf-8"), hashlib.sha256).hexdigest()
+        url = f"https://api.binance.com/sapi/v1/account/apiRestrictions?{query}&signature={sig}"
+        resp = self.session.get(url, timeout=self.timeout_sec)
+        data = resp.json()
+        if resp.status_code >= 400:
+            raise BinanceAPIError(int(data.get("code", resp.status_code)), str(data.get("msg", resp.text)))
+        if bool(data.get("enableWithdrawals", False)):
+            raise RuntimeError("安全红线：检测到币安 API Key 开启了提现权限 (enableWithdrawals=true)，拒绝启动！")
+        return {
+            "checked": True,
+            "enableWithdrawals": bool(data.get("enableWithdrawals", False)),
+            "ipRestrict": bool(data.get("ipRestrict", False)),
+            "enableFutures": bool(data.get("enableFutures", False)),
+        }
 
     @staticmethod
     def _cid(prefix: str, symbol: str) -> str:
@@ -359,6 +450,7 @@ class BinanceFuturesAdapter(BrokerAdapter):
                         "reduceOnly": "true",
                         "workingType": working_type,
                         "priceProtect": "TRUE" if price_protect else "FALSE",
+                        "newOrderRespType": "RESULT",
                         "newClientOrderId": self._cid("SL", symbol),
                     },
                 )
@@ -368,6 +460,47 @@ class BinanceFuturesAdapter(BrokerAdapter):
                 logger.error("挂止损单失败(%s 第%d次): %s", symbol, attempt, exc)
                 time.sleep(0.3 * attempt)
         raise RuntimeError(f"挂止损单连续{max_retry}次失败: {last_err}")
+
+    def place_take_profit_order(
+        self,
+        symbol: str,
+        engine: str,
+        qty: float,
+        tp_price: float,
+        spec: ContractSpec,
+        sl_working_type: str = "CONTRACT_PRICE",
+        sl_price_protect: bool = True,
+        direction: int = 1,
+    ) -> str:
+        """单独挂出或补挂 V6/B 止盈单（支持多空双向）。"""
+        close_side = "SELL" if direction >= 0 else "BUY"
+        if engine == "V6":
+            tp_params = {
+                "symbol": symbol,
+                "side": close_side,
+                "type": "TAKE_PROFIT_MARKET",
+                "quantity": self._fmt(qty, spec.step_size),
+                "stopPrice": self._fmt(tp_price, spec.tick_size),
+                "reduceOnly": "true",
+                "workingType": sl_working_type,
+                "priceProtect": "TRUE" if sl_price_protect else "FALSE",
+                "newOrderRespType": "RESULT",
+                "newClientOrderId": self._cid("TPV", symbol),
+            }
+        else:
+            tp_params = {
+                "symbol": symbol,
+                "side": close_side,
+                "type": "LIMIT",
+                "timeInForce": "GTC",
+                "quantity": self._fmt(qty, spec.step_size),
+                "price": self._fmt(tp_price, spec.tick_size),
+                "reduceOnly": "true",
+                "newOrderRespType": "RESULT",
+                "newClientOrderId": self._cid("TPB", symbol),
+            }
+        tp_resp = self._signed_request("POST", "/fapi/v1/order", tp_params)
+        return str(tp_resp.get("orderId", ""))
 
     def _emergency_market_flatten(self, symbol: str, qty: float, spec: ContractSpec, direction: int = 1) -> None:
         close_side = "SELL" if direction >= 0 else "BUY"
@@ -380,6 +513,7 @@ class BinanceFuturesAdapter(BrokerAdapter):
                 "type": "MARKET",
                 "quantity": self._fmt(qty, spec.step_size),
                 "reduceOnly": "true",
+                "newOrderRespType": "RESULT",
                 "newClientOrderId": self._cid("EMERG", symbol),
             },
         )
@@ -411,21 +545,40 @@ class BinanceFuturesAdapter(BrokerAdapter):
             rem_qty = floor_to_step(qty - filled_qty, spec.step_size)
             if rem_qty < spec.min_qty:
                 break
-            resp = self._signed_request(
-                "POST",
-                "/fapi/v1/order",
-                {
-                    "symbol": symbol,
-                    "side": open_side,
-                    "type": "LIMIT",
-                    "timeInForce": "IOC",
-                    "quantity": self._fmt(rem_qty, spec.step_size),
-                    "price": self._fmt(lim_px, spec.tick_size),
-                    "newClientOrderId": self._cid("ENT", symbol),
-                },
-            )
-            exec_q = float(resp.get("executedQty", 0.0))
-            exec_px = float(resp.get("avgPrice", 0.0)) or lim_px
+            cid = self._cid("ENT", symbol)
+            resp: Dict[str, Any] = {}
+            try:
+                resp = self._signed_request(
+                    "POST",
+                    "/fapi/v1/order",
+                    {
+                        "symbol": symbol,
+                        "side": open_side,
+                        "type": "LIMIT",
+                        "timeInForce": "IOC",
+                        "quantity": self._fmt(rem_qty, spec.step_size),
+                        "price": self._fmt(lim_px, spec.tick_size),
+                        "newOrderRespType": "RESULT",
+                        "newClientOrderId": cid,
+                    },
+                )
+            except Exception as exc:
+                logger.warning("开仓下单异常(%s cid=%s)，先查单确认是否已成交: %s", symbol, cid, exc)
+                q_resp = self._query_order_by_cid(symbol, cid)
+                if q_resp:
+                    resp = q_resp
+                else:
+                    # 无法确认是否已成交时，不再盲目重下避免双倍仓位
+                    break
+
+            exec_q = float(resp.get("executedQty", 0.0) or 0.0)
+            st_str = str(resp.get("status", "")).upper()
+            if exec_q <= 0.0 and st_str in ("NEW", "PARTIALLY_FILLED", ""):
+                q_resp = self._query_order_by_cid(symbol, cid)
+                if q_resp:
+                    resp = q_resp
+                    exec_q = float(resp.get("executedQty", 0.0) or 0.0)
+            exec_px = float(resp.get("avgPrice", 0.0) or 0.0) or lim_px
             if exec_q > 0:
                 avg_price = (avg_price * filled_qty + exec_px * exec_q) / (filled_qty + exec_q)
                 filled_qty += exec_q
@@ -461,35 +614,25 @@ class BinanceFuturesAdapter(BrokerAdapter):
             )
 
         tp_oid = ""
+        tp_warn = ""
         if engine in ("B", "V6"):
             sd = (avg_price - initial_sl) if is_long else (initial_sl - avg_price)
             if sd > 0:
                 tp_px = (avg_price + pull_tp_r * sd) if is_long else (avg_price - pull_tp_r * sd)
-                if engine == "V6":
-                    tp_params = {
-                        "symbol": symbol,
-                        "side": close_side,
-                        "type": "TAKE_PROFIT_MARKET",
-                        "quantity": self._fmt(filled_qty, spec.step_size),
-                        "stopPrice": self._fmt(tp_px, spec.tick_size),
-                        "reduceOnly": "true",
-                        "workingType": sl_working_type,
-                        "priceProtect": "TRUE" if sl_price_protect else "FALSE",
-                        "newClientOrderId": self._cid("TPV", symbol),
-                    }
-                else:
-                    tp_params = {
-                        "symbol": symbol,
-                        "side": close_side,
-                        "type": "LIMIT",
-                        "timeInForce": "GTC",
-                        "quantity": self._fmt(filled_qty, spec.step_size),
-                        "price": self._fmt(tp_px, spec.tick_size),
-                        "reduceOnly": "true",
-                        "newClientOrderId": self._cid("TPB", symbol),
-                    }
-                tp_resp = self._signed_request("POST", "/fapi/v1/order", tp_params)
-                tp_oid = str(tp_resp.get("orderId", ""))
+                try:
+                    tp_oid = self.place_take_profit_order(
+                        symbol=symbol,
+                        engine=engine,
+                        qty=filled_qty,
+                        tp_price=tp_px,
+                        spec=spec,
+                        sl_working_type=sl_working_type,
+                        sl_price_protect=sl_price_protect,
+                        direction=direction,
+                    )
+                except Exception as exc:
+                    logger.error("开仓后挂止盈单失败(%s)，已保留止损并交由看门狗补挂: %s", symbol, exc)
+                    tp_warn = f"（止盈挂单失败待看门狗补挂: {exc}）"
 
         return ExecutionResult(
             success=True,
@@ -500,7 +643,9 @@ class BinanceFuturesAdapter(BrokerAdapter):
             order_id=order_id,
             sl_order_id=sl_oid,
             tp_order_id=tp_oid,
-            message=f"{'做多' if is_long else '做空'}开仓与原生保护挂单成功",
+            requested_qty=qty,
+            is_partial=(filled_qty < qty * 0.98),
+            message=f"{'做多' if is_long else '做空'}开仓与原生保护挂单成功{tp_warn}",
         )
 
     def replace_stop_loss_atomic(
@@ -561,6 +706,7 @@ class BinanceFuturesAdapter(BrokerAdapter):
         bid1, ask1 = self.get_book_ticker(symbol)
         ref_px = bid1 if is_long else ask1
         lim_px = bid1 * (1.0 - exit_slippage_pct) if is_long else ask1 * (1.0 + exit_slippage_pct)
+        cid_cls = self._cid("CLS", symbol)
         resp = self._signed_request(
             "POST",
             "/fapi/v1/order",
@@ -572,14 +718,21 @@ class BinanceFuturesAdapter(BrokerAdapter):
                 "quantity": self._fmt(pos_qty, spec.step_size),
                 "price": self._fmt(lim_px, spec.tick_size),
                 "reduceOnly": "true",
-                "newClientOrderId": self._cid("CLS", symbol),
+                "newOrderRespType": "RESULT",
+                "newClientOrderId": cid_cls,
             },
         )
-        exec_q = float(resp.get("executedQty", 0.0))
-        avg_px = float(resp.get("avgPrice", 0.0)) or lim_px
+        exec_q = float(resp.get("executedQty", 0.0) or 0.0)
+        if exec_q <= 0.0 and str(resp.get("status", "")).upper() in ("NEW", "PARTIALLY_FILLED", ""):
+            q_resp = self._query_order_by_cid(symbol, cid_cls)
+            if q_resp:
+                resp = q_resp
+                exec_q = float(resp.get("executedQty", 0.0) or 0.0)
+        avg_px = float(resp.get("avgPrice", 0.0) or 0.0) or lim_px
         rem = floor_to_step(pos_qty - exec_q, spec.step_size)
         if rem >= spec.min_qty:
             time.sleep(1.5)
+            cid_m = self._cid("CLSM", symbol)
             m_resp = self._signed_request(
                 "POST",
                 "/fapi/v1/order",
@@ -589,20 +742,30 @@ class BinanceFuturesAdapter(BrokerAdapter):
                     "type": "MARKET",
                     "quantity": self._fmt(rem, spec.step_size),
                     "reduceOnly": "true",
-                    "newClientOrderId": self._cid("CLSM", symbol),
+                    "newOrderRespType": "RESULT",
+                    "newClientOrderId": cid_m,
                 },
             )
-            m_q = float(m_resp.get("executedQty", 0.0)) or rem
-            m_px = float(m_resp.get("avgPrice", 0.0)) or ref_px
+            m_q = float(m_resp.get("executedQty", 0.0) or 0.0)
+            if m_q <= 0.0:
+                qm = self._query_order_by_cid(symbol, cid_m)
+                if qm:
+                    m_resp = qm
+                    m_q = float(m_resp.get("executedQty", 0.0) or 0.0)
+            m_q = m_q or rem
+            m_px = float(m_resp.get("avgPrice", 0.0) or 0.0) or ref_px
             avg_px = (avg_px * exec_q + m_px * m_q) / max(1e-9, exec_q + m_q)
             exec_q += m_q
 
+        rem_final = floor_to_step(pos_qty - exec_q, spec.step_size)
         return ExecutionResult(
-            success=True,
+            success=exec_q > 0,
             symbol=symbol,
             action="CLOSE",
             filled_qty=exec_q,
             avg_price=avg_px,
+            requested_qty=pos_qty,
+            is_partial=(exec_q > 0 and rem_final >= spec.min_qty),
             message="保护性平仓完成",
         )
 

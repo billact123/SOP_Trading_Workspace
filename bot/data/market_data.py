@@ -14,6 +14,7 @@ from typing import Dict, List, Optional, Tuple
 import requests
 
 from bot.core.models import Bar, SymbolConfig
+from bot.data.calendar_us import is_nyse_early_close, is_nyse_trading_day, now_et
 
 logger = logging.getLogger(__name__)
 
@@ -143,6 +144,15 @@ class MarketDataFetcher:
                     )
                 if not bars:
                     raise ValueError(f"Yahoo 解析出 0 根有效日线: {ticker}")
+                # 严格校验最后一根 K 线为已收盘交易日，避免盘中补跑读入半成品柱
+                cur_et = now_et()
+                today_et_str = cur_et.strftime("%Y-%m-%d")
+                if bars and bars[-1].date_str == today_et_str:
+                    close_h = 13 if is_nyse_early_close(cur_et.date()) else 16
+                    if (not is_nyse_trading_day(cur_et.date())) or (cur_et.hour < close_h):
+                        bars = bars[:-1]
+                if not bars:
+                    raise ValueError(f"Yahoo 剔除未收盘柱后无有效日线: {ticker}")
                 self._save_cache(ticker, bars)
                 return bars
             except Exception as exc:

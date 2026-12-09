@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sqlite3
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -21,6 +23,7 @@ class StateDB:
     def __init__(self, db_path: str = "bot/data/sop_bot.db") -> None:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
         self._init_schema()
 
     def _connect(self) -> sqlite3.Connection:
@@ -315,13 +318,137 @@ class StateDB:
         net_principal: float,
         last_equity: float,
         last_sync_ms: Optional[int] = None,
+        peak_equity: Optional[float] = None,
     ) -> None:
-        self.set_state("nav_shares", f"{shares:.8f}")
-        self.set_state("nav_peak", f"{peak_nav:.8f}")
-        self.set_state("nav_net_principal", f"{net_principal:.6f}")
-        self.set_state("nav_last_equity", f"{last_equity:.6f}")
+        self.save_nav_state_atomic(
+            shares=shares,
+            peak_nav=peak_nav,
+            net_principal=net_principal,
+            last_equity=last_equity,
+            last_sync_ms=last_sync_ms,
+            peak_equity=peak_equity,
+        )
+
+    def save_nav_state_atomic(
+        self,
+        shares: float,
+        peak_nav: float,
+        net_principal: float,
+        last_equity: float,
+        last_sync_ms: Optional[int] = None,
+        peak_equity: Optional[float] = None,
+        flows_to_insert: Optional[List[Dict[str, Any]]] = None,
+    ) -> List[Dict[str, Any]]:
+        """在单个 BEGIN IMMEDIATE 原子事务内一次性写入出入金流水与 NAV 状态，消除并发撕裂。"""
+        now_iso = _utc_now()
+        inserted_flows: List[Dict[str, Any]] = []
+        kv_pairs = [
+            ("nav_shares", f"{shares:.8f}"),
+            ("nav_peak", f"{peak_nav:.8f}"),
+            ("nav_net_principal", f"{net_principal:.6f}"),
+            ("nav_last_equity", f"{last_equity:.6f}"),
+        ]
         if last_sync_ms is not None:
-            self.set_state("nav_last_sync_ms", str(int(last_sync_ms)))
+            kv_pairs.append(("nav_last_sync_ms", str(int(last_sync_ms))))
+        if peak_equity is not None:
+            kv_pairs.append(("peak_equity", f"{peak_equity:.6f}"))
+
+        with self._lock:
+            conn = sqlite3.connect(str(self.db_path), timeout=15.0, isolation_level=None)
+            conn.row_factory = sqlite3.Row
+            try:
+                conn.execute("PRAGMA journal_mode=WAL;")
+                conn.execute("BEGIN IMMEDIATE;")
+                for fl in flows_to_insert or []:
+                    cur = conn.execute(
+                        """
+                        INSERT OR IGNORE INTO capital_flows(
+                            ts, flow_date, direction, amount_usdt, asset, source, external_id,
+                            nav_before, shares_delta, equity_after, note, created_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            fl["ts_str"], fl["flow_date"], fl["direction"], float(fl["amount_usdt"]),
+                            fl["asset"], fl["source"], fl["external_id"],
+                            float(fl["nav_before"]), float(fl["shares_delta"]), float(fl["equity_after"]),
+                            fl.get("note", ""), now_iso,
+                        ),
+                    )
+                    if cur.rowcount > 0:
+                        inserted_flows.append(fl)
+                for k, v in kv_pairs:
+                    conn.execute(
+                        """
+                        INSERT INTO bot_state(key, value, updated_at)
+                        VALUES (?, ?, ?)
+                        ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at
+                        """,
+                        (k, v, now_iso),
+                    )
+                conn.execute("COMMIT;")
+            except Exception:
+                conn.execute("ROLLBACK;")
+                raise
+            finally:
+                conn.close()
+        return inserted_flows
+
+    def check_or_bind_runtime_identity(self, mode: str, venue: str, allow_reset: bool = False) -> Dict[str, str]:
+        """模式与载体隔离守卫（防 paper/semi_auto/live 混用同一数据库导致 NAV 与持仓错乱）。"""
+        mode_n = str(mode).strip().lower()
+        venue_n = str(venue).strip().lower()
+        with self._lock:
+            cur_mode = self.get_state("runtime_mode", "")
+            cur_venue = self.get_state("runtime_venue", "")
+            if cur_mode and (cur_mode != mode_n or (cur_venue and cur_venue != venue_n)):
+                if not allow_reset:
+                    raise RuntimeError(
+                        f"模式隔离拦截：当前数据库已绑定 mode={cur_mode}/venue={cur_venue}，"
+                        f"拒绝直接以 mode={mode_n}/venue={venue_n} 启动！请更换独立数据库文件，或显式传入 --reset-ledger 重置账本。"
+                    )
+                # 备份旧库后再清空运行期账本
+                if self.db_path.exists():
+                    bak = self.db_path.with_suffix(f".bak_{datetime.now(tz=timezone.utc).strftime('%Y%m%d_%H%M%S')}.db")
+                    try:
+                        shutil.copy2(self.db_path, bak)
+                    except Exception:
+                        pass
+                with self._connect() as conn:
+                    for tbl in ("positions", "pending_signals", "equity_snapshots", "capital_flows", "funding_income", "trade_history", "execution_fills"):
+                        conn.execute(f"DELETE FROM {tbl}")
+                    conn.execute(
+                        "DELETE FROM bot_state WHERE key LIKE 'nav_%' OR key IN ('peak_equity','paused','breaker_latched','paper_wallet_balance','last_post_close_date','last_market_open_date','crypto_last_4h_bar_ms')"
+                    )
+            self.set_state("runtime_mode", mode_n)
+            self.set_state("runtime_venue", venue_n)
+            return {"mode": mode_n, "venue": venue_n}
+
+    def has_similar_manual_flow(
+        self,
+        direction: str,
+        amount_usdt: float,
+        ts_ms: int,
+        window_sec: int = 86400,
+        tol_pct: float = 0.01,
+    ) -> bool:
+        """检查 ±window_sec 内是否存在同方向、金额相近的 MANUAL 流水，避免官方划转同步重复记账。"""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT ts, amount_usdt FROM capital_flows WHERE source = 'MANUAL' AND direction = ? ORDER BY id DESC LIMIT 50",
+                (direction,),
+            ).fetchall()
+        for r in rows:
+            try:
+                r_amt = float(r["amount_usdt"])
+                r_dt = datetime.strptime(str(r["ts"]), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+                r_ms = int(r_dt.timestamp() * 1000)
+                if abs(r_ms - ts_ms) <= window_sec * 1000:
+                    denom = max(abs(amount_usdt), abs(r_amt), 1.0)
+                    if abs(r_amt - amount_usdt) / denom <= tol_pct:
+                        return True
+            except Exception:
+                continue
+        return False
 
     def has_capital_flow(self, external_id: str) -> bool:
         with self._connect() as conn:
@@ -671,12 +798,14 @@ class StateDB:
         return slip_bps
 
     def get_recent_sl_slippage_stats(self, limit: int = 30) -> Dict[str, Any]:
-        """统计最近 N 笔止损平仓成交的平均与最差滑点（bps），用于连续 30 笔 >30bps 实盘告警。"""
+        """统计最近 N 笔真实止损平仓成交的平均与最差滑点（bps），自动剔除 [估算] 记录。"""
         with self._connect() as conn:
             rows = conn.execute(
                 """
                 SELECT slippage_bps FROM execution_fills
-                WHERE side IN ('SL_CLOSE', 'CLOSE') AND (side = 'SL_CLOSE' OR note LIKE '%止损%')
+                WHERE side IN ('SL_CLOSE', 'CLOSE')
+                  AND (side = 'SL_CLOSE' OR note LIKE '%止损%')
+                  AND note NOT LIKE '%[估算]%'
                 ORDER BY id DESC LIMIT ?
                 """,
                 (max(1, int(limit)),),

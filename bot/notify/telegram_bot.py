@@ -5,8 +5,11 @@ from __future__ import annotations
 import html
 import logging
 import os
+import queue
 import re
-from typing import Dict, List, Optional
+import threading
+import time
+from typing import Dict, List, Optional, Set
 
 import requests
 
@@ -26,16 +29,53 @@ class TelegramNotifier:
         bot_token: Optional[str] = None,
         chat_id: Optional[str] = None,
         proxy_url: str = "",
-        timeout_sec: int = 15,
+        timeout_sec: int = 10,
+        allowed_user_ids: Optional[List[str]] = None,
+        async_queue: bool = False,
     ) -> None:
         self.bot_token = bot_token if bot_token is not None else os.getenv("TELEGRAM_BOT_TOKEN", "")
         self.chat_id = str(chat_id if chat_id is not None else os.getenv("TELEGRAM_CHAT_ID", ""))
-        self.timeout_sec = timeout_sec
+        self.timeout_sec = min(int(timeout_sec), 10)
         self.enabled = bool(self.bot_token and self.chat_id)
+        if allowed_user_ids is not None:
+            self.allowed_user_ids: Set[str] = {str(x).strip() for x in allowed_user_ids if str(x).strip()}
+        else:
+            raw_uids = os.getenv("TELEGRAM_ALLOWED_USER_IDS", "")
+            self.allowed_user_ids = {x.strip() for x in raw_uids.split(",") if x.strip()}
+        self.last_seen_update_id: Optional[int] = None
+        self._async_queue = bool(async_queue)
+        self._send_q: "queue.Queue[tuple[str, Optional[Dict]]]" = queue.Queue(maxsize=200)
+        self._worker_started = False
 
         self.session = requests.Session()
         if proxy_url:
             self.session.proxies = {"http": proxy_url, "https": proxy_url}
+        if self._async_queue and self.enabled:
+            self._start_worker()
+
+    def _start_worker(self) -> None:
+        if self._worker_started:
+            return
+        self._worker_started = True
+        t = threading.Thread(target=self._worker_loop, name="tg-sender", daemon=True)
+        t.start()
+
+    def _worker_loop(self) -> None:
+        while True:
+            text, markup = self._send_q.get()
+            try:
+                for attempt in range(1, 4):
+                    if self._send_sync(text, markup):
+                        break
+                    time.sleep(min(2.0 ** attempt, 8.0))
+            finally:
+                self._send_q.task_done()
+
+    def flush(self, timeout: float = 5.0) -> None:
+        if self._worker_started:
+            deadline = time.time() + timeout
+            while not self._send_q.empty() and time.time() < deadline:
+                time.sleep(0.05)
 
     def _redact(self, text: str) -> str:
         """脱敏日志中的 Bot Token，避免异常输出泄露密钥。"""
@@ -44,11 +84,20 @@ class TelegramNotifier:
         return text
 
     def send_message(self, text: str, reply_markup: Optional[Dict] = None) -> bool:
-        """推送中文战报或告警；未配置时打印日志保证本地演练不中断。"""
+        """推送中文战报或告警；开启异步队列时不阻塞交易主线程，未配置时降级日志。"""
         if not self.enabled:
             logger.info("[Telegram 未配置，降级日志输出]\n%s", text)
             return False
+        if self._async_queue:
+            self._start_worker()
+            try:
+                self._send_q.put_nowait((text, reply_markup))
+                return True
+            except queue.Full:
+                logger.warning("Telegram 异步队列已满，降级同步发送")
+        return self._send_sync(text, reply_markup)
 
+    def _send_sync(self, text: str, reply_markup: Optional[Dict] = None) -> bool:
         url = f"https://api.telegram.org/bot{self.bot_token}/sendMessage"
         payload: Dict = {
             "chat_id": self.chat_id,
@@ -130,10 +179,22 @@ class TelegramNotifier:
             rows = resp.json().get("result", [])
             allowed = []
             for r in rows:
-                msg = r.get("message") or r.get("callback_query", {}).get("message") or {}
+                uid = r.get("update_id")
+                if isinstance(uid, int):
+                    if self.last_seen_update_id is None or uid > self.last_seen_update_id:
+                        self.last_seen_update_id = uid
+                cb = r.get("callback_query")
+                msg = (cb.get("message") if isinstance(cb, dict) else r.get("message")) or {}
                 cid = str(msg.get("chat", {}).get("id", ""))
-                if cid == self.chat_id:
-                    allowed.append(r)
+                if cid != self.chat_id:
+                    continue
+                if self.allowed_user_ids:
+                    sender = (cb.get("from") if isinstance(cb, dict) else (r.get("message") or {}).get("from")) or {}
+                    from_id = str(sender.get("id", ""))
+                    if from_id not in self.allowed_user_ids:
+                        logger.warning("拦截非白名单用户 Telegram 操作: from.id=%s", from_id)
+                        continue
+                allowed.append(r)
             return allowed
         except Exception as exc:
             logger.warning("拉取 Telegram 指令失败: %s", self._redact(str(exc)))

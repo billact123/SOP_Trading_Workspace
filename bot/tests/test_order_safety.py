@@ -161,6 +161,10 @@ def test_watchdog_cleans_residual_order_and_frees_slot(tmp_path):
         fetcher=None,  # type: ignore[arg-type]
         notifier=TelegramNotifier(bot_token="", chat_id=""),
     )
+    # E3 二次确认机制：首次无仓不提前误平，连续第二次确认后才撤销残单并释放槽位
+    res1 = engine.run_watchdog()
+    assert res1["closed"] == []
+    assert len(db.get_open_positions()) == 1
     res = engine.run_watchdog()
     assert "SOXLUSDT" in res["closed"]
     assert "SOXLUSDT" in broker.cancelled_syms

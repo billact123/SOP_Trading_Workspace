@@ -10,6 +10,7 @@ execution:
   exit_slippage_pct: 0.0015
   sl_working_type: "CONTRACT_PRICE"
   sl_price_protect: true
+  semi_auto_timeout_minutes: 30
   # paper 模式下按实时盘口检查止损/止盈的轮询秒数（模拟交易所 24H 原生挂单）
   paper_sl_tp_interval_sec: 30
   # 独立 Telegram Bot 设为 true（完整双向指令）；若临时与美股共用同一 Token 务必改为 false 防 409 冲突

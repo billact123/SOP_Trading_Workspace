@@ -220,14 +220,33 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
 
     def _fetch_wallet_rows(self) -> List[Dict[str, Any]]:
         rows: List[Dict[str, Any]] = []
+        ok_count = 0
+        last_err: Optional[Exception] = None
         for path in ("/sapi/v1/asset/get-funding-asset", "/sapi/v3/asset/getUserAsset"):
             try:
                 data = self._signed_request("POST", path)
+                ok_count += 1
                 if isinstance(data, list):
                     rows.extend([x for x in data if isinstance(x, dict)])
             except Exception as exc:
+                last_err = exc
                 logger.warning("读取钱包余额 %s 异常: %s", path, exc)
+        if ok_count == 0:
+            raise RuntimeError(f"美股现货读取钱包余额全部失败，严禁按空仓处理: {last_err}")
         return rows
+
+    def check_api_restrictions(self) -> Dict:
+        """启动前校验币安 API 权限：严禁开启提现权限。"""
+        if not self.api_key or not self.api_secret:
+            return {"checked": False}
+        data = self._signed_request("GET", "/sapi/v1/account/apiRestrictions")
+        if isinstance(data, dict) and bool(data.get("enableWithdrawals", False)):
+            raise RuntimeError("安全红线：检测到币安美股现货 API Key 开启了提现权限 (enableWithdrawals=true)，拒绝启动！")
+        return {
+            "checked": True,
+            "enableWithdrawals": bool(data.get("enableWithdrawals", False)) if isinstance(data, dict) else False,
+            "ipRestrict": bool(data.get("ipRestrict", False)) if isinstance(data, dict) else False,
+        }
 
     def get_exchange_positions(self) -> Dict[str, Dict]:
         rows = self._fetch_wallet_rows()
@@ -293,10 +312,9 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
 
         total_notional = 0.0
         for sym, qty in qty_by_sym.items():
-            try:
-                px = self.get_last_price(sym)
-            except Exception:
-                px = 0.0
+            px = self.get_last_price(sym)
+            if px <= 0:
+                raise RuntimeError(f"美股现货持仓 {sym} 无法获取有效报价，中止本次净值快照以防误触熔断")
             total_notional += qty * px
 
         return AccountSnapshot(
@@ -648,6 +666,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 )
                 _, mfq, mapx = self._poll_order_detail(m_oid, timeout_sec=3.5)
                 tot_q = fq + mfq
+                rem_after = floor_to_step(target_qty - tot_q, spec.step_size)
                 avg_px = ((fq * apx) + (mfq * (mapx if mapx > 0 else bid1))) / tot_q if tot_q > 0 else bid1
                 return ExecutionResult(
                     success=tot_q > 0,
@@ -656,8 +675,11 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                     filled_qty=tot_q,
                     avg_price=avg_px,
                     order_id=m_oid,
-                    message=f"[美股现货] 正盘市价兜底平仓 {tot_q:.4f} 股 @ {avg_px:.2f}",
+                    requested_qty=target_qty,
+                    is_partial=(tot_q > 0 and rem_after >= spec.min_qty),
+                    message=f"[美股现货] 正盘市价兜底平仓 {tot_q:.4f}/{target_qty:.4f} 股 @ {avg_px:.2f}",
                 )
+            rem_l = floor_to_step(target_qty - fq, spec.step_size)
             return ExecutionResult(
                 success=fq > 0,
                 symbol=symbol,
@@ -665,7 +687,9 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 filled_qty=fq,
                 avg_price=apx if apx > 0 else limit_px,
                 order_id=oid,
-                message=f"[美股现货] 正盘限价平仓 {fq:.4f} 股 @ {apx if apx > 0 else limit_px:.2f}",
+                requested_qty=target_qty,
+                is_partial=(fq > 0 and rem_l >= spec.min_qty),
+                message=f"[美股现货] 正盘限价平仓 {fq:.4f}/{target_qty:.4f} 股 @ {apx if apx > 0 else limit_px:.2f}",
             )
 
         # 延长/夜盘（23/5）：美国夜盘禁止 MARKET 单，采用激进 LIMIT SELL 两档重试
@@ -697,6 +721,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 weighted += fq * (apx if apx > 0 else limit_px)
 
         avg_px = weighted / filled_total if filled_total > 0 else bid1
+        rem_ext = floor_to_step(target_qty - filled_total, spec.step_size)
         return ExecutionResult(
             success=filled_total > 0,
             symbol=symbol,
@@ -704,7 +729,9 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             filled_qty=filled_total,
             avg_price=avg_px,
             order_id=last_oid,
-            message=f"[美股现货] 延长时段限价平仓 {filled_total:.4f} 股 @ {avg_px:.2f}",
+            requested_qty=target_qty,
+            is_partial=(filled_total > 0 and rem_ext >= spec.min_qty),
+            message=f"[美股现货] 延长时段限价平仓 {filled_total:.4f}/{target_qty:.4f} 股 @ {avg_px:.2f}",
         )
 
     def cancel_all_orders(self, symbol: str) -> None:

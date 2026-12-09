@@ -207,13 +207,14 @@ class StrategyUsV3B(BaseStrategy):
                             )
                         )
                 elif pos.engine == "C":
-                    # 计算自入场日以来的交易日数
-                    hold_days = pos.hold_days + 1
-                    if (not math.isnan(sma5[i]) and b.close > sma5[i]) or hold_days >= self.c_max_hold:
-                        rsn = "站上SMA5落袋" if (not math.isnan(sma5[i]) and b.close > sma5[i]) else f"满{self.c_max_hold}交易日时间止损"
-                        result.exit_plans.append(
-                            ExitPlan(symbol=cfg.symbol, cn_name=cfg.cn_name, engine="C", reason=rsn)
-                        )
+                    # 与 10 年回测 1:1 对齐：入场当日收盘不提前评估平仓，从入场次日起计交易日
+                    if pos.entry_date != sig_date:
+                        hold_days = pos.hold_days + 1
+                        if (not math.isnan(sma5[i]) and b.close > sma5[i]) or hold_days >= self.c_max_hold:
+                            rsn = "站上SMA5落袋" if (not math.isnan(sma5[i]) and b.close > sma5[i]) else f"满{self.c_max_hold}交易日时间止损"
+                            result.exit_plans.append(
+                                ExitPlan(symbol=cfg.symbol, cn_name=cfg.cn_name, engine="C", reason=rsn)
+                            )
                 # 防合仓模式：已有持仓直接不再生成同票新信号
                 if self.anti_merge:
                     continue
@@ -646,8 +647,10 @@ class StrategyUsV3B(BaseStrategy):
         allow_same_sym_diff_slot: bool = True,
         min_year: int = 2017,
         max_year: int = 2026,
+        bars_by_symbol: Optional[Dict[str, List[Bar]]] = None,
+        risk_per_trade: float = 0.01,
     ) -> Dict[str, float]:
-        """8 槽位组合模拟（与 run_verify_us_v3b_24h.ps1 SimPortfolio 完全一致）。"""
+        """8 槽位组合模拟（传入 bars_by_symbol 时同步计算逐日盯市 Daily MTM 最大回撤）。"""
         trs = [t for t in all_trades if min_year <= t.entry_year <= max_year]
         by_entry: Dict[int, List[BacktestTrade]] = {}
         all_times = set()
@@ -670,7 +673,7 @@ class StrategyUsV3B(BaseStrategy):
                 tr = active[idx]
                 if tr.exit_ms <= ts:
                     r = tr.net_r(funding)
-                    pnl = eq * 0.01 * r
+                    pnl = eq * risk_per_trade * r
                     eq += pnl
                     if eq > peak:
                         peak = eq
@@ -717,7 +720,7 @@ class StrategyUsV3B(BaseStrategy):
         ret_pct = (eq / 10000.0 - 1.0) * 100.0
         pf = (gw / gl) if gl > 0 else 99.0
         wr = (wins / taken * 100.0) if taken > 0 else 0.0
-        return {
+        out = {
             "taken": taken,
             "wins": wins,
             "wrPct": round(wr, 2),
@@ -725,6 +728,42 @@ class StrategyUsV3B(BaseStrategy):
             "maxDdPct": round(max_dd, 2),
             "pf": round(pf, 2),
         }
+        if bars_by_symbol:
+            # 计算逐日盯市（Daily MTM）真实最大回撤
+            close_map: Dict[str, Dict[int, float]] = {
+                s: {b.open_time_ms: b.close for b in bl} for s, bl in bars_by_symbol.items()
+            }
+            all_days = sorted({b.open_time_ms for bl in bars_by_symbol.values() for b in bl if min_year <= b.year <= max_year})
+            mtm_eq = 10000.0
+            mtm_peak = 10000.0
+            mtm_max_dd = 0.0
+            by_ent_d: Dict[int, List[BacktestTrade]] = {}
+            for t in trs:
+                by_ent_d.setdefault(t.entry_ms, []).append(t)
+            open_mtm: List[Tuple[BacktestTrade, float]] = []
+            for dms in all_days:
+                for idx in range(len(open_mtm) - 1, -1, -1):
+                    tr, r_usd = open_mtm[idx]
+                    if tr.exit_ms <= dms:
+                        mtm_eq += r_usd * tr.net_r(funding)
+                        open_mtm.pop(idx)
+                for tr in by_ent_d.get(dms, []):
+                    if len(open_mtm) < max_total_slots:
+                        open_mtm.append((tr, mtm_eq * risk_per_trade))
+                upnl = 0.0
+                for tr, r_usd in open_mtm:
+                    c_px = close_map.get(tr.symbol, {}).get(dms)
+                    if c_px and tr.risk_dist > 0:
+                        upnl += r_usd * ((c_px - tr.entry_price) / tr.risk_dist)
+                tot = mtm_eq + upnl
+                if tot > mtm_peak:
+                    mtm_peak = tot
+                if mtm_peak > 0:
+                    dd_m = (mtm_peak - tot) / mtm_peak * 100.0
+                    if dd_m > mtm_max_dd:
+                        mtm_max_dd = dd_m
+            out["dailyMtmMaxDdPct"] = round(mtm_max_dd, 2)
+        return out
 
 
 class StrategyUsV4(StrategyUsV3B):

@@ -53,6 +53,7 @@ def _read_db_overview(db_path: Path) -> Dict[str, Any]:
         trades = [dict(r) for r in conn.execute("SELECT * FROM trade_history ORDER BY id DESC LIMIT 30").fetchall()]
         equity = [dict(r) for r in reversed(conn.execute("SELECT * FROM equity_snapshots ORDER BY id DESC LIMIT 120").fetchall())]
         ym = datetime.now(tz=timezone.utc).strftime("%Y-%m")
+        m_eq = [dict(r) for r in conn.execute("SELECT * FROM equity_snapshots WHERE ts LIKE ? ORDER BY id ASC", (f"{ym}%",)).fetchall()]
         m_trades = conn.execute("SELECT * FROM trade_history WHERE exit_date LIKE ?", (f"{ym}%",)).fetchall()
         try:
             m_fills = conn.execute("SELECT * FROM execution_fills WHERE trade_date LIKE ?", (f"{ym}%",)).fetchall()
@@ -74,7 +75,6 @@ def _read_db_overview(db_path: Path) -> Dict[str, Any]:
         withdraw_m = sum(-float(r["amount_usdt"]) for r in m_flows if float(r["amount_usdt"]) < 0)
         net_flow_m = deposit_m - withdraw_m
         real_fund_m = sum(float(r["amount_usdt"]) for r in m_fund)
-        m_eq = [r for r in equity if str(r.get("ts", "")).startswith(ym)]
         start_eq_m = float(m_eq[0]["real_equity"]) if m_eq else 0.0
         end_eq_m = float(m_eq[-1]["real_equity"]) if m_eq else 0.0
         start_nav_m = float(m_eq[0].get("nav", 1.0) or 1.0) if m_eq else 1.0
@@ -242,6 +242,10 @@ def render_dashboard_html(overview: Dict[str, Any], logs: List[str]) -> str:
     net_principal = float(st.get("nav_net_principal") or latest_eq.get("net_principal") or 0.0)
     log_txt = html.escape("\n".join(logs)) if logs else "暂无运行日志"
     dash_title = os.getenv("DASHBOARD_TITLE", "🛡️ SOP_US_v4 核卫全自动版（B 1.5% 档）只读监控看板")
+    run_mode = str(st.get("runtime_mode") or os.getenv("SOP_RUN_MODE") or "paper").upper()
+    mode_badge_color = "#dc2626" if run_mode == "LIVE" else ("#d97706" if run_mode == "SEMI_AUTO" else "#0284c7")
+    mode_badge_txt = "🔴 LIVE 实盘" if run_mode == "LIVE" else ("🟠 SEMI_AUTO 半自动" if run_mode == "SEMI_AUTO" else "🔵 PAPER 模拟盘")
+    max_slots_str = str(st.get("max_slots") or os.getenv("MAX_SLOTS") or "8")
 
     return f"""<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -251,16 +255,17 @@ body{{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgro
 .wrap{{max-width:1100px;margin:0 auto}} .grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:16px}}
 .card{{background:#111827;border:1px solid #1f2937;border-radius:10px;padding:14px}}
 .kpi{{font-size:22px;font-weight:700;margin-top:4px}} .muted{{color:#94a3b8;font-size:13px}}
+.badge{{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;color:#fff;margin-left:10px;vertical-align:middle}}
 h2{{font-size:16px;margin:18px 0 8px;color:#38bdf8}} table{{width:100%;border-collapse:collapse;font-size:13px;background:#111827;border-radius:8px;overflow:hidden}}
 th,td{{padding:8px 10px;border-bottom:1px solid #1f2937;text-align:left}} th{{background:#1e293b;color:#cbd5e1}}
 pre{{background:#0f172a;padding:12px;border-radius:8px;overflow:auto;max-height:260px;font-size:12px;color:#cbd5e1}}
 </style></head><body><div class="wrap">
-<h1 style="font-size:20px;margin:0 0 12px">{html.escape(dash_title)}</h1>
+<h1 style="font-size:20px;margin:0 0 12px">{html.escape(dash_title)}<span class="badge" style="background:{mode_badge_color}">{mode_badge_txt}</span></h1>
 <div class="grid">
-  <div class="card"><div class="muted">系统状态</div><div class="kpi">{'🛑 已暂停' if paused else '🟢 运行中'}</div><div class="muted">只读隔离 · 无下单权限</div></div>
+  <div class="card"><div class="muted">系统状态</div><div class="kpi">{'🛑 已暂停' if paused else '🟢 运行中'}</div><div class="muted">模式: {html.escape(run_mode)} · 只读隔离</div></div>
   <div class="card"><div class="muted">账户总资产 / 策略净值</div><div class="kpi">{float(latest_eq.get('real_equity', 0.0)):.2f} U</div><div class="muted">NAV {cur_nav:.4f} | 真实回撤 {float(latest_eq.get('dd_pct', 0.0)):.2f}% | 杠杆 {float(latest_eq.get('leverage', 0.0)):.2f}x</div></div>
   <div class="card"><div class="muted">大盘四态宏观</div><div class="kpi" style="font-size:16px">{html.escape(str(macro.get('regime_text', '待收盘更新')))}</div><div class="muted">QQQ={macro.get('qqq_close', '-')} | VIX={macro.get('vix_close', '-')}</div></div>
-  <div class="card"><div class="muted">持仓槽位</div><div class="kpi">卫星 {sat_cnt} / 8 槽</div><div class="muted">{html.escape(core_lbl)} | 收盘: {html.escape(str(st.get('last_post_close_date', '-')))}</div></div>
+  <div class="card"><div class="muted">持仓槽位</div><div class="kpi">卫星 {sat_cnt} / {html.escape(max_slots_str)} 槽</div><div class="muted">{html.escape(core_lbl)} | 收盘: {html.escape(str(st.get('last_post_close_date', '-')))}</div></div>
   <div class="card"><div class="muted">本月归因 ({html.escape(str(monthly.get('year_month', '-')))})</div><div class="kpi">{float(monthly.get('strategy_pnl_usdt', monthly.get('net_pnl_usdt', 0.0))):+.2f} U ({float(monthly.get('twr_ret_pct', 0.0)):+.2f}%)</div><div class="muted">净转入 {float(monthly.get('net_flow_usdt', 0.0)):+.2f}U | 累计本金 {net_principal:.0f}U | 费 {float(monthly.get('cost_usdt', 0.0)):.2f}U | 滑点 {float(monthly.get('avg_slippage_bps', 0.0)):+.1f}bps</div></div>
 </div>
 <h2>策略单位净值曲线（已剔除出入金干扰）</h2><div class="card">{_render_equity_svg(eq_list)}</div>

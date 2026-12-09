@@ -4,9 +4,10 @@ execution:
   venue: "equity_spot"
   # 运行模式: paper (纸面模拟) | semi_auto (Telegram点按钮确认开仓) | live (全自动实盘)
   mode: "paper"
-  # 普通美股现货专属: 强制关闭代币化(避免bStocks Rebase) + 客户端实时止损守护轮询秒数
+  # 普通美股现货专属: 强制关闭代币化(避免bStocks Rebase) + 客户端实时止损守护轮询秒数（默认 23/5 全时段）
   equity_tokenize: false
   equity_sl_guard_interval_sec: 15
+  sl_guard_rth_only: false
   entry_slippage_pct: 0.0015
   entry_retry_slippage_pct: 0.0025
   exit_slippage_pct: 0.0015
@@ -63,6 +64,8 @@ core_sweep:
   regime2_mult: 1.0
   regime1_mult: 0.5
   regime_bear_mult: 0.0
+  # 熔断锁存时存量 QQQ 核心仓目标保留系数（经 10,000 次动态块抽样多轮实证：0.0 同步清零将 P99 回撤压至 36.82%，年化仅差 0.02%）
+  breaker_core_target_mult: 0.0
 
 web_dashboard:
   host: "0.0.0.0"

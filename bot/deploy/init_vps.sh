@@ -21,14 +21,14 @@ fi
 systemctl enable docker
 systemctl start docker
 
-echo "=== [3/6] 配置 UFW 防火墙（仅放行 SSH 22 与只读看板 8080） ==="
+echo "=== [3/6] 配置 UFW 防火墙（仅放行 SSH 22；看板已改绑 127.0.0.1，请通过 SSH 隧道/Tailscale/Caddy HTTPS 访问） ==="
 ufw allow 22/tcp
-ufw allow 8080/tcp
 ufw --force enable
 
 echo "=== [4/6] 初始化安全配置文件模板（chmod 600） ==="
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-mkdir -p "${REPO_ROOT}/bot/data/backups" "${REPO_ROOT}/bot/logs"
+mkdir -p "${REPO_ROOT}/bot/data/backups" "${REPO_ROOT}/bot/logs" "${REPO_ROOT}/bot/data_crypto/backups" "${REPO_ROOT}/bot/logs_crypto"
+chown -R 10001:10001 "${REPO_ROOT}/bot/data" "${REPO_ROOT}/bot/logs" "${REPO_ROOT}/bot/data_crypto" "${REPO_ROOT}/bot/logs_crypto"
 
 if [ ! -f "${REPO_ROOT}/bot/config/settings.yaml" ]; then
   cp "${REPO_ROOT}/bot/config/settings.example.yaml" "${REPO_ROOT}/bot/config/settings.yaml"
@@ -58,9 +58,10 @@ EOF
   chmod 600 "${REPO_ROOT}/bot/.env.web"
 fi
 
-echo "=== [5/6] 配置每日 SQLite 自动热备份（保留 14 天） ==="
-CRON_CMD="15 5 * * * sqlite3 ${REPO_ROOT}/bot/data/sop_bot.db \".backup '${REPO_ROOT}/bot/data/backups/sop_bot_\$(date +\\%Y\\%m\\%d).db'\" && find ${REPO_ROOT}/bot/data/backups -name 'sop_bot_*.db' -mtime +14 -delete"
-(crontab -l 2>/dev/null | grep -v "sop_bot_"; echo "${CRON_CMD}") | crontab -
+echo "=== [5/6] 配置每日 SQLite 自动热备份（同时覆盖美股库与加密库，保留 14 天） ==="
+CRON_US="15 5 * * * [ -f ${REPO_ROOT}/bot/data/sop_bot.db ] && sqlite3 ${REPO_ROOT}/bot/data/sop_bot.db \".backup '${REPO_ROOT}/bot/data/backups/sop_bot_\$(date +\\%Y\\%m\\%d).db'\" && find ${REPO_ROOT}/bot/data/backups -name 'sop_bot_*.db' -mtime +14 -delete"
+CRON_CR="20 5 * * * [ -f ${REPO_ROOT}/bot/data_crypto/sop_crypto.db ] && sqlite3 ${REPO_ROOT}/bot/data_crypto/sop_crypto.db \".backup '${REPO_ROOT}/bot/data_crypto/backups/sop_crypto_\$(date +\\%Y\\%m\\%d).db'\" && find ${REPO_ROOT}/bot/data_crypto/backups -name 'sop_crypto_*.db' -mtime +14 -delete"
+(crontab -l 2>/dev/null | grep -v "sop_bot_" | grep -v "sop_crypto_"; echo "${CRON_US}"; echo "${CRON_CR}") | crontab -
 
 echo "=== [6/6] 输出本机固定公网 IP（请复制到币安 API IP 白名单） ==="
 PUB_IP="$(curl -s https://api.ipify.org || echo '获取失败请手动查询')"

@@ -88,7 +88,10 @@ def test_binance_futures_short_open_tp_trail_and_emergency_flatten():
         p = dict(params or {})
         calls.append((method, path, p))
         if path == "/fapi/v1/order" and method == "POST":
-            return {"orderId": f"OID_{len(calls)}", "executedQty": p.get("quantity", "0"), "avgPrice": "3000.0"}
+            # 严格模拟真实币安 U 本位永续行为：未传 newOrderRespType=RESULT 时默认返回 ACK (executedQty=0)
+            if p.get("newOrderRespType") != "RESULT":
+                return {"orderId": f"OID_{len(calls)}", "status": "NEW", "executedQty": "0", "avgPrice": "0.00"}
+            return {"orderId": f"OID_{len(calls)}", "status": "FILLED", "executedQty": p.get("quantity", "0"), "avgPrice": "3000.0"}
         return {"ok": True}
 
     adapter._signed_request = fake_signed

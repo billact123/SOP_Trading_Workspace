@@ -75,8 +75,11 @@ def sync_capital_and_nav(
     new_funding_count = 0
     residual_alerted = False
 
+    flows_to_commit: List[Dict[str, Any]] = []
     if mode != "paper":
-        query_since_ms = max(0, last_sync_ms - 60_000) if last_sync_ms > 0 else max(0, now_ms - 86_400_000)
+        # 回看窗口扩大至 48 小时，避免交易所流水入账延迟导致永久漏记（依赖 external_id 幂等与 MANUAL 模糊去重）
+        lookback_ms = 48 * 3600 * 1000
+        query_since_ms = max(0, last_sync_ms - lookback_ms) if last_sync_ms > 0 else max(0, now_ms - lookback_ms)
 
         # 1) 同步外部出入金流水
         try:
@@ -85,10 +88,19 @@ def sync_capital_and_nav(
             logger.warning("拉取外部出入金流水失败: %s", exc)
             raw_flows = []
 
-        fresh_flows = [
-            f for f in raw_flows
-            if f.get("external_id") and abs(float(f.get("amount_usdt", 0.0))) > 1e-8 and not db.has_capital_flow(str(f["external_id"]))
-        ]
+        fresh_flows = []
+        for f in raw_flows:
+            ext_id = str(f.get("external_id", ""))
+            amt_f = float(f.get("amount_usdt", 0.0) or 0.0)
+            if not ext_id or abs(amt_f) <= 1e-8 or db.has_capital_flow(ext_id):
+                continue
+            dir_f = "DEPOSIT" if amt_f > 0 else "WITHDRAW"
+            ts_f = int(f.get("ts_ms") or now_ms)
+            if hasattr(db, "has_similar_manual_flow") and db.has_similar_manual_flow(dir_f, amt_f, ts_f):
+                logger.info("跳过与手动登记重复的官方流水: %s %+.2fU", ext_id, amt_f)
+                continue
+            fresh_flows.append(f)
+
         if fresh_flows and shares > 0:
             fresh_flows.sort(key=lambda x: int(x.get("ts_ms", now_ms)))
             batch_total = sum(float(f["amount_usdt"]) for f in fresh_flows)
@@ -107,30 +119,21 @@ def sync_capital_and_nav(
                 shares = max(1e-8, shares + shares_delta)
                 net_principal += amt
                 running_eq += amt
-                inserted = db.record_capital_flow(
-                    ts_str=ts_iso,
-                    flow_date=flow_date,
-                    direction=direction,
-                    amount_usdt=amt,
-                    asset=str(f.get("asset", "USDT")),
-                    source=str(f.get("source", "BINANCE_TRANSFER")),
-                    external_id=str(f["external_id"]),
-                    nav_before=nav_before,
-                    shares_delta=shares_delta,
-                    equity_after=running_eq,
-                    note=str(f.get("note", "自动识别官方划转")),
+                flows_to_commit.append(
+                    {
+                        "ts_str": ts_iso,
+                        "flow_date": flow_date,
+                        "direction": direction,
+                        "amount_usdt": amt,
+                        "asset": str(f.get("asset", "USDT")),
+                        "source": str(f.get("source", "BINANCE_TRANSFER")),
+                        "external_id": str(f["external_id"]),
+                        "nav_before": nav_before,
+                        "shares_delta": shares_delta,
+                        "equity_after": running_eq,
+                        "note": str(f.get("note", "自动识别官方划转")),
+                    }
                 )
-                if inserted:
-                    new_flows.append(
-                        {
-                            "direction": direction,
-                            "amount_usdt": amt,
-                            "asset": str(f.get("asset", "USDT")),
-                            "nav_before": nav_before,
-                            "equity_after": running_eq,
-                            "flow_date": flow_date,
-                        }
-                    )
 
         # 2) 同步币安真实资金费（FUNDING_FEE）
         try:
@@ -200,14 +203,36 @@ def sync_capital_and_nav(
     eq_peak_adjusted = peak_nav * shares if shares > 0 else cur_eq
     eff_eq = min(cur_eq, capital_cap_usdt) if (capital_cap_usdt and capital_cap_usdt > 0) else cur_eq
 
-    db.save_nav_state(
-        shares=shares,
-        peak_nav=peak_nav,
-        net_principal=net_principal,
-        last_equity=cur_eq,
-        last_sync_ms=now_ms,
-    )
-    db.set_state("peak_equity", f"{eq_peak_adjusted:.6f}")
+    if hasattr(db, "save_nav_state_atomic"):
+        committed = db.save_nav_state_atomic(
+            shares=shares,
+            peak_nav=peak_nav,
+            net_principal=net_principal,
+            last_equity=cur_eq,
+            last_sync_ms=now_ms,
+            peak_equity=eq_peak_adjusted,
+            flows_to_insert=flows_to_commit,
+        )
+        for cf in committed:
+            new_flows.append(
+                {
+                    "direction": cf["direction"],
+                    "amount_usdt": cf["amount_usdt"],
+                    "asset": cf["asset"],
+                    "nav_before": cf["nav_before"],
+                    "equity_after": cf["equity_after"],
+                    "flow_date": cf["flow_date"],
+                }
+            )
+    else:
+        db.save_nav_state(
+            shares=shares,
+            peak_nav=peak_nav,
+            net_principal=net_principal,
+            last_equity=cur_eq,
+            last_sync_ms=now_ms,
+        )
+        db.set_state("peak_equity", f"{eq_peak_adjusted:.6f}")
 
     if new_flows and notify_flows and notifier is not None:
         cap_desc = "全额自动复利" if (not capital_cap_usdt or capital_cap_usdt <= 0) else f"封顶 {capital_cap_usdt:.0f}U"
@@ -283,27 +308,39 @@ def apply_manual_capital_flow(
     ts_iso, flow_date = _ms_to_iso(now_ms)
     ext_id = f"MANUAL:{now_ms}:{amt:+.4f}"
     direction = "DEPOSIT" if amt > 0 else "WITHDRAW"
-    db.record_capital_flow(
-        ts_str=ts_iso,
-        flow_date=flow_date,
-        direction=direction,
-        amount_usdt=amt,
-        asset="USDT",
-        source="MANUAL",
-        external_id=ext_id,
-        nav_before=nav_before,
-        shares_delta=shares_delta,
-        equity_after=eq_after,
-        note=note,
-    )
-    db.save_nav_state(
-        shares=new_shares,
-        peak_nav=peak_nav,
-        net_principal=new_principal,
-        last_equity=eq_after,
-        last_sync_ms=now_ms,
-    )
-    db.set_state("peak_equity", f"{peak_nav * new_shares:.6f}")
+    flow_row = {
+        "ts_str": ts_iso,
+        "flow_date": flow_date,
+        "direction": direction,
+        "amount_usdt": amt,
+        "asset": "USDT",
+        "source": "MANUAL",
+        "external_id": ext_id,
+        "nav_before": nav_before,
+        "shares_delta": shares_delta,
+        "equity_after": eq_after,
+        "note": note,
+    }
+    if hasattr(db, "save_nav_state_atomic"):
+        db.save_nav_state_atomic(
+            shares=new_shares,
+            peak_nav=peak_nav,
+            net_principal=new_principal,
+            last_equity=eq_after,
+            last_sync_ms=now_ms,
+            peak_equity=peak_nav * new_shares,
+            flows_to_insert=[flow_row],
+        )
+    else:
+        db.record_capital_flow(**flow_row)
+        db.save_nav_state(
+            shares=new_shares,
+            peak_nav=peak_nav,
+            net_principal=new_principal,
+            last_equity=eq_after,
+            last_sync_ms=now_ms,
+        )
+        db.set_state("peak_equity", f"{peak_nav * new_shares:.6f}")
 
     return {
         "direction": direction,

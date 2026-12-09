@@ -37,7 +37,12 @@ services:
     env_file:
       - ../.env.crypto.web
     ports:
-      - "${CRYPTO_WEB_PORT:-8081}:8081"
+      - "127.0.0.1:${CRYPTO_WEB_PORT:-8081}:8081"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/health', timeout=5)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     volumes:
       - ../data_crypto:/app/bot/data_crypto:ro
       - ../logs_crypto:/app/bot/logs_crypto:ro
