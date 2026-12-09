@@ -28,7 +28,7 @@ def test_entry_sl_fail_triggers_emergency_flatten(monkeypatch):
         calls.append((method, path, p))
         if path == "/fapi/v1/order" and p.get("type") == "LIMIT":
             return {"orderId": "1001", "executedQty": "1.0", "avgPrice": "150.0"}
-        if path == "/fapi/v1/order" and p.get("type") == "STOP_MARKET":
+        if path in ("/fapi/v1/algoOrder", "/fapi/v1/order") and p.get("type") == "STOP_MARKET":
             raise RuntimeError("模拟交易所挂止损超时")
         if path == "/fapi/v1/order" and p.get("type") == "MARKET":
             return {"orderId": "9999", "executedQty": "1.0", "avgPrice": "149.8"}
@@ -53,18 +53,18 @@ def test_replace_sl_atomic_order_new_before_cancel(monkeypatch):
 
     def fake_signed(method: str, path: str, params: Optional[Dict] = None):
         p = dict(params or {})
-        if method == "POST" and p.get("type") == "STOP_MARKET":
+        if method == "POST" and path == "/fapi/v1/algoOrder" and p.get("type") == "STOP_MARKET":
             seq.append("PLACE_NEW_SL")
-            return {"orderId": "SL_NEW_2"}
-        if method == "DELETE" and path == "/fapi/v1/order":
-            seq.append(f"CANCEL_OLD_{p.get('orderId')}")
-            return {"orderId": p.get("orderId")}
+            return {"algoId": "SL_NEW_2"}
+        if method == "DELETE" and path == "/fapi/v1/algoOrder":
+            seq.append(f"CANCEL_OLD_{p.get('algoId')}")
+            return {"algoId": p.get("algoId")}
         return {}
 
     monkeypatch.setattr(adapter, "_signed_request", fake_signed)
-    res = adapter.replace_stop_loss_atomic("NVDAUSDT", 1.0, "SL_OLD_1", 165.0, _spec())
+    res = adapter.replace_stop_loss_atomic("NVDAUSDT", 1.0, "ALGO:SL_OLD_1", 165.0, _spec())
     assert res.success
-    assert res.sl_order_id == "SL_NEW_2"
+    assert res.sl_order_id == "ALGO:SL_NEW_2"
     assert seq == ["PLACE_NEW_SL", "CANCEL_OLD_SL_OLD_1"]
 
 

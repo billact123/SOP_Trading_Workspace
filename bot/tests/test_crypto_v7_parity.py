@@ -92,30 +92,39 @@ def test_binance_futures_short_open_tp_trail_and_emergency_flatten():
             if p.get("newOrderRespType") != "RESULT":
                 return {"orderId": f"OID_{len(calls)}", "status": "NEW", "executedQty": "0", "avgPrice": "0.00"}
             return {"orderId": f"OID_{len(calls)}", "status": "FILLED", "executedQty": p.get("quantity", "0"), "avgPrice": "3000.0"}
+        if path == "/fapi/v1/algoOrder" and method == "POST":
+            assert p.get("algoType") == "CONDITIONAL"
+            assert len(str(p.get("clientAlgoId", ""))) <= 32
+            return {"algoId": 9000 + len(calls), "algoStatus": "NEW"}
+        if path == "/fapi/v1/algoOrder" and method == "DELETE":
+            assert "symbol" not in p
+            return {"algoId": p.get("algoId"), "code": 200}
         return {"ok": True}
 
     adapter._signed_request = fake_signed
     adapter.get_book_ticker = lambda sym: (3000.0, 3000.5)
     adapter.get_last_price = lambda sym: 2920.0
 
-    # 1) 做空 V6 开仓：SELL 开仓 + BUY STOP_MARKET 止损 + BUY TAKE_PROFIT_MARKET 止盈
+    # 1) 做空 V6 开仓：SELL 开仓 + Algo BUY STOP_MARKET 止损 + Algo BUY TAKE_PROFIT_MARKET 止盈
     res = adapter.open_position_with_protection(
         symbol="ETHUSDT", engine="V6", qty=1.0, initial_sl=3100.0, spec=spec,
         pull_tp_r=1.15, direction=-1,
     )
     assert res.success is True
-    assert calls[0][2]["side"] == "SELL"
-    assert calls[1][2]["side"] == "BUY" and calls[1][2]["type"] == "STOP_MARKET"
-    assert calls[2][2]["side"] == "BUY" and calls[2][2]["type"] == "TAKE_PROFIT_MARKET"
-    assert float(calls[2][2]["stopPrice"]) == pytest.approx(2885.0, abs=0.05)
+    assert res.sl_order_id.startswith("ALGO:")
+    assert res.tp_order_id.startswith("ALGO:")
+    assert calls[0][1] == "/fapi/v1/order" and calls[0][2]["side"] == "SELL"
+    assert calls[1][1] == "/fapi/v1/algoOrder" and calls[1][2]["side"] == "BUY" and calls[1][2]["type"] == "STOP_MARKET"
+    assert calls[2][1] == "/fapi/v1/algoOrder" and calls[2][2]["side"] == "BUY" and calls[2][2]["type"] == "TAKE_PROFIT_MARKET"
+    assert float(calls[2][2]["triggerPrice"]) == pytest.approx(2885.0, abs=0.05)
 
     # 2) 空头追踪止损正常下移（last_px=2920 < new_sl=3050）
     calls.clear()
-    res_t = adapter.replace_stop_loss_atomic("ETHUSDT", 1.0, "OLD_SL", 3050.0, spec, direction=-1)
+    res_t = adapter.replace_stop_loss_atomic("ETHUSDT", 1.0, "ALGO:OLD_SL", 3050.0, spec, direction=-1)
     assert res_t.success is True
     assert res_t.action == "TRAIL_UPDATE"
-    assert calls[0][2]["side"] == "BUY" and calls[0][2]["type"] == "STOP_MARKET"
-    assert calls[1][0] == "DELETE" and calls[1][2]["orderId"] == "OLD_SL"
+    assert calls[0][1] == "/fapi/v1/algoOrder" and calls[0][2]["side"] == "BUY" and calls[0][2]["type"] == "STOP_MARKET"
+    assert calls[1][0] == "DELETE" and calls[1][1] == "/fapi/v1/algoOrder" and calls[1][2]["algoId"] == "OLD_SL"
 
     # 3) 空头最新价已反弹击穿新止损（last_px=3060 >= 3050*0.999）→ 直接 BUY 平仓
     calls.clear()

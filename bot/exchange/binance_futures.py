@@ -40,11 +40,15 @@ class BinanceFuturesAdapter(BrokerAdapter):
         proxy_url: str = "",
         timeout_sec: int = 20,
         recv_window: int = 5000,
+        base_url: Optional[str] = None,
+        use_algo_conditional: bool = True,
     ) -> None:
         self.api_key = api_key
         self.api_secret = api_secret
         self.timeout_sec = timeout_sec
         self.recv_window = recv_window
+        self.base_url = (base_url or self.BASE_URL).rstrip("/")
+        self.use_algo_conditional = bool(use_algo_conditional)
         self._time_offset_ms = 0
         self._spec_cache: Dict[str, ContractSpec] = {}
 
@@ -63,7 +67,7 @@ class BinanceFuturesAdapter(BrokerAdapter):
         return self._time_offset_ms
 
     def _public_get(self, path: str, params: Optional[Dict[str, Any]] = None) -> Any:
-        url = f"{self.BASE_URL}{path}"
+        url = f"{self.base_url}{path}"
         last_err: Optional[Exception] = None
         for attempt in range(1, 4):
             try:
@@ -91,7 +95,7 @@ class BinanceFuturesAdapter(BrokerAdapter):
 
         query = urllib.parse.urlencode(payload, doseq=True)
         sig = hmac.new(self.api_secret.encode("utf-8"), query.encode("utf-8"), hashlib.sha256).hexdigest()
-        url = f"{self.BASE_URL}{path}?{query}&signature={sig}"
+        url = f"{self.base_url}{path}?{query}&signature={sig}"
 
         method_u = method.upper()
         is_write = method_u in ("POST", "PUT", "DELETE")
@@ -115,7 +119,7 @@ class BinanceFuturesAdapter(BrokerAdapter):
                         payload["timestamp"] = int(time.time() * 1000) + self._time_offset_ms
                         query = urllib.parse.urlencode(payload, doseq=True)
                         sig = hmac.new(self.api_secret.encode("utf-8"), query.encode("utf-8"), hashlib.sha256).hexdigest()
-                        url = f"{self.BASE_URL}{path}?{query}&signature={sig}"
+                        url = f"{self.base_url}{path}?{query}&signature={sig}"
                         resp = self.session.request(method_u, url, timeout=self.timeout_sec)
                         data2 = resp.json()
                         if resp.status_code >= 400:
@@ -405,9 +409,37 @@ class BinanceFuturesAdapter(BrokerAdapter):
                 }
         return out
 
+    @staticmethod
+    def _format_algo_order_id(raw_id: Any) -> str:
+        s = str(raw_id or "").strip()
+        if not s:
+            return ""
+        return s if s.startswith("ALGO:") else f"ALGO:{s}"
+
     def get_open_orders(self, symbol: Optional[str] = None) -> List[Dict]:
         params = {"symbol": symbol} if symbol else {}
-        return self._signed_request("GET", "/fapi/v1/openOrders", params)
+        std_rows = self._signed_request("GET", "/fapi/v1/openOrders", params)
+        out: List[Dict] = list(std_rows) if isinstance(std_rows, list) else []
+        if self.use_algo_conditional:
+            algo_raw = self._signed_request("GET", "/fapi/v1/openAlgoOrders", params)
+            if isinstance(algo_raw, dict):
+                algo_list = algo_raw.get("orders") or algo_raw.get("data") or []
+            elif isinstance(algo_raw, list):
+                algo_list = algo_raw
+            else:
+                algo_list = []
+            for r in algo_list:
+                if not isinstance(r, dict):
+                    continue
+                norm = dict(r)
+                aid = r.get("algoId") if r.get("algoId") is not None else r.get("orderId")
+                norm["type"] = str(r.get("orderType") or r.get("type") or "")
+                if aid is not None:
+                    norm["orderId"] = self._format_algo_order_id(aid)
+                norm["stopPrice"] = r.get("triggerPrice") or r.get("stopPrice")
+                norm["isAlgo"] = True
+                out.append(norm)
+        return out
 
     def ensure_account_settings(self, symbol: str, leverage: int = 5, margin_type: str = "CROSSED") -> None:
         try:
@@ -438,6 +470,30 @@ class BinanceFuturesAdapter(BrokerAdapter):
         last_err: Optional[Exception] = None
         for attempt in range(1, max_retry + 1):
             try:
+                if self.use_algo_conditional:
+                    resp = self._signed_request(
+                        "POST",
+                        "/fapi/v1/algoOrder",
+                        {
+                            "algoType": "CONDITIONAL",
+                            "symbol": symbol,
+                            "side": close_side,
+                            "type": "STOP_MARKET",
+                            "quantity": self._fmt(qty, spec.step_size),
+                            "triggerPrice": self._fmt(stop_price, spec.tick_size),
+                            "reduceOnly": "true",
+                            "workingType": working_type,
+                            "priceProtect": "TRUE" if price_protect else "FALSE",
+                            "clientAlgoId": self._cid("SL", symbol)[:32],
+                        },
+                    )
+                    aid = resp.get("algoId") if isinstance(resp, dict) else None
+                    if aid is None and isinstance(resp, dict):
+                        aid = resp.get("orderId")
+                    oid = self._format_algo_order_id(aid)
+                    if not oid:
+                        raise RuntimeError(f"币安 Algo 止损单返回缺少 algoId: {resp}")
+                    return oid
                 resp = self._signed_request(
                     "POST",
                     "/fapi/v1/order",
@@ -472,9 +528,27 @@ class BinanceFuturesAdapter(BrokerAdapter):
         sl_price_protect: bool = True,
         direction: int = 1,
     ) -> str:
-        """单独挂出或补挂 V6/B 止盈单（支持多空双向）。"""
+        """单独挂出或补挂 V6/B 止盈单（支持多空双向；V6 条件单走 Algo Order API）。"""
         close_side = "SELL" if direction >= 0 else "BUY"
         if engine == "V6":
+            if self.use_algo_conditional:
+                tp_params = {
+                    "algoType": "CONDITIONAL",
+                    "symbol": symbol,
+                    "side": close_side,
+                    "type": "TAKE_PROFIT_MARKET",
+                    "quantity": self._fmt(qty, spec.step_size),
+                    "triggerPrice": self._fmt(tp_price, spec.tick_size),
+                    "reduceOnly": "true",
+                    "workingType": sl_working_type,
+                    "priceProtect": "TRUE" if sl_price_protect else "FALSE",
+                    "clientAlgoId": self._cid("TPV", symbol)[:32],
+                }
+                tp_resp = self._signed_request("POST", "/fapi/v1/algoOrder", tp_params)
+                aid = tp_resp.get("algoId") if isinstance(tp_resp, dict) else None
+                if aid is None and isinstance(tp_resp, dict):
+                    aid = tp_resp.get("orderId")
+                return self._format_algo_order_id(aid)
             tp_params = {
                 "symbol": symbol,
                 "side": close_side,
@@ -487,20 +561,49 @@ class BinanceFuturesAdapter(BrokerAdapter):
                 "newOrderRespType": "RESULT",
                 "newClientOrderId": self._cid("TPV", symbol),
             }
-        else:
-            tp_params = {
-                "symbol": symbol,
-                "side": close_side,
-                "type": "LIMIT",
-                "timeInForce": "GTC",
-                "quantity": self._fmt(qty, spec.step_size),
-                "price": self._fmt(tp_price, spec.tick_size),
-                "reduceOnly": "true",
-                "newOrderRespType": "RESULT",
-                "newClientOrderId": self._cid("TPB", symbol),
-            }
+            tp_resp = self._signed_request("POST", "/fapi/v1/order", tp_params)
+            return str(tp_resp.get("orderId", ""))
+        tp_params = {
+            "symbol": symbol,
+            "side": close_side,
+            "type": "LIMIT",
+            "timeInForce": "GTC",
+            "quantity": self._fmt(qty, spec.step_size),
+            "price": self._fmt(tp_price, spec.tick_size),
+            "reduceOnly": "true",
+            "newOrderRespType": "RESULT",
+            "newClientOrderId": self._cid("TPB", symbol),
+        }
         tp_resp = self._signed_request("POST", "/fapi/v1/order", tp_params)
         return str(tp_resp.get("orderId", ""))
+
+    def _cancel_stop_order(self, symbol: str, order_id: str) -> None:
+        if not order_id:
+            return
+        is_algo_prefixed = order_id.startswith("ALGO:")
+        if is_algo_prefixed or self.use_algo_conditional:
+            raw_id = order_id[5:] if is_algo_prefixed else order_id
+            try:
+                # 官方文档：DELETE /fapi/v1/algoOrder 仅接受 algoId 或 clientAlgoId，不传 symbol
+                self._signed_request("DELETE", "/fapi/v1/algoOrder", {"algoId": raw_id})
+                return
+            except BinanceAPIError as e:
+                msg_l = e.msg.lower()
+                if e.code in (-2011, -2013, -4121, -4131) or "not exist" in msg_l or "unknown" in msg_l:
+                    if not is_algo_prefixed:
+                        try:
+                            self._signed_request("DELETE", "/fapi/v1/order", {"symbol": symbol, "orderId": order_id})
+                        except BinanceAPIError as e2:
+                            if e2.code != -2011:
+                                logger.warning("回退撤销旧止损单 %s 异常: %s", order_id, e2)
+                    return
+                logger.warning("撤销旧 Algo 止损单 %s 异常: %s", order_id, e)
+                return
+        try:
+            self._signed_request("DELETE", "/fapi/v1/order", {"symbol": symbol, "orderId": order_id})
+        except BinanceAPIError as e:
+            if e.code != -2011:  # Unknown order (already filled/canceled)
+                logger.warning("撤销旧止损单 %s 异常: %s", order_id, e)
 
     def _emergency_market_flatten(self, symbol: str, qty: float, spec: ContractSpec, direction: int = 1) -> None:
         close_side = "SELL" if direction >= 0 else "BUY"
@@ -678,11 +781,7 @@ class BinanceFuturesAdapter(BrokerAdapter):
             symbol, pos_qty, new_sl, spec, sl_working_type, sl_price_protect, max_retry=3, direction=direction
         )
         if old_sl_order_id:
-            try:
-                self._signed_request("DELETE", "/fapi/v1/order", {"symbol": symbol, "orderId": old_sl_order_id})
-            except BinanceAPIError as e:
-                if e.code != -2011:  # Unknown order (already filled/canceled)
-                    logger.warning("撤销旧止损单 %s 异常: %s", old_sl_order_id, e)
+            self._cancel_stop_order(symbol, old_sl_order_id)
 
         return ExecutionResult(
             success=True,
@@ -771,3 +870,10 @@ class BinanceFuturesAdapter(BrokerAdapter):
 
     def cancel_all_orders(self, symbol: str) -> None:
         self._signed_request("DELETE", "/fapi/v1/allOpenOrders", {"symbol": symbol})
+        if self.use_algo_conditional:
+            try:
+                self._signed_request("DELETE", "/fapi/v1/algoOpenOrders", {"symbol": symbol})
+            except BinanceAPIError as e:
+                msg_l = e.msg.lower()
+                if e.code not in (-2011, -2013, -4121) and "no open" not in msg_l and "not exist" not in msg_l:
+                    raise

@@ -46,6 +46,8 @@ def test_e1_futures_order_enforces_result_and_queries_on_timeout():
         if path == "/fapi/v1/order" and method == "GET":
             get_calls.append(p)
             return {"orderId": "OID_1", "status": "FILLED", "executedQty": "0.1", "avgPrice": "50000.0"}
+        if path == "/fapi/v1/algoOrder" and method == "POST":
+            return {"algoId": "ALGO_SL_1", "algoStatus": "NEW"}
         return {"ok": True}
 
     adapter._signed_request = fake_signed
@@ -67,16 +69,18 @@ def test_e2_v6_tp_exception_does_not_drop_db_and_watchdog_rescues_orphan_and_tp(
     def fake_signed(method, path, params=None):
         p = dict(params or {})
         if path == "/fapi/v1/order" and method == "POST":
+            return {"orderId": "OID_OK", "status": "FILLED", "executedQty": p.get("quantity", "0"), "avgPrice": "3000.0"}
+        if path == "/fapi/v1/algoOrder" and method == "POST":
             if p.get("type") == "TAKE_PROFIT_MARKET":
                 raise RuntimeError("-2021 Order would immediately trigger")
-            return {"orderId": "OID_OK", "status": "FILLED", "executedQty": p.get("quantity", "0"), "avgPrice": "3000.0"}
+            return {"algoId": "SL_OK", "algoStatus": "NEW"}
         return {"ok": True}
 
     adapter._signed_request = fake_signed
     adapter.get_book_ticker = lambda s: (3000.0, 3000.5)
     res = adapter.open_position_with_protection("ETHUSDT", "V6", 1.0, 2900.0, spec, pull_tp_r=1.15, direction=1)
     assert res.success is True
-    assert res.sl_order_id == "OID_OK"
+    assert res.sl_order_id == "ALGO:SL_OK"
     assert res.tp_order_id == ""
 
     # 测试看门狗孤儿仓补损 + V6 止盈补挂
@@ -425,3 +429,54 @@ def test_p2_live_evaluate_and_daily_mtm_portfolio_parity():
     ev_c = c_strat.evaluate_4h_close({"BTCUSDT": b4}, {"BTCUSDT": "比特币"}, {}, {}, benchmark_symbol="BTCUSDT")
     assert ev_c.bar_open_ms == b4[-1].open_time_ms
 
+
+
+def test_algo_open_orders_merge_and_cancel_all_orders():
+    """验证币安 Algo Order API: get_open_orders 合并普通挂单与 Algo 条件单，cancel_all_orders 双端全撤。"""
+    adapter = BinanceFuturesAdapter(api_key="k", api_secret="s", base_url="https://demo-fapi.binance.com")
+    assert adapter.base_url == "https://demo-fapi.binance.com"
+    calls: List[tuple] = []
+
+    def fake_signed(method, path, params=None):
+        p = dict(params or {})
+        calls.append((method, path, p))
+        if method == "GET" and path == "/fapi/v1/openOrders":
+            return [{"symbol": "BTCUSDT", "orderId": 101, "type": "LIMIT", "side": "SELL"}]
+        if method == "GET" and path == "/fapi/v1/openAlgoOrders":
+            return [
+                {
+                    "symbol": "BTCUSDT",
+                    "algoId": 88801,
+                    "orderType": "STOP_MARKET",
+                    "side": "SELL",
+                    "triggerPrice": "60000.0",
+                }
+            ]
+        return {"code": 200, "msg": "success"}
+
+    adapter._signed_request = fake_signed
+    merged = adapter.get_open_orders("BTCUSDT")
+    assert len(merged) == 2
+    assert merged[0]["type"] == "LIMIT"
+    assert merged[1]["type"] == "STOP_MARKET"
+    assert merged[1]["orderId"] == "ALGO:88801"
+    assert merged[1]["stopPrice"] == "60000.0"
+    assert merged[1]["isAlgo"] is True
+
+    calls.clear()
+    adapter.cancel_all_orders("BTCUSDT")
+    paths = [(m, p) for m, p, _ in calls]
+    assert ("DELETE", "/fapi/v1/allOpenOrders") in paths
+    assert ("DELETE", "/fapi/v1/algoOpenOrders") in paths
+
+
+def test_verify_futures_testnet_url_guard():
+    """验证测试网演练脚本严禁连接实盘 fapi.binance.com，仅放行官方测试网基址。"""
+    from bot.verify_futures_testnet import validate_testnet_url
+
+    assert validate_testnet_url("https://demo-fapi.binance.com/") == "https://demo-fapi.binance.com"
+    assert validate_testnet_url("https://testnet.binancefuture.com") == "https://testnet.binancefuture.com"
+    with pytest.raises(RuntimeError, match="安全拦截"):
+        validate_testnet_url("https://fapi.binance.com")
+    with pytest.raises(RuntimeError, match="安全拦截"):
+        validate_testnet_url("https://api.binance.com")
