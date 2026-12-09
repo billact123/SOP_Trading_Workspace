@@ -54,7 +54,7 @@ def test_equity_spot_specs_quote_positions_and_unsettled_snapshot(monkeypatch) -
         if path == "/sapi/v1/asset/get-funding-asset":
             return [
                 {"asset": "USDC", "free": "6000.0", "locked": "0.0"},
-                {"asset": "EQ_NVDA", "free": "10.0", "locked": "0.0"},
+                {"asset": "EQ_NVDA", "stockTicker": "NVDA", "free": "10.0", "locked": "0.0"},
                 {"asset": "NVDAB", "free": "5.0", "locked": "0.0"},  # bStocks 必须被忽略
             ]
         if path == "/sapi/v3/asset/getUserAsset":
@@ -80,9 +80,10 @@ def test_equity_spot_specs_quote_positions_and_unsettled_snapshot(monkeypatch) -
     assert pos["BRKBUSDT"]["qty"] == 2.0
 
     snap = adapter.get_account_snapshot()
-    # 现金 6000 + 1000 + 未结算 500 = 7500; 持仓 10*140.05 + 2*450.10 = 1400.5 + 900.2 = 2300.7
+    # 总净值：现金 6000(资金) + 1000(现货) + 未结算 500 = 7500; 持仓 10*140.05 + 2*450.10 = 2300.7
+    # 可用买入力：仅计资金钱包 free 现金 6000.0（实测美股现货仅扣资金钱包，现货钱包余额不计入 available_balance）
     assert abs(snap.total_margin_balance - 9800.7) < 0.01
-    assert abs(snap.available_balance - 7000.0) < 0.01
+    assert abs(snap.available_balance - 6000.0) < 0.01
     assert snap.open_positions_count == 2
 
 
@@ -250,3 +251,63 @@ def test_equity_spot_watchdog_no_false_rescue_and_1x_leverage_clamp(tmp_path: Pa
     wd = eng.run_watchdog()
     assert wd["rescued"] == []
     assert not any("裸仓止损补挂" in m for m in notifier.messages)
+
+
+def test_equity_spot_poll_retries_486218_and_history_fallback(monkeypatch) -> None:
+    """验证 3B-2 实盘修复：486218 异步索引重试 + order/history 回退 + 486213 自动签 disclaimer。"""
+    from bot.exchange.binance_futures import BinanceAPIError
+
+    adapter = BinanceEquitySpotAdapter(_sample_universe(), api_key="k", api_secret="s", tokenize=False)
+    monkeypatch.setattr("bot.exchange.binance_equity_spot.time.sleep", lambda _: None)
+
+    # 1) detail 连续返回 486218，history 返回 rows 里的已成交记录
+    detail_calls = {"n": 0}
+
+    def fake_signed_hist(method: str, path: str, params=None) -> Any:
+        if path == "/sapi/v1/equity/order/detail":
+            detail_calls["n"] += 1
+            raise BinanceAPIError(486218, "Order not found")
+        if path == "/sapi/v1/equity/order/history":
+            return {
+                "page": 1,
+                "size": 20,
+                "total": 1,
+                "rows": [
+                    {
+                        "orderId": "UUID-1",
+                        "status": "FILLED",
+                        "filledQty": "0.01551329",
+                        "avgFilledPrice": "644.7782",
+                    }
+                ],
+            }
+        return {}
+
+    monkeypatch.setattr(adapter, "_signed_request", fake_signed_hist)
+    st, fq, apx = adapter._poll_order_detail("UUID-1", timeout_sec=2.0)
+    assert st == "FILLED"
+    assert abs(fq - 0.01551329) < 1e-9
+    assert abs(apx - 644.7782) < 1e-4
+    assert detail_calls["n"] == 1
+
+    # 2) 下单首报 486213 -> 自动调用 disclaimer 并重试成功
+    place_seq: List[str] = []
+
+    def fake_signed_disc(method: str, path: str, params=None) -> Any:
+        place_seq.append(path)
+        if path == "/sapi/v1/equity/order/place" and place_seq.count(path) == 1:
+            raise BinanceAPIError(486213, "Stock trading account not found.")
+        if path == "/sapi/v1/equity/account/disclaimer":
+            return {"success": True}
+        if path == "/sapi/v1/equity/order/place":
+            return {"status": "S", "orderId": "UUID-2"}
+        return {}
+
+    monkeypatch.setattr(adapter, "_signed_request", fake_signed_disc)
+    oid = adapter._place_equity_order("NVDAUSDT", "BUY", "LIMIT", 1.0, price=130.0, trading_session="24H")
+    assert oid == "UUID-2"
+    assert place_seq == [
+        "/sapi/v1/equity/order/place",
+        "/sapi/v1/equity/account/disclaimer",
+        "/sapi/v1/equity/order/place",
+    ]

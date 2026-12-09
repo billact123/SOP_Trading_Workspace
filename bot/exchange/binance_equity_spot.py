@@ -222,12 +222,19 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         rows: List[Dict[str, Any]] = []
         ok_count = 0
         last_err: Optional[Exception] = None
-        for path in ("/sapi/v1/asset/get-funding-asset", "/sapi/v3/asset/getUserAsset"):
+        for wallet_tag, path in (
+            ("funding", "/sapi/v1/asset/get-funding-asset"),
+            ("spot", "/sapi/v3/asset/getUserAsset"),
+        ):
             try:
                 data = self._signed_request("POST", path)
                 ok_count += 1
                 if isinstance(data, list):
-                    rows.extend([x for x in data if isinstance(x, dict)])
+                    for x in data:
+                        if isinstance(x, dict):
+                            item = dict(x)
+                            item["_wallet"] = wallet_tag
+                            rows.append(item)
             except Exception as exc:
                 last_err = exc
                 logger.warning("读取钱包余额 %s 异常: %s", path, exc)
@@ -253,9 +260,10 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         qty_by_sym: Dict[str, float] = {}
         for r in rows:
             asset = str(r.get("asset", "")).upper()
+            stock_ticker = str(r.get("stockTicker", "")).upper()
             if not asset or asset in ("USDC", "USDT", "USD", "BUSD", "BNB"):
                 continue
-            internal = self._internal_symbol(asset)
+            internal = (self._internal_symbol(stock_ticker) if stock_ticker else None) or self._internal_symbol(asset)
             if not internal:
                 continue
             qty = float(r.get("free", 0.0) or 0.0) + float(r.get("locked", 0.0) or 0.0)
@@ -280,21 +288,34 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
     def get_account_snapshot(self) -> AccountSnapshot:
         rows = self._fetch_wallet_rows()
         free_cash = 0.0
+        spot_idle_cash = 0.0
         total_cash = 0.0
         qty_by_sym: Dict[str, float] = {}
 
         for r in rows:
             asset = str(r.get("asset", "")).upper()
+            stock_ticker = str(r.get("stockTicker", "")).upper()
+            wallet_tag = str(r.get("_wallet", "funding"))
             free_v = float(r.get("free", 0.0) or 0.0)
             locked_v = float(r.get("locked", 0.0) or 0.0)
             tot_v = free_v + locked_v
             if asset in ("USDC", "USDT", "USD"):
-                free_cash += free_v
+                # 币安普通美股现货实测仅从资金钱包(Funding)扣款，available_balance 严格仅计资金钱包可用现金
+                if wallet_tag == "funding":
+                    free_cash += free_v
+                else:
+                    spot_idle_cash += free_v
                 total_cash += tot_v
             else:
-                internal = self._internal_symbol(asset)
+                internal = (self._internal_symbol(stock_ticker) if stock_ticker else None) or self._internal_symbol(asset)
                 if internal and tot_v > 1e-8:
                     qty_by_sym[internal] = qty_by_sym.get(internal, 0.0) + tot_v
+
+        if spot_idle_cash > 5.0:
+            logger.warning(
+                "检测到现货钱包存在 %.2f 稳定币闲置（美股现货仅扣资金钱包 Funding，请划转至资金钱包）",
+                spot_idle_cash,
+            )
 
         # 计入 T+1 卖出未结算稳定币现金，防止刚平仓时净值虚跌误触发回撤熔断
         try:
@@ -481,7 +502,16 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         if order_type.upper() == "LIMIT" and price is not None:
             params["price"] = self._fmt_price(price)
 
-        resp = self._signed_request("POST", "/sapi/v1/equity/order/place", params)
+        try:
+            resp = self._signed_request("POST", "/sapi/v1/equity/order/place", params)
+        except BinanceAPIError as e:
+            if e.code in (486213, 486410):
+                logger.warning("检测到美股现货协议/账户未激活(%s)，自动调用 disclaimer 后重试一次", e.code)
+                self._signed_request("POST", "/sapi/v1/equity/account/disclaimer")
+                time.sleep(0.5)
+                resp = self._signed_request("POST", "/sapi/v1/equity/order/place", params)
+            else:
+                raise
         if isinstance(resp, dict) and str(resp.get("status", "S")).upper() == "F":
             raise BinanceAPIError(-1, f"美股现货下单被拒: {resp}")
         oid = str(resp.get("orderId", "")) if isinstance(resp, dict) else ""
@@ -489,18 +519,51 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             raise RuntimeError(f"美股现货下单未返回 orderId: {resp}")
         return oid
 
-    def _poll_order_detail(self, order_id: str, timeout_sec: float = 3.5) -> Tuple[str, float, float]:
+    def _lookup_order_in_history(self, order_id: str) -> Optional[Dict[str, Any]]:
+        """当 /order/detail 因异步索引短暂返回 486218 时，回退查询最近 3 分钟 /order/history。"""
+        now_ms = int(time.time() * 1000)
+        try:
+            hist = self._signed_request(
+                "GET",
+                "/sapi/v1/equity/order/history",
+                {"startTime": now_ms - 180_000, "endTime": now_ms + 60_000},
+            )
+        except Exception as exc:
+            logger.debug("回退查询美股订单历史异常: %s", exc)
+            return None
+        if isinstance(hist, list):
+            rows = hist
+        elif isinstance(hist, dict):
+            rows = hist.get("rows") or hist.get("data") or []
+        else:
+            rows = []
+        for r in rows:
+            if isinstance(r, dict) and str(r.get("orderId", "")) == str(order_id):
+                return r
+        return None
+
+    def _poll_order_detail(self, order_id: str, timeout_sec: float = 6.0) -> Tuple[str, float, float]:
         deadline = time.time() + timeout_sec
         status, filled_qty, avg_px = "NEW", 0.0, 0.0
         while time.time() <= deadline:
-            detail = self._signed_request("GET", "/sapi/v1/equity/order/detail", {"orderId": order_id})
+            detail: Optional[Dict[str, Any]] = None
+            try:
+                raw = self._signed_request("GET", "/sapi/v1/equity/order/detail", {"orderId": order_id})
+                if isinstance(raw, dict):
+                    detail = raw
+            except BinanceAPIError as e:
+                if e.code == 486218:
+                    # 币安美股现货下单异步落库，首查可能短暂返回 486218 Order not found；回退查 history 并重试
+                    detail = self._lookup_order_in_history(order_id)
+                else:
+                    raise
             if isinstance(detail, dict):
                 status = str(detail.get("status", "")).upper()
                 filled_qty = float(detail.get("filledQty", detail.get("executedQty", 0.0)) or 0.0)
-                avg_px = float(detail.get("avgFilledPrice", detail.get("limitPrice", 0.0)) or 0.0)
+                avg_px = float(detail.get("avgFilledPrice", detail.get("avgPrice", detail.get("limitPrice", 0.0))) or 0.0)
                 if status in ("FILLED", "CANCELED", "REJECTED", "EXPIRED"):
                     break
-            time.sleep(0.35)
+            time.sleep(0.4)
         return status, filled_qty, avg_px
 
     def _cancel_order(self, order_id: str) -> None:

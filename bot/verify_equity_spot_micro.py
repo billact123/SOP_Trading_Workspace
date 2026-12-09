@@ -65,10 +65,19 @@ def _dump_order_detail(adapter: BinanceEquitySpotAdapter, order_id: str, label: 
         raw = adapter._signed_request("GET", "/sapi/v1/equity/order/detail", {"orderId": order_id})
         print(f"[{label}] 原始订单详情 JSON: {json.dumps(raw, ensure_ascii=False)}", flush=True)
     except Exception as exc:
-        print(f"[{label}] 查询原始订单详情异常: {exc}", flush=True)
+        hist_row = adapter._lookup_order_in_history(order_id)
+        if hist_row:
+            print(f"[{label}] 回退订单历史 JSON: {json.dumps(hist_row, ensure_ascii=False)}", flush=True)
+        else:
+            print(f"[{label}] 查询原始订单详情异常: {exc}", flush=True)
 
 
-def run_micro_verification(symbol: str = "QQQUSDT", notional: float = 10.0, confirm_live: bool = False) -> None:
+def run_micro_verification(
+    symbol: str = "QQQUSDT",
+    notional: float = 10.0,
+    confirm_live: bool = False,
+    sell_existing: bool = False,
+) -> None:
     target_notional = validate_micro_notional(notional)
     settings, _, universe = load_configs()
     net = settings.get("network", {})
@@ -101,6 +110,44 @@ def run_micro_verification(symbol: str = "QQQUSDT", notional: float = 10.0, conf
 
     if not confirm_live:
         print("ℹ️ 当前为只读预检模式（未传 --confirm-live），未发送任何实盘订单。", flush=True)
+        return
+
+    if sell_existing:
+        if sym not in pos_before or abs(float(pos_before[sym].get("qty", 0.0))) <= 1e-8:
+            raise RuntimeError(f"未在账户检测到 {sym} 存量持仓，无需卖出。")
+        sell_qty = float(pos_before[sym]["qty"])
+        if sell_qty * bid1 > MAX_MICRO_NOTIONAL * 1.2:
+            raise RuntimeError(
+                f"安全拦截：存量持仓市值 ({sell_qty * bid1:.2f} USDC) 超过极小额上限，拒绝自动卖出！"
+            )
+        print(f"\n=== [步骤 4/5] 保护性卖出存量测试股数 ({sym}, qty={sell_qty:.9f}) ===", flush=True)
+        res_close = adapter.close_position_protective(
+            symbol=sym,
+            pos_qty=sell_qty,
+            spec=spec,
+            exit_slippage_pct=0.005,
+        )
+        print(f"卖出结果: {res_close}", flush=True)
+        _dump_order_detail(adapter, res_close.order_id, "卖出单")
+        if not res_close.success or res_close.filled_qty <= 0:
+            raise RuntimeError(f"保护性卖出未成交: {res_close}")
+
+        print("\n=== [步骤 5/5] 卖出后 T+1 未结算资金 & 零残留校验 ===", flush=True)
+        time.sleep(2.0)
+        try:
+            raw_unsettled = adapter._signed_request("GET", "/sapi/v1/equity/unsettled-balance")
+            print(f"[卖出后] 原始 unsettled-balance JSON: {json.dumps(raw_unsettled, ensure_ascii=False)}", flush=True)
+        except Exception as exc:
+            print(f"[卖出后] 查询 unsettled-balance 异常: {exc}", flush=True)
+        _dump_wallets(adapter, "卖出后")
+        pos_final = adapter.get_exchange_positions()
+        snap_final = adapter.get_account_snapshot()
+        print(f"最终识别到的美股持仓: {pos_final}", flush=True)
+        print(f"最终净值快照: {snap_final}", flush=True)
+        print(
+            f"\n🎉 3B-2 美股现货极小额卖出闭环完成！卖出前净值={snap_before.total_margin_balance:.4f} -> 最终净值={snap_final.total_margin_balance:.4f}",
+            flush=True,
+        )
         return
 
     if sym in pos_before and abs(float(pos_before[sym].get("qty", 0.0))) > 1e-8:
@@ -190,9 +237,15 @@ def main() -> None:
     parser.add_argument("--symbol", type=str, default="QQQUSDT")
     parser.add_argument("--notional", type=float, default=10.0)
     parser.add_argument("--confirm-live", action="store_true", help="显式确认发起真实极小额买卖单")
+    parser.add_argument("--sell-existing", action="store_true", help="仅卖出当前已持有的极小额测试股数并验收 T+1 未结算资金")
     args = parser.parse_args()
     try:
-        run_micro_verification(symbol=args.symbol, notional=args.notional, confirm_live=args.confirm_live)
+        run_micro_verification(
+            symbol=args.symbol,
+            notional=args.notional,
+            confirm_live=args.confirm_live,
+            sell_existing=args.sell_existing,
+        )
     except Exception as exc:
         print(f"\n❌ 3B-2 美股现货极小额验证失败: {exc}", file=sys.stderr)
         sys.exit(1)
