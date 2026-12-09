@@ -311,3 +311,35 @@ def test_equity_spot_poll_retries_486218_and_history_fallback(monkeypatch) -> No
         "/sapi/v1/equity/account/disclaimer",
         "/sapi/v1/equity/order/place",
     ]
+
+
+def test_equity_spot_close_ignores_sub_notional_dust_remainder(monkeypatch) -> None:
+    """回归测试：24H 卖出 0.015513293 股按 8 位成交 0.01551329 后，严禁对 3e-9 残尘二次下单触发 486419。"""
+    adapter = BinanceEquitySpotAdapter(_sample_universe(), api_key="k", api_secret="s", tokenize=False)
+    monkeypatch.setattr("bot.exchange.binance_equity_spot.is_nyse_rth_now", lambda: False)
+    monkeypatch.setattr(adapter, "get_book_ticker", lambda sym: (644.56, 644.63))
+    monkeypatch.setattr(adapter, "cancel_all_orders", lambda sym: None)
+
+    place_calls: List[Dict[str, Any]] = []
+
+    def fake_signed(method: str, path: str, params=None) -> Any:
+        if path == "/sapi/v1/equity/order/place":
+            place_calls.append(dict(params or {}))
+            return {"status": "S", "orderId": "SELL_UUID_1"}
+        if path == "/sapi/v1/equity/order/detail":
+            return {"status": "FILLED", "filledQty": "0.01551329", "avgFilledPrice": "644.5917"}
+        if path == "/sapi/v1/asset/get-funding-asset":
+            return [{"asset": "EQ_NVDA", "stockTicker": "NVDA", "free": "0.000000003", "locked": "0"}]
+        if path == "/sapi/v3/asset/getUserAsset":
+            return []
+        return {}
+
+    monkeypatch.setattr(adapter, "_signed_request", fake_signed)
+    spec = ContractSpec("NVDAUSDT", "TRADING", "US_EQUITY_SPOT", 0.01, 1e-9, 1e-9, 5.0, 2, 9)
+    res = adapter.close_position_protective("NVDAUSDT", 0.015513293, spec, exit_slippage_pct=0.005)
+    assert res.success is True
+    assert res.is_partial is False
+    assert abs(res.filled_qty - 0.01551329) < 1e-12
+    assert len(place_calls) == 1
+    # 3e-9 股残尘不应被 get_exchange_positions 识别为活跃持仓
+    assert adapter.get_exchange_positions() == {}

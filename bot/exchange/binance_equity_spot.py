@@ -272,10 +272,15 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
 
         out: Dict[str, Dict] = {}
         for sym, qty in qty_by_sym.items():
+            if qty <= 1e-7:
+                continue
             try:
                 px = self.get_last_price(sym)
             except Exception:
                 px = 0.0
+            if px > 0 and qty * px < 0.50:
+                # 忽略 8~9 位碎股精度残尘（如 3e-9 股），防止看门狗误判为活跃持仓
+                continue
             out[sym] = {
                 "qty": qty,
                 "entryPrice": px,
@@ -572,6 +577,15 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         except Exception as exc:
             logger.warning("撤单 %s 异常（可能已成交）: %s", order_id, exc)
 
+    @staticmethod
+    def _is_tradable_rem(rem: float, price: float, spec: ContractSpec) -> bool:
+        """判断剩余股数是否仍达到最小可下单量与最小名义金额（过滤 8~9 位碎股残尘防 486419）。"""
+        if rem < spec.min_qty:
+            return False
+        if price > 0 and rem * price < spec.min_notional:
+            return False
+        return True
+
     def open_position_with_protection(
         self,
         symbol: str,
@@ -597,6 +611,8 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             if rem < spec.min_qty:
                 break
             _, ask1 = self.get_book_ticker(symbol)
+            if filled_total > 0 and not self._is_tradable_rem(rem, ask1, spec):
+                break
             limit_px = round(ask1 * (1.0 + slip), 2)
             oid = self._place_equity_order(
                 symbol=symbol,
@@ -718,7 +734,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 self._cancel_order(oid)
                 _, fq, apx = self._poll_order_detail(oid, timeout_sec=0.8)
             rem = floor_to_step(target_qty - fq, spec.step_size)
-            if rem >= spec.min_qty:
+            if self._is_tradable_rem(rem, bid1, spec):
                 m_oid = self._place_equity_order(
                     symbol=symbol,
                     side="SELL",
@@ -739,7 +755,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                     avg_price=avg_px,
                     order_id=m_oid,
                     requested_qty=target_qty,
-                    is_partial=(tot_q > 0 and rem_after >= spec.min_qty),
+                    is_partial=(tot_q > 0 and self._is_tradable_rem(rem_after, bid1, spec)),
                     message=f"[美股现货] 正盘市价兜底平仓 {tot_q:.4f}/{target_qty:.4f} 股 @ {avg_px:.2f}",
                 )
             rem_l = floor_to_step(target_qty - fq, spec.step_size)
@@ -751,7 +767,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 avg_price=apx if apx > 0 else limit_px,
                 order_id=oid,
                 requested_qty=target_qty,
-                is_partial=(fq > 0 and rem_l >= spec.min_qty),
+                is_partial=(fq > 0 and self._is_tradable_rem(rem_l, bid1, spec)),
                 message=f"[美股现货] 正盘限价平仓 {fq:.4f}/{target_qty:.4f} 股 @ {apx if apx > 0 else limit_px:.2f}",
             )
 
@@ -764,6 +780,8 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             if rem < spec.min_qty:
                 break
             cur_bid, _ = self.get_book_ticker(symbol)
+            if filled_total > 0 and (filled_total >= target_qty * 0.999 or not self._is_tradable_rem(rem, cur_bid, spec)):
+                break
             limit_px = round(cur_bid * (1.0 - slip), 2)
             oid = self._place_equity_order(
                 symbol=symbol,
@@ -793,7 +811,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             avg_price=avg_px,
             order_id=last_oid,
             requested_qty=target_qty,
-            is_partial=(filled_total > 0 and rem_ext >= spec.min_qty),
+            is_partial=(filled_total > 0 and self._is_tradable_rem(rem_ext, bid1, spec)),
             message=f"[美股现货] 延长时段限价平仓 {filled_total:.4f}/{target_qty:.4f} 股 @ {avg_px:.2f}",
         )
 
