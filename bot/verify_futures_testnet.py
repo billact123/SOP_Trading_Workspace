@@ -74,6 +74,10 @@ def run_testnet_verification(
     )
     results: List[Tuple[str, bool, str]] = []
 
+    def _pass(stage: str, detail: str) -> None:
+        results.append((stage, True, detail))
+        print(f"✅ PASS | {stage} | {detail}", flush=True)
+
     # 1) 连通性与账号快照
     offset_ms = adapter.sync_server_time()
     specs = adapter.get_contract_specs([symbol])
@@ -83,12 +87,9 @@ def run_testnet_verification(
     acc = adapter.get_account_snapshot()
     if acc.total_margin_balance <= 0:
         raise RuntimeError(f"测试网可用保证金余额不足: {acc.total_margin_balance}")
-    results.append(
-        (
-            "1. 连通性与账户快照",
-            True,
-            f"url={safe_url}, 时间偏移={offset_ms}ms, 模拟余额={acc.total_margin_balance:.2f} USDT",
-        )
+    _pass(
+        "1. 连通性与账户快照",
+        f"url={safe_url}, 时间偏移={offset_ms}ms, 模拟余额={acc.total_margin_balance:.2f} USDT",
     )
 
     # 2) 杠杆、全仓与洁净持仓前提检查
@@ -98,7 +99,7 @@ def run_testnet_verification(
             f"安全中止：测试网 {symbol} 已有存量持仓 ({existing_pos[symbol]['qty']})，请先手动平仓或改用 --symbol ETHUSDT。"
         )
     adapter.ensure_account_settings(symbol, leverage=5, margin_type="CROSSED")
-    results.append(("2. 杠杆与全仓初始化", True, f"{symbol} 单向持仓 + 5x 全仓就绪"))
+    _pass("2. 杠杆与全仓初始化", f"{symbol} 单向持仓 + 5x 全仓就绪")
 
     try:
         # 3) 做多 V6 开仓 + E1 newOrderRespType=RESULT + Algo SL/TP 挂单
@@ -129,12 +130,9 @@ def run_testnet_verification(
         tp_orders = [o for o in open_orders if o.get("type") in ("TAKE_PROFIT_MARKET", "TAKE_PROFIT")]
         if not sl_orders or not tp_orders:
             raise RuntimeError(f"开仓后未在 openAlgoOrders 查到完整 SL/TP: open_orders={open_orders}")
-        results.append(
-            (
-                "3. 做多 V6 开仓 + E1 RESULT + Algo SL/TP",
-                True,
-                f"qty={res_open.filled_qty}, avg={res_open.avg_price:.2f}, SL={res_open.sl_order_id}, TP={res_open.tp_order_id}",
-            )
+        _pass(
+            "3. 做多 V6 开仓 + E1 RESULT + Algo SL/TP",
+            f"qty={res_open.filled_qty}, avg={res_open.avg_price:.2f}, SL={res_open.sl_order_id}, TP={res_open.tp_order_id}",
         )
 
         # 4) 原子移动止损（先挂新 Algo SL 再撤旧 Algo SL）
@@ -156,12 +154,9 @@ def run_testnet_verification(
         sl_after_trail = [o for o in open_orders_after_trail if o.get("type") in ("STOP_MARKET", "STOP")]
         if len(sl_after_trail) != 1 or str(sl_after_trail[0].get("orderId")) != res_trail.sl_order_id:
             raise RuntimeError(f"移损后活跃 SL 数量或单号不匹配: expected={res_trail.sl_order_id}, actual={sl_after_trail}")
-        results.append(
-            (
-                "4. 原子移动止损（先挂新再撤旧）",
-                True,
-                f"旧SL={res_open.sl_order_id} -> 新SL={res_trail.sl_order_id} @ {new_sl_long:.2f}",
-            )
+        _pass(
+            "4. 原子移动止损（先挂新再撤旧）",
+            f"旧SL={res_open.sl_order_id} -> 新SL={res_trail.sl_order_id} @ {new_sl_long:.2f}",
         )
 
         # 5) E2 看门狗孤儿仓补损 + V6 漏止盈自动补挂
@@ -226,12 +221,9 @@ def run_testnet_verification(
             rescued_tp = [o for o in rescued_orders if o.get("type") in ("TAKE_PROFIT_MARKET", "TAKE_PROFIT")]
             if not rescued_sl or not rescued_tp:
                 raise RuntimeError(f"E2 看门狗未能补齐 SL/TP: wd={wd_res}, orders={rescued_orders}")
-            results.append(
-                (
-                    "5. E2 看门狗孤儿补损 + V6 止盈补挂",
-                    True,
-                    f"自动补挂 SL={rescued_sl[0].get('orderId')} & TP={rescued_tp[0].get('orderId')}",
-                )
+            _pass(
+                "5. E2 看门狗孤儿补损 + V6 止盈补挂",
+                f"自动补挂 SL={rescued_sl[0].get('orderId')} & TP={rescued_tp[0].get('orderId')}",
             )
 
         # 6) 保护性平仓 + E3 userTrades 真实平仓成交均价校验
@@ -251,12 +243,9 @@ def run_testnet_verification(
         exit_fill = adapter.get_recent_exit_fill(symbol, since_ms=since_ms, direction=1)
         if not exit_fill or float(exit_fill.get("avg_price", 0.0)) <= 0:
             raise RuntimeError(f"E3 userTrades 未能查询到真实平仓成交: {exit_fill}")
-        results.append(
-            (
-                "6. 保护性平仓 + E3 userTrades 真实均价",
-                True,
-                f"平仓均价={exit_fill['avg_price']:.2f}, 数量={exit_fill['qty']}, 盈亏={exit_fill.get('realized_pnl', 0.0):.4f} USDT",
-            )
+        _pass(
+            "6. 保护性平仓 + E3 userTrades 真实均价",
+            f"平仓均价={exit_fill['avg_price']:.2f}, 数量={exit_fill['filled_qty']}, 手续费={exit_fill.get('fee_usdt', 0.0):.4f} USDT",
         )
 
         # 7) 做空 DC40 开仓 + BUY STOP_MARKET 止损 + 平仓清理
@@ -294,12 +283,9 @@ def run_testnet_verification(
         final_orders = adapter.get_open_orders(symbol)
         if (symbol in final_pos and abs(float(final_pos[symbol].get("qty", 0.0))) > 0) or final_orders:
             raise RuntimeError(f"最终清理未归零: pos={final_pos.get(symbol)}, orders={final_orders}")
-        results.append(
-            (
-                "7. 做空 DC40 开平仓与最终零残留校验",
-                True,
-                f"空单均价={res_short.avg_price:.2f}, SL={res_short.sl_order_id}, 最终持仓=0 & 挂单=0",
-            )
+        _pass(
+            "7. 做空 DC40 开平仓与最终零残留校验",
+            f"空单均价={res_short.avg_price:.2f}, SL={res_short.sl_order_id}, 最终持仓=0 & 挂单=0",
         )
     finally:
         # 兜底清理：无论成功与否，确保测试网无残留测试挂单和仓位
