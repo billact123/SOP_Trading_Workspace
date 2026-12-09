@@ -21,6 +21,12 @@ def _strip_html_tags(text: str) -> str:
     return html.unescape(re.sub(r"<[^>]+>", "", text))
 
 
+def _is_critical_message(text: str) -> bool:
+    """判断是否为关键风控告警，异步队列满时优先保留关键消息。"""
+    markers = ("🚨", "🛑", "CRITICAL", "熔断", "止损", "裸仓", "孤儿", "全平")
+    return any(m in text for m in markers)
+
+
 class TelegramNotifier:
     """轻量 Telegram Bot HTTP 客户端（未配置 Token 时自动降级为本地日志输出）。"""
 
@@ -45,6 +51,7 @@ class TelegramNotifier:
         self.last_seen_update_id: Optional[int] = None
         self._async_queue = bool(async_queue)
         self._send_q: "queue.Queue[tuple[str, Optional[Dict]]]" = queue.Queue(maxsize=200)
+        self._q_lock = threading.Lock()
         self._worker_started = False
 
         self.session = requests.Session()
@@ -90,11 +97,37 @@ class TelegramNotifier:
             return False
         if self._async_queue:
             self._start_worker()
-            try:
-                self._send_q.put_nowait((text, reply_markup))
-                return True
-            except queue.Full:
-                logger.warning("Telegram 异步队列已满，降级同步发送")
+            with self._q_lock:
+                try:
+                    self._send_q.put_nowait((text, reply_markup))
+                    return True
+                except queue.Full:
+                    # L-8: 队列满时绝不退化同步发送（防阻塞 15s 止损守护），丢弃最旧非关键消息
+                    drained: List[tuple[str, Optional[Dict]]] = []
+                    while True:
+                        try:
+                            drained.append(self._send_q.get_nowait())
+                            self._send_q.task_done()
+                        except queue.Empty:
+                            break
+                    incoming_crit = _is_critical_message(text)
+                    drop_idx = next((idx for idx, (msg_t, _) in enumerate(drained) if not _is_critical_message(msg_t)), None)
+                    if drop_idx is not None:
+                        drained.pop(drop_idx)
+                        drained.append((text, reply_markup))
+                        logger.warning("Telegram 异步队列已满，已丢弃 1 条最旧非关键消息并入队新消息")
+                    elif incoming_crit and drained:
+                        drained.pop(0)
+                        drained.append((text, reply_markup))
+                        logger.warning("Telegram 异步队列已满，已丢弃 1 条最旧消息并保留关键告警")
+                    else:
+                        logger.warning("Telegram 异步队列已满且全为关键告警，丢弃当前非关键消息")
+                    for item in drained:
+                        try:
+                            self._send_q.put_nowait(item)
+                        except queue.Full:
+                            break
+                    return True
         return self._send_sync(text, reply_markup)
 
     def _send_sync(self, text: str, reply_markup: Optional[Dict] = None) -> bool:
@@ -188,11 +221,23 @@ class TelegramNotifier:
                 cid = str(msg.get("chat", {}).get("id", ""))
                 if cid != self.chat_id:
                     continue
+                sender = (cb.get("from") if isinstance(cb, dict) else (r.get("message") or {}).get("from")) or {}
+                from_id = str(sender.get("id", "")).strip()
                 if self.allowed_user_ids:
-                    sender = (cb.get("from") if isinstance(cb, dict) else (r.get("message") or {}).get("from")) or {}
-                    from_id = str(sender.get("id", ""))
                     if from_id not in self.allowed_user_ids:
                         logger.warning("拦截非白名单用户 Telegram 操作: from.id=%s", from_id)
+                        continue
+                else:
+                    # L-6: 未配置 TELEGRAM_ALLOWED_USER_IDS 时仅放行私聊正数 chat_id，严禁群聊放行所有人
+                    try:
+                        cid_num = int(cid)
+                    except Exception:
+                        cid_num = -1
+                    if cid_num <= 0:
+                        logger.warning("安全拦截：未配置 TELEGRAM_ALLOWED_USER_IDS，拒绝群聊/频道控制指令 (chat_id=%s)", cid)
+                        continue
+                    if from_id and from_id != cid:
+                        logger.warning("安全拦截：私聊发信人 from.id=%s 与 chat_id=%s 不一致", from_id, cid)
                         continue
                 allowed.append(r)
             return allowed

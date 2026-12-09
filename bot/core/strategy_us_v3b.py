@@ -191,7 +191,7 @@ class StrategyUsV3B(BaseStrategy):
             if pos and pos.status == "OPEN":
                 if pos.engine == "CORE":
                     continue
-                if pos.engine == "A" and not math.isnan(atr14[i]):
+                if pos.engine == "A" and pos.entry_date != sig_date and not math.isnan(atr14[i]):
                     new_peak = max(pos.peak_fav, b.high)
                     cand_sl = new_peak - self.dc_trail_atr * atr14[i]
                     if cand_sl > pos.cur_sl:

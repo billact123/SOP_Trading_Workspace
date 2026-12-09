@@ -46,6 +46,7 @@ class CryptoEvalResult:
     is_weekend_blocked: bool
     trailing_updates: List[TrailingUpdatePlan] = field(default_factory=list)
     new_candidates: List[SignalCandidate] = field(default_factory=list)
+    raw_signal_symbols: List[str] = field(default_factory=list)
     diagnostics: Dict[str, str] = field(default_factory=dict)
 
 
@@ -504,6 +505,7 @@ class StrategyCryptoV7:
                 raw_cands.append((score, cand))
 
         raw_cands.sort(key=lambda x: x[0], reverse=True)
+        res.raw_signal_symbols = [c.symbol for _, c in raw_cands]
         rem_slots = max(0, self.max_slots - len(active_positions))
         res.new_candidates = [c for _, c in raw_cands[:rem_slots]]
         return res

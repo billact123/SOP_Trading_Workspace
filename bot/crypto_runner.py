@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import argparse
+import atexit
 import html
 import json
 import logging
@@ -35,7 +36,7 @@ from bot.core.capital_ledger import apply_manual_capital_flow, format_monthly_ca
 from bot.core.models import ContractSpec, PositionRecord
 from bot.core.strategy_crypto_v7 import Bar4H, StrategyCryptoV7, compute_crypto_order_plan, make_bar_4h
 from bot.exchange.base import BrokerAdapter
-from bot.exchange.binance_futures import BinanceFuturesAdapter
+from bot.exchange.binance_futures import BinanceFuturesAdapter, SecurityViolation
 from bot.exchange.paper_broker import PaperBrokerAdapter
 from bot.notify.telegram_bot import TelegramNotifier
 from bot.storage.state_db import StateDB
@@ -103,6 +104,7 @@ class CryptoBotEngine:
         self.strategy = StrategyCryptoV7(self.strategy_cfg)
         self._op_lock = threading.RLock()
         self._missing_pos_ticks: Dict[str, int] = {}
+        self._missing_pos_first_ts: Dict[str, float] = {}
         try:
             self.db.set_state("max_slots", str(self.strategy.max_slots))
         except Exception:
@@ -213,61 +215,98 @@ class CryptoBotEngine:
             out[sym] = bars
         return out
 
+    def _apply_close_fill_to_position(
+        self,
+        pos: PositionRecord,
+        res: Any,
+        spec: ContractSpec,
+        trade_date: str,
+        ref_px: float,
+        reason: str,
+        side_tag: str = "CLOSE",
+    ) -> tuple[bool, float, float]:
+        """平仓结算单一入口：按实际 filled_qty 扣减持仓，部分成交保持 OPEN 绝不删仓变裸仓（C-4）。"""
+        filled = float(getattr(res, "filled_qty", 0.0) or 0.0)
+        if filled <= 0.0:
+            return False, 0.0, 0.0
+        exit_px = float(getattr(res, "avg_price", 0.0) or 0.0) or ref_px
+        fee_est = (pos.entry_price + exit_px) * filled * 0.0005
+        net_r = self.db.record_trade_history(pos, trade_date, exit_px, fee_est, 0.0, reason, qty_override=filled)
+        self.db.record_execution_fill(
+            trade_date, pos.symbol, pos.engine, side_tag,
+            ref_px if ref_px > 0 else exit_px, exit_px, filled,
+            exit_px * filled * 0.0005, reason,
+        )
+        rem_qty = max(0.0, pos.qty - filled)
+        is_fully_closed = (not getattr(res, "is_partial", False)) and (
+            rem_qty < spec.min_qty or (rem_qty * exit_px < spec.min_notional)
+        )
+        if is_fully_closed:
+            self.db.mark_position_closed(pos.symbol)
+        else:
+            pos.qty = rem_qty
+            self.db.update_open_position(pos)
+            self.notifier.send_message(
+                f"⚠️ <b>[SOP_Crypto_v7 部分成交提醒] {pos.symbol}({pos.cn_name}) · {reason}</b>\n"
+                f"已平仓 {filled:.4f} @ {exit_px:.4f}，剩余 <b>{rem_qty:.4f}</b> 仍保持 OPEN 并保留原生止损保护！"
+            )
+        return is_fully_closed, filled, net_r
+
     def run_paper_sl_tp_guard(self) -> Dict:
         """paper 模拟盘 30 秒实时盘口止损/止盈触发器（精确模拟交易所 24H 原生 STOP_MARKET / TAKE_PROFIT_MARKET）。"""
-        if self.mode != "paper":
-            return {"checked": 0, "triggered": []}
-        open_pos = self.db.get_open_positions()
-        if not open_pos:
-            return {"checked": 0, "triggered": []}
+        with self._op_lock:
+            if self.mode != "paper":
+                return {"checked": 0, "triggered": []}
+            open_pos = self.db.get_open_positions()
+            if not open_pos:
+                return {"checked": 0, "triggered": []}
 
-        specs = self.broker.get_contract_specs(list(open_pos.keys()))
-        triggered: List[Dict] = []
-        today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+            specs = self.broker.get_contract_specs(list(open_pos.keys()))
+            triggered: List[Dict] = []
+            today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
-        for sym, pos in list(open_pos.items()):
-            spec = specs.get(sym)
-            if not spec:
-                continue
-            try:
-                bid1, ask1 = self.broker.get_book_ticker(sym)
-            except Exception:
-                continue
-            d = 1 if getattr(pos, "direction", 1) >= 0 else -1
-            check_px = bid1 if d == 1 else ask1
-            if check_px <= 0:
-                continue
+            for sym, pos in list(open_pos.items()):
+                spec = specs.get(sym)
+                if not spec:
+                    continue
+                try:
+                    bid1, ask1 = self.broker.get_book_ticker(sym)
+                except Exception:
+                    continue
+                d = 1 if getattr(pos, "direction", 1) >= 0 else -1
+                check_px = bid1 if d == 1 else ask1
+                if check_px <= 0:
+                    continue
 
-            hit_sl = (check_px <= pos.cur_sl) if d == 1 else (check_px >= pos.cur_sl)
-            hit_tp = False
-            if pos.tp_price and pos.tp_price > 0:
-                hit_tp = (check_px >= pos.tp_price) if d == 1 else (check_px <= pos.tp_price)
+                hit_sl = (check_px <= pos.cur_sl) if d == 1 else (check_px >= pos.cur_sl)
+                hit_tp = False
+                if pos.tp_price and pos.tp_price > 0:
+                    hit_tp = (check_px >= pos.tp_price) if d == 1 else (check_px <= pos.tp_price)
 
-            if hit_sl or hit_tp:
-                reason = "模拟盘原生止损触发" if hit_sl else "模拟盘V6止盈触发"
-                side_tag = "SL_CLOSE" if hit_sl else "CLOSE"
-                exp_px = pos.cur_sl if hit_sl else float(pos.tp_price or check_px)
-                res = self.broker.close_position_protective(sym, pos.qty, spec, direction=d)
-                if res.success:
-                    fee_est = (pos.entry_price + res.avg_price) * pos.qty * 0.0005
-                    net_r = self.db.record_trade_history(pos, today_str, res.avg_price, fee_est, 0.0, reason)
-                    self.db.record_execution_fill(
-                        today_str, sym, pos.engine, side_tag, exp_px, res.avg_price, pos.qty,
-                        res.avg_price * pos.qty * 0.0005, reason,
-                    )
-                    self.db.mark_position_closed(sym)
-                    triggered.append({"symbol": sym, "reason": reason, "exit_price": res.avg_price, "net_r": round(net_r, 2)})
-                    dir_lbl = "做多" if d == 1 else "做空"
-                    icon = "🛡️" if hit_sl else "🎯"
-                    net_pct = (d * (res.avg_price - pos.entry_price) / pos.entry_price * 100.0) if pos.entry_price > 0 else 0.0
-                    self.notifier.send_message(
-                        f"{icon} <b>[SOP_Crypto_v7 {reason}] {sym}({pos.cn_name}) · {pos.engine} {dir_lbl}</b>\n"
-                        f"入场 {pos.entry_price:.4f} → 成交 {res.avg_price:.4f} ({net_pct:+.2f}%)"
-                    )
-                    if hit_sl:
-                        self._check_and_alert_sl_slippage()
+                if hit_sl or hit_tp:
+                    reason = "模拟盘原生止损触发" if hit_sl else "模拟盘V6止盈触发"
+                    side_tag = "SL_CLOSE" if hit_sl else "CLOSE"
+                    exp_px = pos.cur_sl if hit_sl else float(pos.tp_price or check_px)
+                    res = self.broker.close_position_protective(sym, pos.qty, spec, direction=d)
+                    if res.success and float(res.filled_qty or 0.0) > 0:
+                        fully_closed, filled_q, net_r = self._apply_close_fill_to_position(
+                            pos, res, spec, today_str, exp_px, reason, side_tag=side_tag
+                        )
+                        triggered.append({
+                            "symbol": sym, "reason": reason, "exit_price": res.avg_price,
+                            "filled_qty": filled_q, "fully_closed": fully_closed, "net_r": round(net_r, 2),
+                        })
+                        dir_lbl = "做多" if d == 1 else "做空"
+                        icon = "🛡️" if hit_sl else "🎯"
+                        net_pct = (d * (res.avg_price - pos.entry_price) / pos.entry_price * 100.0) if pos.entry_price > 0 else 0.0
+                        self.notifier.send_message(
+                            f"{icon} <b>[SOP_Crypto_v7 {reason}] {sym}({pos.cn_name}) · {pos.engine} {dir_lbl}</b>\n"
+                            f"入场 {pos.entry_price:.4f} → 成交 {res.avg_price:.4f} ({net_pct:+.2f}%)"
+                        )
+                        if hit_sl:
+                            self._check_and_alert_sl_slippage()
 
-        return {"checked": len(open_pos), "triggered": triggered}
+            return {"checked": len(open_pos), "triggered": triggered}
 
     def run_watchdog(self) -> Dict:
         """每 15 分钟全天候巡检：双向持仓对账、孤儿仓补损、V6止盈补挂、连续2次确认平仓与真实成交价查询。"""
@@ -292,20 +331,35 @@ class CryptoBotEngine:
             orphan_syms: List[str] = []
             today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
-            # 1) 本地有仓但交易所已无仓（要求连续 2 次巡检确认，防止瞬时 API 抖动误判）
+            # 1) 本地有仓但交易所已无仓（要求连续 2 次巡检且间隔 >= 60s 确认，防止瞬时 API 抖动误判）
+            min_confirm_sec = float(self.settings.get("execution", {}).get("watchdog_missing_confirm_sec", 60.0))
+            now_wall = time.time()
             for sym, pos in local_pos.items():
                 if sym in ex_pos:
                     self._missing_pos_ticks.pop(sym, None)
+                    self._missing_pos_first_ts.pop(sym, None)
                     continue
                 ticks = self._missing_pos_ticks.get(sym, 0) + 1
                 self._missing_pos_ticks[sym] = ticks
-                if ticks < 2:
-                    logger.warning("加密看门狗首次发现 %s 交易所无仓，等待下轮二次确认", sym)
+                first_ts = self._missing_pos_first_ts.setdefault(sym, now_wall)
+                elapsed_s = now_wall - first_ts
+                if ticks < 2 or elapsed_s < min_confirm_sec:
+                    logger.warning(
+                        "加密看门狗发现 %s 交易所无仓 (ticks=%d, elapsed=%.1fs < %.0fs)，等待下轮确认",
+                        sym, ticks, elapsed_s, min_confirm_sec,
+                    )
                     continue
                 self._missing_pos_ticks.pop(sym, None)
+                self._missing_pos_first_ts.pop(sym, None)
                 self.broker.cancel_all_orders(sym)
                 d_val = 1 if getattr(pos, "direction", 1) >= 0 else -1
                 since_ms = int((time.time() - 7200) * 1000)
+                if pos.entry_date:
+                    try:
+                        dt_ent = datetime.strptime(str(pos.entry_date)[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+                        since_ms = max(int(dt_ent.timestamp() * 1000), int((time.time() - 7 * 86400) * 1000))
+                    except Exception:
+                        pass
                 real_fill = self.broker.get_recent_exit_fill(sym, since_ms, direction=d_val)
                 is_estimated = False
                 if real_fill and float(real_fill.get("avg_price", 0.0)) > 0:
@@ -380,7 +434,7 @@ class CryptoBotEngine:
                                 sl_oid = res_o.sl_order_id
                         except Exception as exc:
                             logger.error("孤儿仓 %s 自动补挂止损失败: %s", sym, exc)
-                self.db.upsert_position(
+                self.db.open_new_position(
                     PositionRecord(
                         symbol=sym,
                         cn_name=self.cn_names.get(sym, sym),
@@ -430,7 +484,7 @@ class CryptoBotEngine:
                             )
                             if res.success and res.sl_order_id:
                                 pos.sl_order_id = res.sl_order_id
-                                self.db.upsert_position(pos)
+                                self.db.update_open_position(pos)
                             rescued_syms.append(sym)
                             self.notifier.send_message(
                                 f"🚨 <b>[SOP_Crypto_v7 裸仓补挂止损] {sym}({pos.cn_name})</b>\n"
@@ -456,7 +510,7 @@ class CryptoBotEngine:
                                 )
                                 if tp_oid:
                                     pos.tp_order_id = tp_oid
-                                    self.db.upsert_position(pos)
+                                    self.db.update_open_position(pos)
                                     rescued_syms.append(f"{sym}:TP")
                                     self.notifier.send_message(
                                         f"🛠️ <b>[SOP_Crypto_v7 补挂V6止盈] {sym}({pos.cn_name})</b>\n已补挂 TP={pos.tp_price:.4f} (单号 {tp_oid})"
@@ -489,7 +543,13 @@ class CryptoBotEngine:
 
     def _run_4h_cycle_locked(self, dry_run: bool = False) -> Dict:
         if not dry_run:
-            self.run_watchdog()
+            try:
+                self.run_watchdog()
+            except Exception as exc:
+                logger.error("4H 周期前置看门狗异常，继续执行策略扫描: %s", exc)
+                self.notifier.send_message(
+                    f"⚠️ <b>[SOP_Crypto_v7 4H前置对账异常]</b> {html.escape(str(exc)[:180])}"
+                )
 
         bars_by_sym = self.fetch_closed_4h_bars(limit=1500)
         active_pos = self.db.get_open_positions()
@@ -537,14 +597,21 @@ class CryptoBotEngine:
                     )
                     continue
                 if res.action == "TRAIL_BREACHED_CLOSE":
-                    fee_est = (pos.entry_price + res.avg_price) * pos.qty * 0.0005
-                    self.db.record_trade_history(pos, today_str, res.avg_price, fee_est, 0.0, "4H追踪止损击穿平仓")
-                    self.db.mark_position_closed(t.symbol)
+                    if res.success and float(res.filled_qty or 0.0) > 0:
+                        self._apply_close_fill_to_position(
+                            pos, res, spec, today_str, t.new_sl, "4H追踪止损击穿平仓", side_tag="SL_CLOSE"
+                        )
+                    else:
+                        logger.warning("4H 追踪止损击穿平仓未成交(%s)，保持 OPEN 并保留原止损保护", t.symbol)
+                        self.notifier.send_message(
+                            f"⚠️ <b>[SOP_Crypto_v7 击穿平仓未成交] {t.symbol}</b>\n"
+                            f"已保持 OPEN 并保留原止损保护（{html.escape(str(res.message)[:160])}）。"
+                        )
                 elif res.success:
                     pos.cur_sl = t.new_sl
                     pos.peak_fav = t.new_peak_fav
                     pos.sl_order_id = res.sl_order_id
-                    self.db.upsert_position(pos)
+                    self.db.update_open_position(pos)
                 moved_trails.append({"symbol": t.symbol, "old_sl": t.old_sl, "new_sl": t.new_sl, "msg": res.message})
 
         # 2) 检查暂停与基于基金净值（NAV）的动态回撤熔断（40%，免疫提现误熔断）
@@ -574,127 +641,145 @@ class CryptoBotEngine:
             v6_tp_r = float(self.strategy_cfg.get("v6_tp_r", 1.15))
 
             for cand in ev.new_candidates:
-                if self.mode == "semi_auto":
-                    if not dry_run:
-                        self.db.save_pending_signals([cand], today_str, approval_status="PENDING_APPROVAL")
-                        rows = self.db.get_pending_signals(today_str)
-                        for p in rows:
-                            if p["symbol"] == cand.symbol and p.get("approval_status") == "PENDING_APPROVAL":
-                                d_lbl = "做多" if cand.direction == 1 else "做空"
-                                detail = (
-                                    f"方向: {d_lbl} | 信号收盘 {cand.signal_close:.4f} | 初始止损 {cand.initial_sl:.4f}\n"
-                                    f"ATR%={cand.atr_pct:.2f}% | RS超额={cand.rs63*100:+.1f}% | {cand.reason}"
-                                )
-                                self.notifier.send_semi_auto_approval(
-                                    int(p["id"]), cand.symbol, cand.cn_name, cand.engine, detail
-                                )
-                        last_sig_map[cand.symbol] = ev.bar_open_ms
-                    skipped.append({"symbol": cand.symbol, "reason": "已推送半自动审批按钮"})
-                    continue
+                try:
+                    if self.mode == "semi_auto":
+                        if not dry_run:
+                            self.db.save_pending_signals([cand], today_str, approval_status="PENDING_APPROVAL")
+                            rows = self.db.get_pending_signals(today_str)
+                            for p in rows:
+                                if p["symbol"] == cand.symbol and p.get("approval_status") == "PENDING_APPROVAL":
+                                    d_lbl = "做多" if cand.direction == 1 else "做空"
+                                    detail = (
+                                        f"方向: {d_lbl} | 信号收盘 {cand.signal_close:.4f} | 初始止损 {cand.initial_sl:.4f}\n"
+                                        f"ATR%={cand.atr_pct:.2f}% | RS超额={cand.rs63*100:+.1f}% | {cand.reason}"
+                                    )
+                                    self.notifier.send_semi_auto_approval(
+                                        int(p["id"]), cand.symbol, cand.cn_name, cand.engine, detail
+                                    )
+                        skipped.append({"symbol": cand.symbol, "reason": "已推送半自动审批按钮"})
+                        continue
 
-                spec = specs.get(cand.symbol)
-                if not spec or spec.status != "TRADING":
-                    skipped.append({"symbol": cand.symbol, "reason": "币安永续未上线或暂停"})
-                    continue
-                v24 = vols_24h.get(cand.symbol, 0.0)
-                if v24 < float(liq_cfg.get("min_24h_vol_usdt", 20000000.0)):
-                    skipped.append({"symbol": cand.symbol, "reason": f"24H成交额不足({v24/1e6:.1f}M)"})
-                    continue
-                bid1, ask1 = self.broker.get_book_ticker(cand.symbol)
-                spread = (ask1 - bid1) / ask1 if ask1 > 0 else 1.0
-                if spread > float(liq_cfg.get("max_spread_pct", 0.0020)):
-                    skipped.append({"symbol": cand.symbol, "reason": f"盘口价差过大({spread*100:.3f}%)"})
-                    continue
+                    spec = specs.get(cand.symbol)
+                    if not spec or spec.status != "TRADING":
+                        skipped.append({"symbol": cand.symbol, "reason": "币安永续未上线或暂停"})
+                        continue
+                    v24 = vols_24h.get(cand.symbol, 0.0)
+                    if v24 < float(liq_cfg.get("min_24h_vol_usdt", 20000000.0)):
+                        skipped.append({"symbol": cand.symbol, "reason": f"24H成交额不足({v24/1e6:.1f}M)"})
+                        continue
+                    bid1, ask1 = self.broker.get_book_ticker(cand.symbol)
+                    spread = (ask1 - bid1) / ask1 if ask1 > 0 else 1.0
+                    if spread > float(liq_cfg.get("max_spread_pct", 0.0020)):
+                        skipped.append({"symbol": cand.symbol, "reason": f"盘口价差过大({spread*100:.3f}%)"})
+                        continue
 
-                entry_est = ask1 if cand.direction == 1 else bid1
-                plan = compute_crypto_order_plan(
-                    real_equity=acc.total_margin_balance,
-                    capital_cap_usdt=float(cap_cfg.get("capital_cap_usdt", 0.0)),
-                    symbol=cand.symbol,
-                    engine=cand.engine,
-                    direction=cand.direction,
-                    entry_est=entry_est,
-                    initial_sl=cand.initial_sl,
-                    atr14=cand.atr14,
-                    current_total_notional=cur_notional,
-                    spec=spec,
-                    risk_per_trade=float(cap_cfg.get("risk_per_trade", 0.0143)),
-                    max_single_notional_pct=float(cap_cfg.get("max_single_notional_pct", 0.714)),
-                    max_total_leverage=float(cap_cfg.get("max_total_leverage", 3.0)),
-                    min_risk_ratio=float(cap_cfg.get("min_risk_ratio", 0.50)),
-                    max_risk_ratio=float(cap_cfg.get("max_risk_ratio", 1.35)),
-                    min_sd_atr=float(self.strategy_cfg.get("min_sd_atr", 0.5)),
-                    max_sd_atr=float(self.strategy_cfg.get("max_sd_atr", 5.0)),
-                )
-                if not plan.accepted:
-                    skipped.append({"symbol": cand.symbol, "reason": plan.reject_reason})
-                    continue
-
-                if dry_run:
-                    opened.append(plan.__dict__)
-                    cur_notional += plan.target_notional
-                    continue
-
-                self.broker.ensure_account_settings(
-                    cand.symbol,
-                    int(cap_cfg.get("account_leverage", 5)),
-                    str(cap_cfg.get("margin_type", "CROSSED")),
-                )
-                res = self.broker.open_position_with_protection(
-                    symbol=cand.symbol,
-                    engine=cand.engine,
-                    qty=plan.qty,
-                    initial_sl=plan.initial_sl,
-                    spec=spec,
-                    entry_slippage_pct=float(exe_cfg.get("entry_slippage_pct", 0.0015)),
-                    retry_slippage_pct=float(exe_cfg.get("entry_retry_slippage_pct", 0.0025)),
-                    pull_tp_r=v6_tp_r,
-                    sl_working_type=str(exe_cfg.get("sl_working_type", "CONTRACT_PRICE")),
-                    sl_price_protect=bool(exe_cfg.get("sl_price_protect", True)),
-                    direction=cand.direction,
-                )
-                self.db.log_audit("CRYPTO_OPEN", cand.symbol, plan.__dict__, res.__dict__)
-                if res.success:
-                    sd_real = abs(res.avg_price - plan.initial_sl)
-                    tp_px = (
-                        (res.avg_price + cand.direction * v6_tp_r * sd_real)
-                        if cand.engine == "V6"
-                        else None
+                    entry_est = ask1 if cand.direction == 1 else bid1
+                    plan = compute_crypto_order_plan(
+                        real_equity=acc.total_margin_balance,
+                        capital_cap_usdt=float(cap_cfg.get("capital_cap_usdt", 0.0)),
+                        symbol=cand.symbol,
+                        engine=cand.engine,
+                        direction=cand.direction,
+                        entry_est=entry_est,
+                        initial_sl=cand.initial_sl,
+                        atr14=cand.atr14,
+                        current_total_notional=cur_notional,
+                        spec=spec,
+                        risk_per_trade=float(cap_cfg.get("risk_per_trade", 0.0143)),
+                        max_single_notional_pct=float(cap_cfg.get("max_single_notional_pct", 0.714)),
+                        max_total_leverage=float(cap_cfg.get("max_total_leverage", 3.0)),
+                        min_risk_ratio=float(cap_cfg.get("min_risk_ratio", 0.50)),
+                        max_risk_ratio=float(cap_cfg.get("max_risk_ratio", 1.35)),
+                        min_sd_atr=float(self.strategy_cfg.get("min_sd_atr", 0.5)),
+                        max_sd_atr=float(self.strategy_cfg.get("max_sd_atr", 5.0)),
                     )
-                    self.db.upsert_position(
-                        PositionRecord(
-                            symbol=cand.symbol,
-                            cn_name=cand.cn_name,
-                            engine=cand.engine,
-                            qty=res.filled_qty,
-                            entry_price=res.avg_price,
-                            initial_sl=plan.initial_sl,
-                            cur_sl=plan.initial_sl,
-                            tp_price=tp_px,
-                            peak_fav=res.avg_price,
-                            sl_order_id=res.sl_order_id,
-                            tp_order_id=res.tp_order_id,
-                            entry_date=today_str,
-                            hold_days=0,
-                            direction=cand.direction,
+                    if not plan.accepted:
+                        skipped.append({"symbol": cand.symbol, "reason": plan.reject_reason})
+                        continue
+
+                    if dry_run:
+                        opened.append(plan.__dict__)
+                        cur_notional += plan.target_notional
+                        continue
+
+                    self.broker.ensure_account_settings(
+                        cand.symbol,
+                        int(cap_cfg.get("account_leverage", 5)),
+                        str(cap_cfg.get("margin_type", "CROSSED")),
+                    )
+                    res = self.broker.open_position_with_protection(
+                        symbol=cand.symbol,
+                        engine=cand.engine,
+                        qty=plan.qty,
+                        initial_sl=plan.initial_sl,
+                        spec=spec,
+                        entry_slippage_pct=float(exe_cfg.get("entry_slippage_pct", 0.0015)),
+                        retry_slippage_pct=float(exe_cfg.get("entry_retry_slippage_pct", 0.0025)),
+                        pull_tp_r=v6_tp_r,
+                        sl_working_type=str(exe_cfg.get("sl_working_type", "CONTRACT_PRICE")),
+                        sl_price_protect=bool(exe_cfg.get("sl_price_protect", True)),
+                        direction=cand.direction,
+                    )
+                    self.db.log_audit("CRYPTO_OPEN", cand.symbol, plan.__dict__, res.__dict__)
+                    if res.success:
+                        sd_real = abs(res.avg_price - plan.initial_sl)
+                        tp_px = (
+                            (res.avg_price + cand.direction * v6_tp_r * sd_real)
+                            if cand.engine == "V6"
+                            else None
                         )
-                    )
-                    self.db.record_execution_fill(
-                        today_str, cand.symbol, cand.engine, "OPEN", entry_est, res.avg_price,
-                        res.filled_qty, res.avg_price * res.filled_qty * 0.0005, f"4H开仓({self.mode})",
-                    )
-                    last_sig_map[cand.symbol] = ev.bar_open_ms
-                    cur_notional += res.filled_qty * res.avg_price
-                    opened.append({
-                        "symbol": cand.symbol, "engine": cand.engine, "direction": cand.direction,
-                        "qty": res.filled_qty, "avg_price": res.avg_price, "sl": plan.initial_sl, "tp": tp_px,
-                    })
-                else:
-                    skipped.append({"symbol": cand.symbol, "reason": res.message})
-                    if res.emergency_flattened:
-                        self.notifier.send_message(f"🚨 <b>[SOP_Crypto_v7 紧急自救平仓] {cand.symbol}</b>\n{html.escape(res.message)}")
+                        self.db.open_new_position(
+                            PositionRecord(
+                                symbol=cand.symbol,
+                                cn_name=cand.cn_name,
+                                engine=cand.engine,
+                                qty=res.filled_qty,
+                                entry_price=res.avg_price,
+                                initial_sl=plan.initial_sl,
+                                cur_sl=plan.initial_sl,
+                                tp_price=tp_px,
+                                peak_fav=res.avg_price,
+                                sl_order_id=res.sl_order_id,
+                                tp_order_id=res.tp_order_id,
+                                entry_date=today_str,
+                                hold_days=0,
+                                direction=cand.direction,
+                            )
+                        )
+                        self.db.record_execution_fill(
+                            today_str, cand.symbol, cand.engine, "OPEN", entry_est, res.avg_price,
+                            res.filled_qty, res.avg_price * res.filled_qty * 0.0005, f"4H开仓({self.mode})",
+                        )
+                        cur_notional += res.filled_qty * res.avg_price
+                        opened.append({
+                            "symbol": cand.symbol, "engine": cand.engine, "direction": cand.direction,
+                            "qty": res.filled_qty, "avg_price": res.avg_price, "sl": plan.initial_sl, "tp": tp_px,
+                        })
+                    else:
+                        skipped.append({"symbol": cand.symbol, "reason": res.message})
+                        if res.action == "OPEN_NAKED_EMERGENCY_FAILED" and res.filled_qty > 0:
+                            self.db.open_new_position(
+                                PositionRecord(
+                                    symbol=cand.symbol, cn_name=cand.cn_name, engine="ORPHAN", qty=res.filled_qty,
+                                    entry_price=res.avg_price, initial_sl=plan.initial_sl, cur_sl=plan.initial_sl,
+                                    tp_price=None, peak_fav=res.avg_price, sl_order_id="", tp_order_id="",
+                                    entry_date=today_str, hold_days=0, direction=cand.direction,
+                                )
+                            )
+                            self.notifier.send_message(
+                                f"🚨 <b>[SOP_Crypto_v7 CRITICAL 裸仓待接管] {cand.symbol}</b>\n{html.escape(res.message)}"
+                            )
+                        elif res.emergency_flattened:
+                            self.notifier.send_message(f"🚨 <b>[SOP_Crypto_v7 紧急自救平仓] {cand.symbol}</b>\n{html.escape(res.message)}")
+                except Exception as exc:
+                    logger.error("4H 候选开仓单标异常(%s)，继续处理其余候选: %s", cand.symbol, exc)
+                    skipped.append({"symbol": cand.symbol, "reason": f"执行异常: {exc}"})
 
         if not dry_run:
+            # C-6: 槽位截断与被拒信号均同步写入 4 根冷却，与回测 1:1 对齐
+            raw_sig_syms = getattr(ev, "raw_signal_symbols", None) or [c.symbol for c in ev.new_candidates]
+            for c_sym in raw_sig_syms:
+                last_sig_map[c_sym] = ev.bar_open_ms
             self._save_last_sig_map(last_sig_map)
             self.db.set_state("crypto_last_4h_bar_ms", bar_key)
             self.db.set_state("last_post_close_date", ev.bar_time_utc)
@@ -729,58 +814,67 @@ class CryptoBotEngine:
         }
 
     def flatten_all_positions(self, reason: str = "Telegram加密人工紧急全平") -> Dict:
-        self.db.set_paused(True)
-        local_pos = self.db.get_open_positions()
-        try:
-            ex_pos = self.broker.get_exchange_positions()
-        except Exception:
-            ex_pos = {}
-        all_syms = sorted(set(local_pos.keys()) | set(ex_pos.keys()))
-        if not all_syms:
-            self.notifier.send_message("📭 [SOP_Crypto_v7] 当前无任何持仓，已切换至暂停状态（/resume 恢复）。")
-            return {"closed": [], "failed": [], "paused": True}
+        with self._op_lock:
+            self.db.set_paused(True)
+            local_pos = self.db.get_open_positions()
+            try:
+                ex_pos = self.broker.get_exchange_positions()
+            except Exception:
+                ex_pos = {}
+            all_syms = sorted(set(local_pos.keys()) | set(ex_pos.keys()))
+            if not all_syms:
+                self.notifier.send_message("📭 [SOP_Crypto_v7] 当前无任何持仓，已切换至暂停状态（/resume 恢复）。")
+                return {"closed": [], "failed": [], "paused": True}
 
-        specs = self.broker.get_contract_specs(all_syms)
-        exit_slip = float(self.settings.get("execution", {}).get("exit_slippage_pct", 0.0015))
-        today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        closed, failed = [], []
-        for sym in all_syms:
-            pos = local_pos.get(sym)
-            ex_info = ex_pos.get(sym)
-            if ex_info:
-                raw_q = float(ex_info["qty"])
-                qty = abs(raw_q)
-                d = 1 if raw_q >= 0 else -1
-            elif pos:
-                qty = pos.qty
-                d = 1 if getattr(pos, "direction", 1) >= 0 else -1
-            else:
-                continue
-            spec = specs.get(sym)
-            if not spec:
-                failed.append({"symbol": sym, "reason": "未获取到合约精度"})
-                continue
-            res = self.broker.close_position_protective(sym, qty, spec, exit_slip, direction=d)
-            if res.success:
-                net_r = 0.0
-                net_pct = 0.0
-                if pos:
-                    fee_est = (pos.entry_price + res.avg_price) * qty * 0.0005
-                    net_r = self.db.record_trade_history(pos, today_str, res.avg_price, fee_est, 0.0, reason)
-                    net_pct = (d * (res.avg_price - pos.entry_price) / pos.entry_price * 100.0) if pos.entry_price > 0 else 0.0
-                    self.db.mark_position_closed(sym)
-                closed.append({"symbol": sym, "qty": qty, "exit_price": res.avg_price, "net_r": round(net_r, 2), "net_pct": round(net_pct, 2)})
-            else:
-                failed.append({"symbol": sym, "reason": res.message})
+            specs = self.broker.get_contract_specs(all_syms)
+            exit_slip = float(self.settings.get("execution", {}).get("exit_slippage_pct", 0.0015))
+            today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+            closed, failed = [], []
+            for sym in all_syms:
+                pos = local_pos.get(sym)
+                ex_info = ex_pos.get(sym)
+                if ex_info:
+                    raw_q = float(ex_info["qty"])
+                    qty = abs(raw_q)
+                    d = 1 if raw_q >= 0 else -1
+                elif pos:
+                    qty = pos.qty
+                    d = 1 if getattr(pos, "direction", 1) >= 0 else -1
+                else:
+                    continue
+                spec = specs.get(sym)
+                if not spec:
+                    failed.append({"symbol": sym, "reason": "未获取到合约精度"})
+                    continue
+                try:
+                    res = self.broker.close_position_protective(sym, qty, spec, exit_slip, direction=d)
+                    self.db.log_audit("CRYPTO_FLATTEN", sym, {"qty": qty, "reason": reason}, res.__dict__)
+                    if res.success and float(res.filled_qty or 0.0) > 0:
+                        filled_q = float(res.filled_qty)
+                        net_r = 0.0
+                        net_pct = 0.0
+                        if pos:
+                            fully_closed, filled_q, net_r = self._apply_close_fill_to_position(
+                                pos, res, spec, today_str, res.avg_price, reason, side_tag="CLOSE"
+                            )
+                            net_pct = (d * (res.avg_price - pos.entry_price) / pos.entry_price * 100.0) if pos.entry_price > 0 else 0.0
+                            if not fully_closed:
+                                failed.append({"symbol": sym, "reason": f"部分成交 {filled_q:.4f}/{qty:.4f}，剩余仍 OPEN"})
+                        closed.append({"symbol": sym, "qty": filled_q, "exit_price": res.avg_price, "net_r": round(net_r, 2), "net_pct": round(net_pct, 2)})
+                    else:
+                        failed.append({"symbol": sym, "reason": res.message or "平仓未成交"})
+                except Exception as exc:
+                    logger.error("加密紧急全平单标异常(%s)，继续处理其余标的: %s", sym, exc)
+                    failed.append({"symbol": sym, "reason": str(exc)})
 
-        self._record_equity_snapshot()
-        lines = [f"🚨 <b>[SOP_Crypto_v7 紧急全平完成]</b> 已平 {len(closed)} / 失败 {len(failed)} | 已自动暂停"]
-        for c in closed:
-            lines.append(f"  • ✅ {c['symbol']} 量={c['qty']} 价={c['exit_price']:.4f} ({c.get('net_pct', 0.0):+.2f}%)")
-        for f_item in failed:
-            lines.append(f"  • ❌ {f_item['symbol']}: {html.escape(str(f_item['reason']))}")
-        self.notifier.send_message("\n".join(lines))
-        return {"closed": closed, "failed": failed, "paused": True}
+            self._record_equity_snapshot()
+            lines = [f"🚨 <b>[SOP_Crypto_v7 紧急全平完成]</b> 已平 {len(closed)} / 失败 {len(failed)} | 已自动暂停"]
+            for c in closed:
+                lines.append(f"  • ✅ {c['symbol']} 量={c['qty']} 价={c['exit_price']:.4f} ({c.get('net_pct', 0.0):+.2f}%)")
+            for f_item in failed:
+                lines.append(f"  • ❌ {f_item['symbol']}: {html.escape(str(f_item['reason']))}")
+            self.notifier.send_message("\n".join(lines))
+            return {"closed": closed, "failed": failed, "paused": True}
 
     def format_monthly_report(self, year_month: Optional[str] = None) -> str:
         ym = year_month or datetime.now(timezone.utc).strftime("%Y-%m")
@@ -882,7 +976,7 @@ class CryptoBotEngine:
             if res.success:
                 sd_real = abs(res.avg_price - plan.initial_sl)
                 tp_px = (res.avg_price + direction * v6_tp_r * sd_real) if eng == "V6" else None
-                self.db.upsert_position(
+                self.db.open_new_position(
                     PositionRecord(
                         symbol=sym, cn_name=cn_name, engine=eng, qty=res.filled_qty,
                         entry_price=res.avg_price, initial_sl=plan.initial_sl, cur_sl=plan.initial_sl,
@@ -896,10 +990,23 @@ class CryptoBotEngine:
                 )
                 self.db.update_pending_signal_status(sig_id, "EXECUTED", f"成交@{res.avg_price:.4f}")
                 return f"✅ 已执行 [{eng} {'做多' if direction == 1 else '做空'}] {sym} 量={res.filled_qty} 均价={res.avg_price:.4f} 损={plan.initial_sl:.4f}"
+            if res.action == "OPEN_NAKED_EMERGENCY_FAILED" and res.filled_qty > 0:
+                self.db.open_new_position(
+                    PositionRecord(
+                        symbol=sym, cn_name=cn_name, engine="ORPHAN", qty=res.filled_qty,
+                        entry_price=res.avg_price, initial_sl=plan.initial_sl, cur_sl=plan.initial_sl,
+                        tp_price=None, peak_fav=res.avg_price, sl_order_id="", tp_order_id="",
+                        entry_date=today_str, hold_days=0, direction=direction,
+                    )
+                )
             self.db.update_pending_signal_status(sig_id, "FAILED", res.message)
             return f"❌ {sym} 下单失败: {res.message}"
 
     def handle_telegram_update(self, upd: Dict) -> str:
+        with self._op_lock:
+            return self._handle_telegram_update_locked(upd)
+
+    def _handle_telegram_update_locked(self, upd: Dict) -> str:
         cb = upd.get("callback_query")
         if cb:
             data = str(cb.get("data", ""))
@@ -1037,7 +1144,11 @@ class CryptoBotEngine:
                     raise ValueError("金额必须大于 0")
                 signed_amt = raw_amt if cmd == "/deposit" else -raw_amt
                 note = parts[2].strip() if len(parts) > 2 else "Telegram手动登记"
-                res = apply_manual_capital_flow(self.db, self.broker, self.mode, signed_amt, note=note)
+                tg_msg_id = msg.get("message_id")
+                ext_override = f"MANUAL:TG:{tg_msg_id}" if tg_msg_id else None
+                res = apply_manual_capital_flow(
+                    self.db, self.broker, self.mode, signed_amt, note=note, external_id_override=ext_override
+                )
                 d_txt = "转入" if signed_amt > 0 else "转出"
                 self.notifier.send_message(
                     f"💵 <b>[SOP_Crypto_v7 资金流水已登记]</b>\n"
@@ -1093,20 +1204,36 @@ class CryptoBotEngine:
         if not bool(self.settings.get("execution", {}).get("telegram_poll_enabled", True)):
             return 0
         raw_off = self.db.get_state("last_tg_offset", "")
+        bootstrapped = self.db.get_state("tg_offset_initialized", "") == "1"
         offset = int(raw_off) + 1 if raw_off.isdigit() else None
         updates = self.notifier.poll_updates(offset=offset)
-        handled = 0
         max_uid = getattr(self.notifier, "last_seen_update_id", None)
+        if not bootstrapped and not raw_off:
+            for upd in updates:
+                uid = upd.get("update_id")
+                if isinstance(uid, int):
+                    max_uid = uid if (max_uid is None or uid > max_uid) else max_uid
+            if max_uid is not None:
+                self.db.set_state("last_tg_offset", str(max_uid))
+            self.db.set_state("tg_offset_initialized", "1")
+            if updates:
+                logger.warning("加密全新库首次启动跳过 %d 条历史 Telegram 积压指令", len(updates))
+            return 0
+
+        if not bootstrapped:
+            self.db.set_state("tg_offset_initialized", "1")
+        handled = 0
         for upd in updates:
             uid = upd.get("update_id")
             if isinstance(uid, int):
                 max_uid = uid if (max_uid is None or uid > max_uid) else max_uid
+                self.db.set_state("last_tg_offset", str(uid))
             try:
                 self.handle_telegram_update(upd)
                 handled += 1
             except Exception as exc:
                 logger.warning("处理加密 Telegram 指令异常: %s", exc)
-        if max_uid is not None:
+        if max_uid is not None and (not raw_off or (raw_off.isdigit() and max_uid > int(raw_off))):
             self.db.set_state("last_tg_offset", str(max_uid))
         return handled
 
@@ -1133,10 +1260,14 @@ def build_crypto_engine(
     else:
         broker = live_client
         try:
+            live_client.sync_server_time()
+        except Exception as exc:
+            logger.warning("加密启动对时 sync_server_time 跳过: %s", exc)
+        try:
             perm = broker.check_api_restrictions()
             if perm.get("checked") and not perm.get("ipRestrict", True):
                 logger.warning("安全提醒：加密子账号 API Key 未开启 IP 白名单限制！")
-        except RuntimeError:
+        except SecurityViolation:
             raise
         except Exception as exc:
             logger.warning("校验加密 API 权限跳过（网络或接口原因）: %s", exc)
@@ -1186,6 +1317,8 @@ def main() -> None:
         return
 
     if args.daemon:
+        engine.db.start_wal_keepalive()
+        atexit.register(engine.db.close_wal_keepalive)
         sched = BlockingScheduler(timezone=timezone.utc)
 
         def _guarded_4h() -> None:

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 import sqlite3
 import threading
 from datetime import datetime, timezone
@@ -24,7 +23,27 @@ class StateDB:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
+        self._keepalive_conn: Optional[sqlite3.Connection] = None
         self._init_schema()
+
+    def start_wal_keepalive(self) -> None:
+        """在常驻守护进程内保持 1 条轻量 SQLite 连接，防止空闲期 -shm/-wal 被清理导致只读看板报错（L-5）。"""
+        with self._lock:
+            if self._keepalive_conn is not None:
+                return
+            conn = sqlite3.connect(str(self.db_path), timeout=15.0, check_same_thread=False)
+            conn.execute("PRAGMA journal_mode=WAL;")
+            conn.execute("SELECT 1").fetchone()
+            self._keepalive_conn = conn
+
+    def close_wal_keepalive(self) -> None:
+        with self._lock:
+            if self._keepalive_conn is not None:
+                try:
+                    self._keepalive_conn.close()
+                except Exception:
+                    pass
+                self._keepalive_conn = None
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.db_path), timeout=15.0)
@@ -183,24 +202,35 @@ class StateDB:
             ):
                 if col_name not in eq_cols:
                     conn.execute(f"ALTER TABLE equity_snapshots ADD COLUMN {col_name} {col_def}")
+            flow_cols = {r["name"] for r in conn.execute("PRAGMA table_info(capital_flows)").fetchall()}
+            if "matched_external_id" not in flow_cols:
+                conn.execute("ALTER TABLE capital_flows ADD COLUMN matched_external_id TEXT NOT NULL DEFAULT ''")
         self._backfill_legacy_nav_if_needed()
 
     def _backfill_legacy_nav_if_needed(self) -> None:
         """存量旧库升级自愈：按最早快照锚定真实本金并逐条回填历史 NAV 与回撤。"""
         if self.get_state("nav_backfilled_v2", "") == "1":
             return
-        nav_update: Optional[tuple[float, float, float]] = None
+        nav_update: Optional[tuple[float, float, float, Optional[int]]] = None
         with self._connect() as conn:
             flow_cnt_row = conn.execute("SELECT COUNT(1) AS c FROM capital_flows").fetchone()
             flow_cnt = int(flow_cnt_row["c"]) if flow_cnt_row else 0
             rows = conn.execute(
-                "SELECT id, real_equity, shares FROM equity_snapshots ORDER BY id ASC"
+                "SELECT id, ts, real_equity, shares FROM equity_snapshots ORDER BY id ASC"
             ).fetchall()
             has_legacy = any(float(r["shares"] or 0.0) <= 0 and float(r["real_equity"] or 0.0) > 0 for r in rows)
             if flow_cnt == 0 and has_legacy:
                 valid_rows = [r for r in rows if float(r["real_equity"] or 0.0) > 0]
                 if valid_rows:
                     base_shares = float(valid_rows[0]["real_equity"])
+                    init_ms_parsed: Optional[int] = None
+                    try:
+                        ts0 = str(valid_rows[0]["ts"] or "")
+                        if ts0:
+                            dt0 = datetime.strptime(ts0, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+                            init_ms_parsed = int(dt0.timestamp() * 1000)
+                    except Exception:
+                        init_ms_parsed = None
                     running_peak_nav = 1.0
                     last_eq = base_shares
                     for r in valid_rows:
@@ -219,17 +249,19 @@ class StateDB:
                             (nav_i, running_peak_nav, base_shares, base_shares, peak_eq_i, dd_pct_i, int(r["id"])),
                         )
                         last_eq = eq_i
-                    nav_update = (base_shares, running_peak_nav, last_eq)
+                    nav_update = (base_shares, running_peak_nav, last_eq, init_ms_parsed)
         if nav_update is not None:
-            base_shares, running_peak_nav, last_eq = nav_update
-            self.save_nav_state(
+            base_shares, running_peak_nav, last_eq, init_ms_parsed = nav_update
+            existing_init = self.get_state("nav_init_ms", "")
+            self.save_nav_state_atomic(
                 shares=base_shares,
                 peak_nav=running_peak_nav,
                 net_principal=base_shares,
                 last_equity=last_eq,
+                peak_equity=running_peak_nav * base_shares,
+                nav_init_ms=init_ms_parsed if (not existing_init and init_ms_parsed is not None) else None,
+                mark_initialized=True,
             )
-            self.set_state("peak_equity", f"{running_peak_nav * base_shares:.6f}")
-            self.set_state("nav_initialized", "1")
         self.set_state("nav_backfilled_v2", "1")
 
     # --- bot_state ---
@@ -271,45 +303,51 @@ class StateDB:
 
     # --- 基金份额净值（NAV）与出入金/资金费账本 ---
     def ensure_nav_initialized(self, current_equity: float, now_ms: Optional[int] = None) -> Dict[str, float]:
-        """首次建账或存量升级时初始化基金份额与单位净值，兼容既有 peak_equity。"""
-        if self.get_state("nav_initialized", "") == "1":
+        """首次建账或存量升级时初始化基金份额与单位净值，兼容既有 peak_equity 并记录建账纪元 nav_init_ms。"""
+        with self._lock:
+            if self.get_state("nav_initialized", "") == "1":
+                return self.get_nav_state()
+            if current_equity <= 0:
+                return {
+                    "shares": 0.0,
+                    "peak_nav": 1.0,
+                    "net_principal": 0.0,
+                    "last_equity": 0.0,
+                    "last_sync_ms": float(now_ms or 0),
+                    "nav_init_ms": 0.0,
+                }
+            raw_legacy_peak = self.get_state("peak_equity", "")
+            legacy_peak = float(raw_legacy_peak) if raw_legacy_peak else current_equity
+            base_shares = max(legacy_peak, current_equity)
+            with self._connect() as conn:
+                first_snap = conn.execute(
+                    "SELECT real_equity FROM equity_snapshots WHERE real_equity > 0 ORDER BY id ASC LIMIT 1"
+                ).fetchone()
+                if first_snap and float(first_snap["real_equity"]) > 0:
+                    base_shares = float(first_snap["real_equity"])
+            sync_ms = int(now_ms) if now_ms is not None else int(datetime.now(tz=timezone.utc).timestamp() * 1000)
+            self.save_nav_state_atomic(
+                shares=base_shares,
+                peak_nav=1.0,
+                net_principal=base_shares,
+                last_equity=current_equity,
+                last_sync_ms=sync_ms,
+                peak_equity=base_shares,
+                nav_init_ms=sync_ms,
+                mark_initialized=True,
+            )
             return self.get_nav_state()
-        if current_equity <= 0:
-            return {
-                "shares": 0.0,
-                "peak_nav": 1.0,
-                "net_principal": 0.0,
-                "last_equity": 0.0,
-                "last_sync_ms": float(now_ms or 0),
-            }
-        raw_legacy_peak = self.get_state("peak_equity", "")
-        legacy_peak = float(raw_legacy_peak) if raw_legacy_peak else current_equity
-        base_shares = max(legacy_peak, current_equity)
-        with self._connect() as conn:
-            first_snap = conn.execute(
-                "SELECT real_equity FROM equity_snapshots WHERE real_equity > 0 ORDER BY id ASC LIMIT 1"
-            ).fetchone()
-            if first_snap and float(first_snap["real_equity"]) > 0:
-                base_shares = float(first_snap["real_equity"])
-        sync_ms = int(now_ms) if now_ms is not None else int(datetime.now(tz=timezone.utc).timestamp() * 1000)
-        self.save_nav_state(
-            shares=base_shares,
-            peak_nav=1.0,
-            net_principal=base_shares,
-            last_equity=current_equity,
-            last_sync_ms=sync_ms,
-        )
-        self.set_state("nav_initialized", "1")
-        return self.get_nav_state()
 
     def get_nav_state(self) -> Dict[str, float]:
-        return {
-            "shares": float(self.get_state("nav_shares", "0.0") or 0.0),
-            "peak_nav": float(self.get_state("nav_peak", "1.0") or 1.0),
-            "net_principal": float(self.get_state("nav_net_principal", "0.0") or 0.0),
-            "last_equity": float(self.get_state("nav_last_equity", "0.0") or 0.0),
-            "last_sync_ms": float(self.get_state("nav_last_sync_ms", "0") or 0),
-        }
+        with self._lock:
+            return {
+                "shares": float(self.get_state("nav_shares", "0.0") or 0.0),
+                "peak_nav": float(self.get_state("nav_peak", "1.0") or 1.0),
+                "net_principal": float(self.get_state("nav_net_principal", "0.0") or 0.0),
+                "last_equity": float(self.get_state("nav_last_equity", "0.0") or 0.0),
+                "last_sync_ms": float(self.get_state("nav_last_sync_ms", "0") or 0),
+                "nav_init_ms": float(self.get_state("nav_init_ms", "0") or 0),
+            }
 
     def save_nav_state(
         self,
@@ -338,8 +376,11 @@ class StateDB:
         last_sync_ms: Optional[int] = None,
         peak_equity: Optional[float] = None,
         flows_to_insert: Optional[List[Dict[str, Any]]] = None,
+        nav_init_ms: Optional[int] = None,
+        mark_initialized: bool = False,
+        manual_bindings: Optional[List[tuple[int, str]]] = None,
     ) -> List[Dict[str, Any]]:
-        """在单个 BEGIN IMMEDIATE 原子事务内一次性写入出入金流水与 NAV 状态，消除并发撕裂。"""
+        """在单个 BEGIN IMMEDIATE 原子事务内一次性写入出入金流水、手工绑定与 NAV 状态，消除并发撕裂。"""
         now_iso = _utc_now()
         inserted_flows: List[Dict[str, Any]] = []
         kv_pairs = [
@@ -352,6 +393,10 @@ class StateDB:
             kv_pairs.append(("nav_last_sync_ms", str(int(last_sync_ms))))
         if peak_equity is not None:
             kv_pairs.append(("peak_equity", f"{peak_equity:.6f}"))
+        if nav_init_ms is not None:
+            kv_pairs.append(("nav_init_ms", str(int(nav_init_ms))))
+        if mark_initialized:
+            kv_pairs.append(("nav_initialized", "1"))
 
         with self._lock:
             conn = sqlite3.connect(str(self.db_path), timeout=15.0, isolation_level=None)
@@ -376,6 +421,15 @@ class StateDB:
                     )
                     if cur.rowcount > 0:
                         inserted_flows.append(fl)
+                for row_id, official_ext_id in manual_bindings or []:
+                    conn.execute(
+                        """
+                        UPDATE capital_flows
+                        SET matched_external_id = ?
+                        WHERE id = ? AND COALESCE(matched_external_id, '') = ''
+                        """,
+                        (official_ext_id, int(row_id)),
+                    )
                 for k, v in kv_pairs:
                     conn.execute(
                         """
@@ -393,48 +447,127 @@ class StateDB:
                 conn.close()
         return inserted_flows
 
+    def backup_to(self, target_path: Path) -> Path:
+        """使用 SQLite 原生在线备份 API 将当前数据库完整备份到 target_path（失败直接抛错）。"""
+        target = Path(target_path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        src = sqlite3.connect(str(self.db_path), timeout=15.0)
+        dst = sqlite3.connect(str(target), timeout=15.0)
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+            src.close()
+        return target
+
     def check_or_bind_runtime_identity(self, mode: str, venue: str, allow_reset: bool = False) -> Dict[str, str]:
-        """模式与载体隔离守卫（防 paper/semi_auto/live 混用同一数据库导致 NAV 与持仓错乱）。"""
+        """账本分组隔离守卫：semi_auto↔live 共享 real 账本无缝灰度，paper↔real 或切换 venue 严格拦截。"""
         mode_n = str(mode).strip().lower()
         venue_n = str(venue).strip().lower()
+        new_group = "paper" if mode_n == "paper" else "real"
         with self._lock:
-            cur_mode = self.get_state("runtime_mode", "")
-            cur_venue = self.get_state("runtime_venue", "")
-            if cur_mode and (cur_mode != mode_n or (cur_venue and cur_venue != venue_n)):
+            cur_mode = self.get_state("runtime_mode", "").strip().lower()
+            cur_venue = self.get_state("runtime_venue", "").strip().lower()
+            cur_group = self.get_state("runtime_ledger_group", "").strip().lower()
+            effective_cur_group = cur_group or (("paper" if cur_mode == "paper" else "real") if cur_mode else "")
+            if effective_cur_group and (effective_cur_group != new_group or (cur_venue and cur_venue != venue_n)):
                 if not allow_reset:
                     raise RuntimeError(
-                        f"模式隔离拦截：当前数据库已绑定 mode={cur_mode}/venue={cur_venue}，"
+                        f"模式隔离拦截：当前数据库已绑定 ledger_group={effective_cur_group}(mode={cur_mode})/venue={cur_venue}，"
                         f"拒绝直接以 mode={mode_n}/venue={venue_n} 启动！请更换独立数据库文件，或显式传入 --reset-ledger 重置账本。"
                     )
-                # 备份旧库后再清空运行期账本
+                open_pos = self.get_open_positions()
+                if open_pos:
+                    syms = ",".join(sorted(open_pos.keys()))
+                    raise RuntimeError(
+                        f"安全拦截：检测到存在未平仓持仓 ({syms})，拒绝执行 --reset-ledger 清空账本！请先全部平仓后再重置。"
+                    )
                 if self.db_path.exists():
                     bak = self.db_path.with_suffix(f".bak_{datetime.now(tz=timezone.utc).strftime('%Y%m%d_%H%M%S')}.db")
-                    try:
-                        shutil.copy2(self.db_path, bak)
-                    except Exception:
-                        pass
+                    self.backup_to(bak)
                 with self._connect() as conn:
                     for tbl in ("positions", "pending_signals", "equity_snapshots", "capital_flows", "funding_income", "trade_history", "execution_fills"):
                         conn.execute(f"DELETE FROM {tbl}")
                     conn.execute(
-                        "DELETE FROM bot_state WHERE key LIKE 'nav_%' OR key IN ('peak_equity','paused','breaker_latched','paper_wallet_balance','last_post_close_date','last_market_open_date','crypto_last_4h_bar_ms')"
+                        "DELETE FROM bot_state WHERE key LIKE 'nav_%' OR key IN ('peak_equity','paused','breaker_latched','breaker_core_done','paper_wallet_balance','last_post_close_date','last_market_open_date','crypto_last_4h_bar_ms')"
                     )
             self.set_state("runtime_mode", mode_n)
             self.set_state("runtime_venue", venue_n)
-            return {"mode": mode_n, "venue": venue_n}
+            self.set_state("runtime_ledger_group", new_group)
+            return {"mode": mode_n, "venue": venue_n, "ledger_group": new_group}
+
+    def find_unbound_similar_manual_flow(
+        self,
+        direction: str,
+        amount_usdt: float,
+        ts_ms: int,
+        window_sec: int = 48 * 3600,
+        tol_pct: float = 0.01,
+        exclude_ids: Optional[set[int]] = None,
+    ) -> Optional[int]:
+        """查找 ±window_sec 内尚未绑定官方流水的同方向、金额相近 MANUAL 记录 ID（用于一对一绑定）。"""
+        excluded = exclude_ids or set()
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, ts, amount_usdt FROM capital_flows
+                WHERE source = 'MANUAL' AND direction = ? AND COALESCE(matched_external_id, '') = ''
+                ORDER BY id ASC LIMIT 200
+                """,
+                (direction,),
+            ).fetchall()
+        for r in rows:
+            rid = int(r["id"])
+            if rid in excluded:
+                continue
+            try:
+                r_amt = float(r["amount_usdt"])
+                r_dt = datetime.strptime(str(r["ts"]), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+                r_ms = int(r_dt.timestamp() * 1000)
+                if abs(r_ms - ts_ms) <= window_sec * 1000:
+                    denom = max(abs(amount_usdt), abs(r_amt), 1.0)
+                    if abs(abs(r_amt) - abs(amount_usdt)) / denom <= tol_pct:
+                        return rid
+            except Exception:
+                continue
+        return None
 
     def has_similar_manual_flow(
         self,
         direction: str,
         amount_usdt: float,
         ts_ms: int,
-        window_sec: int = 86400,
+        window_sec: int = 48 * 3600,
         tol_pct: float = 0.01,
     ) -> bool:
-        """检查 ±window_sec 内是否存在同方向、金额相近的 MANUAL 流水，避免官方划转同步重复记账。"""
+        """检查 ±window_sec 内是否存在未绑定的同方向、金额相近 MANUAL 流水。"""
+        return (
+            self.find_unbound_similar_manual_flow(
+                direction=direction,
+                amount_usdt=amount_usdt,
+                ts_ms=ts_ms,
+                window_sec=window_sec,
+                tol_pct=tol_pct,
+            )
+            is not None
+        )
+
+    def find_similar_official_flow(
+        self,
+        direction: str,
+        amount_usdt: float,
+        ts_ms: int,
+        window_sec: int = 48 * 3600,
+        tol_pct: float = 0.01,
+    ) -> Optional[Dict[str, Any]]:
+        """检查 ±window_sec 内是否已存在同方向、金额相近的官方流水（防止手工重复登记）。"""
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT ts, amount_usdt FROM capital_flows WHERE source = 'MANUAL' AND direction = ? ORDER BY id DESC LIMIT 50",
+                """
+                SELECT id, ts, flow_date, amount_usdt, source, external_id, note FROM capital_flows
+                WHERE source != 'MANUAL' AND direction = ?
+                ORDER BY id DESC LIMIT 200
+                """,
                 (direction,),
             ).fetchall()
         for r in rows:
@@ -444,16 +577,17 @@ class StateDB:
                 r_ms = int(r_dt.timestamp() * 1000)
                 if abs(r_ms - ts_ms) <= window_sec * 1000:
                     denom = max(abs(amount_usdt), abs(r_amt), 1.0)
-                    if abs(r_amt - amount_usdt) / denom <= tol_pct:
-                        return True
+                    if abs(abs(r_amt) - abs(amount_usdt)) / denom <= tol_pct:
+                        return dict(r)
             except Exception:
                 continue
-        return False
+        return None
 
     def has_capital_flow(self, external_id: str) -> bool:
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT 1 FROM capital_flows WHERE external_id = ? LIMIT 1", (external_id,)
+                "SELECT 1 FROM capital_flows WHERE external_id = ? OR matched_external_id = ? LIMIT 1",
+                (external_id, external_id),
             ).fetchone()
             return row is not None
 
@@ -554,11 +688,13 @@ class StateDB:
             )
         return res
 
-    def upsert_position(self, pos: PositionRecord) -> None:
+    def upsert_position(self, pos: PositionRecord, allow_reopen: bool = False) -> bool:
+        """写入或更新持仓；默认严格单调（禁止旧对象覆写复活已 CLOSED 仓位），仅新开仓/孤儿接管可传 allow_reopen=True。"""
         now = _utc_now()
+        where_clause = "" if allow_reopen else " WHERE positions.status = 'OPEN'"
         with self._connect() as conn:
-            conn.execute(
-                """
+            cur = conn.execute(
+                f"""
                 INSERT INTO positions(
                     symbol, cn_name, engine, qty, entry_price, initial_sl, cur_sl, tp_price,
                     peak_fav, sl_order_id, tp_order_id, entry_date, hold_days,
@@ -571,7 +707,7 @@ class StateDB:
                     sl_order_id=excluded.sl_order_id, tp_order_id=excluded.tp_order_id,
                     entry_date=excluded.entry_date, hold_days=excluded.hold_days,
                     pending_exit=excluded.pending_exit, pending_exit_reason=excluded.pending_exit_reason,
-                    status=excluded.status, direction=excluded.direction, updated_at=excluded.updated_at
+                    status=excluded.status, direction=excluded.direction, updated_at=excluded.updated_at{where_clause}
                 """,
                 (
                     pos.symbol, pos.cn_name, pos.engine, pos.qty, pos.entry_price,
@@ -581,6 +717,33 @@ class StateDB:
                     pos.status, 1 if getattr(pos, "direction", 1) >= 0 else -1, now, now,
                 ),
             )
+            return cur.rowcount > 0
+
+    def open_new_position(self, pos: PositionRecord) -> bool:
+        """新开仓或孤儿仓接管专用写入（允许覆写历史 CLOSED 行并置为 OPEN）。"""
+        return self.upsert_position(pos, allow_reopen=True)
+
+    def update_open_position(self, pos: PositionRecord) -> bool:
+        """仅更新仍处于 OPEN 状态的在途持仓，从 SQL 层杜绝已平仓位被旧对象覆写复活。"""
+        now = _utc_now()
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                UPDATE positions SET
+                    cn_name=?, engine=?, qty=?, entry_price=?, initial_sl=?, cur_sl=?, tp_price=?,
+                    peak_fav=?, sl_order_id=?, tp_order_id=?, entry_date=?, hold_days=?,
+                    pending_exit=?, pending_exit_reason=?, direction=?, updated_at=?
+                WHERE symbol=? AND status='OPEN'
+                """,
+                (
+                    pos.cn_name, pos.engine, pos.qty, pos.entry_price,
+                    pos.initial_sl, pos.cur_sl, pos.tp_price, pos.peak_fav,
+                    pos.sl_order_id, pos.tp_order_id, pos.entry_date, pos.hold_days,
+                    1 if pos.pending_exit else 0, pos.pending_exit_reason,
+                    1 if getattr(pos, "direction", 1) >= 0 else -1, now, pos.symbol,
+                ),
+            )
+            return cur.rowcount > 0
 
     def mark_position_closed(self, symbol: str) -> None:
         with self._connect() as conn:
@@ -830,8 +993,13 @@ class StateDB:
             eq_rows = conn.execute(
                 "SELECT * FROM equity_snapshots WHERE ts LIKE ? ORDER BY id ASC", (like_pat,)
             ).fetchall()
+            prev_eq_row = conn.execute(
+                "SELECT * FROM equity_snapshots WHERE ts < ? ORDER BY ts DESC, id DESC LIMIT 1",
+                (f"{ym}-01T00:00:00Z",),
+            ).fetchone()
             flow_rows = conn.execute(
-                "SELECT * FROM capital_flows WHERE flow_date LIKE ? ORDER BY id ASC", (like_pat,)
+                "SELECT * FROM capital_flows WHERE flow_date LIKE ? AND COALESCE(note, '') != 'BASELINE_PRE_INIT' ORDER BY id ASC",
+                (like_pat,),
             ).fetchall()
             fund_rows = conn.execute(
                 "SELECT * FROM funding_income WHERE income_date LIKE ? ORDER BY id ASC", (like_pat,)
@@ -870,7 +1038,8 @@ class StateDB:
         max_slip = max(slips) if slips else 0.0
         total_notional = sum(float(r["notional_usdt"]) for r in fill_rows)
 
-        start_eq = float(eq_rows[0]["real_equity"]) if eq_rows else 0.0
+        anchor_row = prev_eq_row if (eq_rows and prev_eq_row is not None) else (eq_rows[0] if eq_rows else None)
+        start_eq = float(anchor_row["real_equity"]) if anchor_row is not None else 0.0
         end_eq = float(eq_rows[-1]["real_equity"]) if eq_rows else 0.0
         month_ret_pct = ((end_eq / start_eq - 1.0) * 100.0) if start_eq > 0 else 0.0
         max_dd_pct = max((float(r["dd_pct"]) for r in eq_rows), default=0.0)
@@ -880,7 +1049,11 @@ class StateDB:
         net_flow_usdt = deposit_usdt - withdraw_usdt
         real_funding_income_usdt = sum(float(r["amount_usdt"]) for r in fund_rows)
 
-        start_nav = float(eq_rows[0]["nav"]) if eq_rows and "nav" in eq_rows[0].keys() else 1.0
+        start_nav = (
+            float(anchor_row["nav"])
+            if (anchor_row is not None and "nav" in anchor_row.keys() and float(anchor_row["nav"] or 0.0) > 0)
+            else 1.0
+        )
         end_nav = float(eq_rows[-1]["nav"]) if eq_rows and "nav" in eq_rows[-1].keys() else 1.0
         twr_ret_pct = ((end_nav / start_nav - 1.0) * 100.0) if (eq_rows and start_nav > 0) else 0.0
 

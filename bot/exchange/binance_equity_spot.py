@@ -8,6 +8,7 @@ import logging
 import time
 import urllib.parse
 import uuid
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 import requests
@@ -16,9 +17,37 @@ from bot.core.models import AccountSnapshot, ContractSpec, ExecutionResult, Symb
 from bot.core.portfolio import floor_to_step
 from bot.data.calendar_us import is_nyse_rth_now
 from bot.exchange.base import BrokerAdapter
-from bot.exchange.binance_futures import BinanceAPIError
+from bot.exchange.binance_futures import BinanceAPIError, SecurityViolation
 
 logger = logging.getLogger(__name__)
+
+
+def _parse_binance_ts_ms(val: Any, fallback_ms: int) -> int:
+    """解析币安 SAPI 毫秒时间戳或 UTC 日期字符串（例如 '2026-12-09 10:15:30'）。"""
+    if val is None or val == "":
+        return fallback_ms
+    if isinstance(val, (int, float)):
+        iv = int(val)
+        return iv * 1000 if 0 < iv < 10**11 else iv
+    s = str(val).strip()
+    if not s:
+        return fallback_ms
+    if s.isdigit():
+        iv = int(s)
+        return iv * 1000 if 0 < iv < 10**11 else iv
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%d %H:%M:%S.%f"):
+        try:
+            dt = datetime.strptime(s, fmt).replace(tzinfo=timezone.utc)
+            return int(dt.timestamp() * 1000)
+        except ValueError:
+            continue
+    try:
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return int(dt.timestamp() * 1000)
+    except Exception:
+        return fallback_ms
 
 
 class BinanceEquitySpotAdapter(BrokerAdapter):
@@ -221,6 +250,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
     def _fetch_wallet_rows(self) -> List[Dict[str, Any]]:
         rows: List[Dict[str, Any]] = []
         ok_count = 0
+        failed_wallets: List[str] = []
         last_err: Optional[Exception] = None
         for wallet_tag, path in (
             ("funding", "/sapi/v1/asset/get-funding-asset"),
@@ -237,9 +267,14 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                             rows.append(item)
             except Exception as exc:
                 last_err = exc
+                failed_wallets.append(wallet_tag)
                 logger.warning("读取钱包余额 %s 异常: %s", path, exc)
         if ok_count == 0:
             raise RuntimeError(f"美股现货读取钱包余额全部失败，严禁按空仓处理: {last_err}")
+        if failed_wallets:
+            raise RuntimeError(
+                f"美股现货读取钱包余额部分失败({','.join(failed_wallets)})，中止本轮防误判: {last_err}"
+            )
         return rows
 
     def check_api_restrictions(self) -> Dict:
@@ -248,7 +283,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             return {"checked": False}
         data = self._signed_request("GET", "/sapi/v1/account/apiRestrictions")
         if isinstance(data, dict) and bool(data.get("enableWithdrawals", False)):
-            raise RuntimeError("安全红线：检测到币安美股现货 API Key 开启了提现权限 (enableWithdrawals=true)，拒绝启动！")
+            raise SecurityViolation("安全红线：检测到币安美股现货 API Key 开启了提现权限 (enableWithdrawals=true)，拒绝启动！")
         return {
             "checked": True,
             "enableWithdrawals": bool(data.get("enableWithdrawals", False)) if isinstance(data, dict) else False,
@@ -391,11 +426,13 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                         }
                     )
         except Exception as exc:
-            logger.debug("读取子账号划转历史跳过: %s", exc)
+            logger.warning("读取子账号划转历史失败: %s", exc)
 
-        # 2) 链上充值记录（status=1 成功）
+        now_ms = int(time.time() * 1000)
+
+        # 2) 链上充值记录（纳入 status=1 成功、status=6 已入账但待解锁）
         try:
-            params_d: Dict[str, Any] = {"status": 1, "limit": 500}
+            params_d: Dict[str, Any] = {"limit": 500}
             if since:
                 params_d["startTime"] = since
             d_rows = self._signed_request("GET", "/sapi/v1/capital/deposit/hisrec", params_d)
@@ -403,29 +440,39 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 for r in d_rows:
                     if not isinstance(r, dict):
                         continue
+                    if "status" in r and r.get("status") is not None:
+                        try:
+                            d_status = int(r["status"])
+                        except Exception:
+                            continue
+                        if d_status not in (1, 6):
+                            continue
+                    else:
+                        d_status = 1
                     asset = str(r.get("coin", "")).upper()
                     if asset not in usd_assets:
                         continue
                     amt = float(r.get("amount", 0.0) or 0.0)
                     if amt <= 0:
                         continue
-                    did = str(r.get("id") or r.get("txId") or f"{r.get('insertTime', 0)}:{amt}")
+                    ts_ms = _parse_binance_ts_ms(r.get("insertTime"), now_ms)
+                    did = str(r.get("id") or r.get("txId") or f"{ts_ms}:{amt}")
                     out.append(
                         {
                             "external_id": f"DEP:{did}",
-                            "ts_ms": int(r.get("insertTime", 0) or 0),
+                            "ts_ms": ts_ms,
                             "amount_usdt": amt,
                             "asset": asset,
                             "source": "BINANCE_DEPOSIT",
-                            "note": "充值入金",
+                            "note": "充值已入账(待区块解锁)" if d_status == 6 else "充值入金",
                         }
                     )
         except Exception as exc:
-            logger.debug("读取充值历史跳过: %s", exc)
+            logger.warning("读取充值历史失败: %s", exc)
 
-        # 3) 链上提现记录（status=6 完成）
+        # 3) 链上提现记录（纳入在途 0/2/4 与完成 6；退回/取消/失败 1/3/5 仅对已入账的 WD:{id} 生成回冲）
         try:
-            params_w: Dict[str, Any] = {"status": 6, "limit": 500}
+            params_w: Dict[str, Any] = {"limit": 500}
             if since:
                 params_w["startTime"] = since
             w_rows = self._signed_request("GET", "/sapi/v1/capital/withdraw/history", params_w)
@@ -433,27 +480,47 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 for r in w_rows:
                     if not isinstance(r, dict):
                         continue
+                    if "status" in r and r.get("status") is not None:
+                        try:
+                            w_status = int(r["status"])
+                        except Exception:
+                            continue
+                    else:
+                        w_status = 6
                     asset = str(r.get("coin", "")).upper()
                     if asset not in usd_assets:
                         continue
                     amt = float(r.get("amount", 0.0) or 0.0)
                     if amt <= 0:
                         continue
-                    wid = str(r.get("id") or r.get("txId") or f"{r.get('applyTime', 0)}:{amt}")
-                    ts_val = r.get("completeTime") or r.get("applyTime") or 0
-                    ts_ms = int(ts_val) if str(ts_val).isdigit() else int(time.time() * 1000)
-                    out.append(
-                        {
-                            "external_id": f"WD:{wid}",
-                            "ts_ms": ts_ms,
-                            "amount_usdt": -amt,
-                            "asset": asset,
-                            "source": "BINANCE_WITHDRAW",
-                            "note": "提现出金",
-                        }
-                    )
+                    apply_ms = _parse_binance_ts_ms(r.get("applyTime") or r.get("completeTime"), now_ms)
+                    comp_ms = _parse_binance_ts_ms(r.get("completeTime") or r.get("applyTime"), now_ms)
+                    wid = str(r.get("id") or r.get("txId") or f"{apply_ms}:{amt}")
+                    if w_status in (0, 2, 4, 6):
+                        out.append(
+                            {
+                                "external_id": f"WD:{wid}",
+                                "ts_ms": apply_ms,
+                                "amount_usdt": -amt,
+                                "asset": asset,
+                                "source": "BINANCE_WITHDRAW",
+                                "note": "提现出金" if w_status == 6 else f"提现在途(status={w_status})",
+                            }
+                        )
+                    elif w_status in (1, 3, 5):
+                        out.append(
+                            {
+                                "external_id": f"WD_REV:{wid}",
+                                "reverses_external_id": f"WD:{wid}",
+                                "ts_ms": comp_ms,
+                                "amount_usdt": amt,
+                                "asset": asset,
+                                "source": "BINANCE_WITHDRAW_REVERSAL",
+                                "note": f"提现退回回冲(status={w_status})",
+                            }
+                        )
         except Exception as exc:
-            logger.debug("读取提现历史跳过: %s", exc)
+            logger.warning("读取提现历史失败: %s", exc)
 
         return out
 
@@ -547,7 +614,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 return r
         return None
 
-    def _poll_order_detail(self, order_id: str, timeout_sec: float = 6.0) -> Tuple[str, float, float]:
+    def _poll_order_detail(self, order_id: str, timeout_sec: float = 10.0) -> Tuple[str, float, float]:
         deadline = time.time() + timeout_sec
         status, filled_qty, avg_px = "NEW", 0.0, 0.0
         while time.time() <= deadline:
@@ -570,6 +637,27 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                     break
             time.sleep(0.4)
         return status, filled_qty, avg_px
+
+    def _get_funding_symbol_qty(self, symbol: str) -> Optional[float]:
+        """读取资金钱包（Funding）当前指定美股持仓股数，用于异步索引延迟时的差额防重买核对。"""
+        try:
+            data = self._signed_request("POST", "/sapi/v1/asset/get-funding-asset")
+        except Exception as exc:
+            logger.debug("读取资金钱包持仓对账跳过 (%s): %s", symbol, exc)
+            return None
+        if not isinstance(data, list):
+            return None
+        total = 0.0
+        target_sym = symbol.upper()
+        for r in data:
+            if not isinstance(r, dict):
+                continue
+            asset = str(r.get("asset", "")).upper()
+            stock_ticker = str(r.get("stockTicker", "")).upper()
+            internal = (self._internal_symbol(stock_ticker) if stock_ticker else None) or self._internal_symbol(asset)
+            if internal == target_sym:
+                total += float(r.get("free", 0.0) or 0.0) + float(r.get("locked", 0.0) or 0.0)
+        return total
 
     def _cancel_order(self, order_id: str) -> None:
         try:
@@ -605,8 +693,23 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         filled_total = 0.0
         weighted_notional = 0.0
         last_oid = ""
+        pre_wallet_qty = self._get_funding_symbol_qty(symbol)
 
-        for slip in (entry_slippage_pct, retry_slippage_pct):
+        for idx, slip in enumerate((entry_slippage_pct, retry_slippage_pct)):
+            if idx > 0 and pre_wallet_qty is not None:
+                cur_wq = self._get_funding_symbol_qty(symbol)
+                if cur_wq is not None:
+                    wallet_delta = max(0.0, cur_wq - pre_wallet_qty)
+                    if wallet_delta > filled_total + 1e-8:
+                        extra = floor_to_step(min(target_qty, wallet_delta) - filled_total, spec.step_size)
+                        if extra >= spec.min_qty:
+                            _, ask_ref = self.get_book_ticker(symbol)
+                            filled_total += extra
+                            weighted_notional += extra * ask_ref
+                            logger.warning(
+                                "第二档买入前检测到资金钱包已新增 %s %.4f 股，跳过重复下单",
+                                symbol, extra,
+                            )
             rem = floor_to_step(target_qty - filled_total, spec.step_size)
             if rem < spec.min_qty:
                 break
@@ -624,10 +727,21 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 trading_session=session,
             )
             last_oid = oid
-            st, fq, apx = self._poll_order_detail(oid, timeout_sec=3.5)
+            st, fq, apx = self._poll_order_detail(oid, timeout_sec=10.0)
             if st != "FILLED":
                 self._cancel_order(oid)
-                _, fq, apx = self._poll_order_detail(oid, timeout_sec=0.8)
+                _, fq, apx = self._poll_order_detail(oid, timeout_sec=2.0)
+            if fq <= 0 and pre_wallet_qty is not None:
+                cur_wq = self._get_funding_symbol_qty(symbol)
+                if cur_wq is not None:
+                    delta_q = max(0.0, cur_wq - pre_wallet_qty - filled_total)
+                    if delta_q >= spec.min_qty:
+                        fq = floor_to_step(min(rem, delta_q), spec.step_size)
+                        apx = limit_px
+                        logger.warning(
+                            "订单详情未返回成交但资金钱包已到账 %s %.4f 股，按钱包差额登记防重买",
+                            symbol, fq,
+                        )
             if fq > 0:
                 filled_total += fq
                 weighted_notional += fq * (apx if apx > 0 else limit_px)
@@ -729,10 +843,10 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 time_in_force="DAY",
                 trading_session="RTH",
             )
-            st, fq, apx = self._poll_order_detail(oid, timeout_sec=3.0)
+            st, fq, apx = self._poll_order_detail(oid, timeout_sec=10.0)
             if st != "FILLED":
                 self._cancel_order(oid)
-                _, fq, apx = self._poll_order_detail(oid, timeout_sec=0.8)
+                _, fq, apx = self._poll_order_detail(oid, timeout_sec=2.0)
             rem = floor_to_step(target_qty - fq, spec.step_size)
             if self._is_tradable_rem(rem, bid1, spec):
                 m_oid = self._place_equity_order(
@@ -793,10 +907,10 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 trading_session="24H",
             )
             last_oid = oid
-            st, fq, apx = self._poll_order_detail(oid, timeout_sec=3.0)
+            st, fq, apx = self._poll_order_detail(oid, timeout_sec=10.0)
             if st != "FILLED":
                 self._cancel_order(oid)
-                _, fq, apx = self._poll_order_detail(oid, timeout_sec=0.8)
+                _, fq, apx = self._poll_order_detail(oid, timeout_sec=2.0)
             if fq > 0:
                 filled_total += fq
                 weighted += fq * (apx if apx > 0 else limit_px)

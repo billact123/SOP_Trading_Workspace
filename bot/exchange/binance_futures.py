@@ -19,6 +19,10 @@ from bot.exchange.base import BrokerAdapter
 logger = logging.getLogger(__name__)
 
 
+class SecurityViolation(Exception):
+    """安全红线违规（如 API Key 开启提现权限），必须立即中止启动。"""
+
+
 class BinanceAPIError(RuntimeError):
     """币安接口返回业务错误。"""
 
@@ -136,22 +140,53 @@ class BinanceFuturesAdapter(BrokerAdapter):
                 time.sleep(0.5 * attempt)
         raise RuntimeError(f"币安签名请求 {method_u} {path} 失败: {last_err}")
 
+    def _query_order_by_cid_status(
+        self,
+        symbol: str,
+        client_order_id: str,
+        max_retry: int = 3,
+        retry_delay: float = 0.6,
+    ) -> Tuple[str, Optional[Dict[str, Any]]]:
+        """三态查单：显式区分 FOUND / NOT_FOUND(-2013,-2011) / UNKNOWN(网络或5xx)，防止迟到成交变裸仓。"""
+        if not client_order_id:
+            return "NOT_FOUND", None
+        attempts = max(1, int(max_retry))
+        for i in range(attempts):
+            try:
+                data = self._signed_request(
+                    "GET", "/fapi/v1/order", {"symbol": symbol, "origClientOrderId": client_order_id}
+                )
+                if isinstance(data, dict):
+                    return "FOUND", data
+                return "UNKNOWN", None
+            except BinanceAPIError as e:
+                if e.code in (-2013, -2011):  # Order does not exist
+                    return "NOT_FOUND", None
+                logger.warning("按 clientOrderId 查单异常 (%s %s try=%d/%d): %s", symbol, client_order_id, i + 1, attempts, e)
+            except Exception as exc:
+                logger.warning("按 clientOrderId 查单失败 (%s %s try=%d/%d): %s", symbol, client_order_id, i + 1, attempts, exc)
+            if i + 1 < attempts and retry_delay > 0:
+                time.sleep(retry_delay)
+        return "UNKNOWN", None
+
     def _query_order_by_cid(self, symbol: str, client_order_id: str) -> Optional[Dict[str, Any]]:
         """按 origClientOrderId 查询订单真实成交状态，防止 ACK 或超时导致重复下单。"""
-        if not client_order_id:
-            return None
+        state, data = self._query_order_by_cid_status(symbol, client_order_id, max_retry=1, retry_delay=0.0)
+        return data if state == "FOUND" else None
+
+    def _get_symbol_signed_pos_qty_and_entry(self, symbol: str) -> Optional[Tuple[float, float]]:
+        """查询单个合约在 /fapi/v2/positionRisk 的实时净持仓与开仓均价（失败返回 None）。"""
         try:
-            return self._signed_request(
-                "GET", "/fapi/v1/order", {"symbol": symbol, "origClientOrderId": client_order_id}
-            )
-        except BinanceAPIError as e:
-            if e.code in (-2013, -2011):  # Order does not exist
-                return None
-            logger.warning("按 clientOrderId 查单异常 (%s %s): %s", symbol, client_order_id, e)
-            return None
+            rows = self._signed_request("GET", "/fapi/v2/positionRisk", {"symbol": symbol})
         except Exception as exc:
-            logger.warning("按 clientOrderId 查单失败 (%s %s): %s", symbol, client_order_id, exc)
+            logger.warning("查询 %s positionRisk 对账失败: %s", symbol, exc)
             return None
+        if not isinstance(rows, list):
+            return None
+        for r in rows:
+            if isinstance(r, dict) and str(r.get("symbol", "")).upper() == symbol.upper():
+                return float(r.get("positionAmt", 0.0) or 0.0), float(r.get("entryPrice", 0.0) or 0.0)
+        return 0.0, 0.0
 
     def get_recent_exit_fill(self, symbol: str, since_ms: int, direction: int = 1) -> Optional[Dict]:
         """从币安 /fapi/v1/userTrades 查询最近平仓真实加权成交均价与手续费。"""
@@ -161,7 +196,7 @@ class BinanceFuturesAdapter(BrokerAdapter):
             rows = self._signed_request(
                 "GET",
                 "/fapi/v1/userTrades",
-                {"symbol": symbol, "startTime": max(0, int(since_ms)), "limit": 50},
+                {"symbol": symbol, "startTime": max(0, int(since_ms)), "limit": 200},
             )
         except Exception as exc:
             logger.warning("查询 %s userTrades 失败: %s", symbol, exc)
@@ -204,7 +239,7 @@ class BinanceFuturesAdapter(BrokerAdapter):
         if resp.status_code >= 400:
             raise BinanceAPIError(int(data.get("code", resp.status_code)), str(data.get("msg", resp.text)))
         if bool(data.get("enableWithdrawals", False)):
-            raise RuntimeError("安全红线：检测到币安 API Key 开启了提现权限 (enableWithdrawals=true)，拒绝启动！")
+            raise SecurityViolation("安全红线：检测到币安 API Key 开启了提现权限 (enableWithdrawals=true)，拒绝启动！")
         return {
             "checked": True,
             "enableWithdrawals": bool(data.get("enableWithdrawals", False)),
@@ -455,6 +490,26 @@ class BinanceFuturesAdapter(BrokerAdapter):
         self._signed_request("POST", "/fapi/v1/leverage", {"symbol": symbol, "leverage": leverage})
 
     # --- 原子保护性开仓 / 改止损 / 平仓（支持多空双向 direction=1/-1）---
+    def _find_existing_algo_order_by_cid(self, symbol: str, client_algo_id: str) -> str:
+        """重试挂止损前先查 openAlgoOrders，避免超时已挂成功却重复下单。"""
+        try:
+            algo_raw = self._signed_request("GET", "/fapi/v1/openAlgoOrders", {"symbol": symbol})
+            if isinstance(algo_raw, dict):
+                algo_list = algo_raw.get("orders") or algo_raw.get("data") or []
+            elif isinstance(algo_raw, list):
+                algo_list = algo_raw
+            else:
+                algo_list = []
+            for r in algo_list:
+                if isinstance(r, dict) and str(r.get("clientAlgoId", "")) == client_algo_id:
+                    aid = r.get("algoId") if r.get("algoId") is not None else r.get("orderId")
+                    oid = self._format_algo_order_id(aid)
+                    if oid:
+                        return oid
+        except Exception as exc:
+            logger.debug("重试查 openAlgoOrders 跳过 (%s %s): %s", symbol, client_algo_id, exc)
+        return ""
+
     def _place_stop_loss_with_retry(
         self,
         symbol: str,
@@ -467,10 +522,15 @@ class BinanceFuturesAdapter(BrokerAdapter):
         direction: int = 1,
     ) -> str:
         close_side = "SELL" if direction >= 0 else "BUY"
+        sl_cid = self._cid("SL", symbol)[:32]
         last_err: Optional[Exception] = None
         for attempt in range(1, max_retry + 1):
             try:
                 if self.use_algo_conditional:
+                    if attempt > 1:
+                        existing_oid = self._find_existing_algo_order_by_cid(symbol, sl_cid)
+                        if existing_oid:
+                            return existing_oid
                     resp = self._signed_request(
                         "POST",
                         "/fapi/v1/algoOrder",
@@ -484,7 +544,7 @@ class BinanceFuturesAdapter(BrokerAdapter):
                             "reduceOnly": "true",
                             "workingType": working_type,
                             "priceProtect": "TRUE" if price_protect else "FALSE",
-                            "clientAlgoId": self._cid("SL", symbol)[:32],
+                            "clientAlgoId": sl_cid,
                         },
                     )
                     aid = resp.get("algoId") if isinstance(resp, dict) else None
@@ -494,6 +554,10 @@ class BinanceFuturesAdapter(BrokerAdapter):
                     if not oid:
                         raise RuntimeError(f"币安 Algo 止损单返回缺少 algoId: {resp}")
                     return oid
+                if attempt > 1:
+                    q_st, q_resp = self._query_order_by_cid_status(symbol, sl_cid, max_retry=1, retry_delay=0.0)
+                    if q_st == "FOUND" and q_resp and q_resp.get("orderId"):
+                        return str(q_resp["orderId"])
                 resp = self._signed_request(
                     "POST",
                     "/fapi/v1/order",
@@ -507,7 +571,7 @@ class BinanceFuturesAdapter(BrokerAdapter):
                         "workingType": working_type,
                         "priceProtect": "TRUE" if price_protect else "FALSE",
                         "newOrderRespType": "RESULT",
-                        "newClientOrderId": self._cid("SL", symbol),
+                        "newClientOrderId": sl_cid,
                     },
                 )
                 return str(resp["orderId"])
@@ -599,27 +663,42 @@ class BinanceFuturesAdapter(BrokerAdapter):
                     return
                 logger.warning("撤销旧 Algo 止损单 %s 异常: %s", order_id, e)
                 return
+            except Exception as exc:
+                logger.warning("撤销旧 Algo 止损单 %s 网络异常(新止损已就位): %s", order_id, exc)
+                return
         try:
             self._signed_request("DELETE", "/fapi/v1/order", {"symbol": symbol, "orderId": order_id})
         except BinanceAPIError as e:
             if e.code != -2011:  # Unknown order (already filled/canceled)
                 logger.warning("撤销旧止损单 %s 异常: %s", order_id, e)
+        except Exception as exc:
+            logger.warning("撤销旧止损单 %s 网络异常(新止损已就位): %s", order_id, exc)
 
-    def _emergency_market_flatten(self, symbol: str, qty: float, spec: ContractSpec, direction: int = 1) -> None:
+    def _emergency_market_flatten(self, symbol: str, qty: float, spec: ContractSpec, direction: int = 1) -> Tuple[bool, str]:
         close_side = "SELL" if direction >= 0 else "BUY"
-        self._signed_request(
-            "POST",
-            "/fapi/v1/order",
-            {
-                "symbol": symbol,
-                "side": close_side,
-                "type": "MARKET",
-                "quantity": self._fmt(qty, spec.step_size),
-                "reduceOnly": "true",
-                "newOrderRespType": "RESULT",
-                "newClientOrderId": self._cid("EMERG", symbol),
-            },
-        )
+        last_err: Optional[Exception] = None
+        for attempt in range(2):
+            try:
+                self._signed_request(
+                    "POST",
+                    "/fapi/v1/order",
+                    {
+                        "symbol": symbol,
+                        "side": close_side,
+                        "type": "MARKET",
+                        "quantity": self._fmt(qty, spec.step_size),
+                        "reduceOnly": "true",
+                        "newOrderRespType": "RESULT",
+                        "newClientOrderId": self._cid("EMERG", symbol),
+                    },
+                )
+                return True, "OK"
+            except Exception as exc:
+                last_err = exc
+                logger.critical("紧急市价自救平仓失败 %s (attempt=%d/2): %s", symbol, attempt + 1, exc)
+                if attempt == 0:
+                    time.sleep(0.5)
+        return False, str(last_err or "unknown error")
 
     def open_position_with_protection(
         self,
@@ -637,7 +716,6 @@ class BinanceFuturesAdapter(BrokerAdapter):
     ) -> ExecutionResult:
         is_long = direction >= 0
         open_side = "BUY" if is_long else "SELL"
-        close_side = "SELL" if is_long else "BUY"
         filled_qty = 0.0
         avg_price = 0.0
         order_id = ""
@@ -650,6 +728,7 @@ class BinanceFuturesAdapter(BrokerAdapter):
                 break
             cid = self._cid("ENT", symbol)
             resp: Dict[str, Any] = {}
+            reconciled_break = False
             try:
                 resp = self._signed_request(
                     "POST",
@@ -666,27 +745,48 @@ class BinanceFuturesAdapter(BrokerAdapter):
                     },
                 )
             except Exception as exc:
-                logger.warning("开仓下单异常(%s cid=%s)，先查单确认是否已成交: %s", symbol, cid, exc)
-                q_resp = self._query_order_by_cid(symbol, cid)
-                if q_resp:
+                logger.warning("开仓下单异常(%s cid=%s)，先三态查单确认是否已成交: %s", symbol, cid, exc)
+                q_state, q_resp = self._query_order_by_cid_status(symbol, cid, max_retry=3)
+                if q_state == "FOUND" and q_resp:
                     resp = q_resp
-                else:
-                    # 无法确认是否已成交时，不再盲目重下避免双倍仓位
+                elif q_state == "NOT_FOUND":
                     break
+                else:
+                    post_pos = self._get_symbol_signed_pos_qty_and_entry(symbol)
+                    if post_pos is not None:
+                        delta = post_pos[0] if is_long else -post_pos[0]
+                        delta_net = floor_to_step(max(0.0, delta - filled_qty), spec.step_size)
+                        if delta_net >= spec.min_qty:
+                            logger.warning(
+                                "查单 UNKNOWN 后通过 positionRisk 差额对账确认迟到成交: %s delta=%.6f",
+                                symbol, delta_net,
+                            )
+                            resp = {
+                                "executedQty": str(delta_net),
+                                "avgPrice": str(post_pos[1] or lim_px),
+                                "orderId": f"RECON:{cid}",
+                            }
+                            reconciled_break = True
+                        else:
+                            logger.critical("开仓查单 UNKNOWN 且 positionRisk 无增量(%s cid=%s)，停止追单", symbol, cid)
+                            break
+                    else:
+                        logger.critical("开仓查单与 positionRisk 均不可用(%s cid=%s)，停止追单", symbol, cid)
+                        break
 
             exec_q = float(resp.get("executedQty", 0.0) or 0.0)
             st_str = str(resp.get("status", "")).upper()
             if exec_q <= 0.0 and st_str in ("NEW", "PARTIALLY_FILLED", ""):
-                q_resp = self._query_order_by_cid(symbol, cid)
-                if q_resp:
-                    resp = q_resp
+                q_state2, q_resp2 = self._query_order_by_cid_status(symbol, cid, max_retry=2)
+                if q_state2 == "FOUND" and q_resp2:
+                    resp = q_resp2
                     exec_q = float(resp.get("executedQty", 0.0) or 0.0)
             exec_px = float(resp.get("avgPrice", 0.0) or 0.0) or lim_px
             if exec_q > 0:
                 avg_price = (avg_price * filled_qty + exec_px * exec_q) / (filled_qty + exec_q)
                 filled_qty += exec_q
                 order_id = str(resp.get("orderId", ""))
-            if filled_qty >= qty * 0.98:
+            if reconciled_break or filled_qty >= qty * 0.98:
                 break
 
         if filled_qty <= 0:
@@ -704,7 +804,18 @@ class BinanceFuturesAdapter(BrokerAdapter):
             )
         except Exception as exc:
             logger.critical("开仓后挂止损3次失败，立即市价平仓自救 %s: %s", symbol, exc)
-            self._emergency_market_flatten(symbol, filled_qty, spec, direction=direction)
+            flat_ok, flat_msg = self._emergency_market_flatten(symbol, filled_qty, spec, direction=direction)
+            if not flat_ok:
+                return ExecutionResult(
+                    success=False,
+                    symbol=symbol,
+                    action="OPEN_NAKED_EMERGENCY_FAILED",
+                    filled_qty=filled_qty,
+                    avg_price=avg_price,
+                    order_id=order_id,
+                    message=f"CRITICAL: 挂止损失败且紧急市价平仓也失败({flat_msg})，存在裸仓待看门狗接管",
+                    emergency_flattened=False,
+                )
             return ExecutionResult(
                 success=False,
                 symbol=symbol,
@@ -799,64 +910,94 @@ class BinanceFuturesAdapter(BrokerAdapter):
         exit_slippage_pct: float = 0.0015,
         direction: int = 1,
     ) -> ExecutionResult:
+        """先发 reduceOnly 平仓单确认归零，再撤残余 Algo/普通挂单，彻底杜绝先撤单后平仓失败导致的裸奔窗口。"""
         is_long = direction >= 0
         close_side = "SELL" if is_long else "BUY"
-        self.cancel_all_orders(symbol)
-        bid1, ask1 = self.get_book_ticker(symbol)
+        try:
+            bid1, ask1 = self.get_book_ticker(symbol)
+        except Exception as exc:
+            return ExecutionResult(
+                success=False,
+                symbol=symbol,
+                action="CLOSE",
+                requested_qty=pos_qty,
+                message=f"获取平仓盘口失败(原止损保留): {exc}",
+            )
         ref_px = bid1 if is_long else ask1
         lim_px = bid1 * (1.0 - exit_slippage_pct) if is_long else ask1 * (1.0 + exit_slippage_pct)
         cid_cls = self._cid("CLS", symbol)
-        resp = self._signed_request(
-            "POST",
-            "/fapi/v1/order",
-            {
-                "symbol": symbol,
-                "side": close_side,
-                "type": "LIMIT",
-                "timeInForce": "IOC",
-                "quantity": self._fmt(pos_qty, spec.step_size),
-                "price": self._fmt(lim_px, spec.tick_size),
-                "reduceOnly": "true",
-                "newOrderRespType": "RESULT",
-                "newClientOrderId": cid_cls,
-            },
-        )
-        exec_q = float(resp.get("executedQty", 0.0) or 0.0)
-        if exec_q <= 0.0 and str(resp.get("status", "")).upper() in ("NEW", "PARTIALLY_FILLED", ""):
-            q_resp = self._query_order_by_cid(symbol, cid_cls)
-            if q_resp:
-                resp = q_resp
-                exec_q = float(resp.get("executedQty", 0.0) or 0.0)
-        avg_px = float(resp.get("avgPrice", 0.0) or 0.0) or lim_px
-        rem = floor_to_step(pos_qty - exec_q, spec.step_size)
-        if rem >= spec.min_qty:
-            time.sleep(1.5)
-            cid_m = self._cid("CLSM", symbol)
-            m_resp = self._signed_request(
+        resp: Dict[str, Any] = {}
+        try:
+            resp = self._signed_request(
                 "POST",
                 "/fapi/v1/order",
                 {
                     "symbol": symbol,
                     "side": close_side,
-                    "type": "MARKET",
-                    "quantity": self._fmt(rem, spec.step_size),
+                    "type": "LIMIT",
+                    "timeInForce": "IOC",
+                    "quantity": self._fmt(pos_qty, spec.step_size),
+                    "price": self._fmt(lim_px, spec.tick_size),
                     "reduceOnly": "true",
                     "newOrderRespType": "RESULT",
-                    "newClientOrderId": cid_m,
+                    "newClientOrderId": cid_cls,
                 },
             )
-            m_q = float(m_resp.get("executedQty", 0.0) or 0.0)
-            if m_q <= 0.0:
-                qm = self._query_order_by_cid(symbol, cid_m)
-                if qm:
+        except Exception as exc:
+            logger.warning("保护性限价平仓异常(%s cid=%s)，查单确认(原止损保留): %s", symbol, cid_cls, exc)
+            q_st, q_resp = self._query_order_by_cid_status(symbol, cid_cls, max_retry=2)
+            if q_st == "FOUND" and q_resp:
+                resp = q_resp
+
+        exec_q = float(resp.get("executedQty", 0.0) or 0.0)
+        if resp and exec_q <= 0.0 and str(resp.get("status", "")).upper() in ("NEW", "PARTIALLY_FILLED", ""):
+            q_st, q_resp = self._query_order_by_cid_status(symbol, cid_cls, max_retry=2)
+            if q_st == "FOUND" and q_resp:
+                resp = q_resp
+                exec_q = float(resp.get("executedQty", 0.0) or 0.0)
+        avg_px = float(resp.get("avgPrice", 0.0) or 0.0) or lim_px
+
+        rem = floor_to_step(pos_qty - exec_q, spec.step_size)
+        if rem >= spec.min_qty:
+            time.sleep(0.5)
+            cid_m = self._cid("CLSM", symbol)
+            m_resp: Dict[str, Any] = {}
+            try:
+                m_resp = self._signed_request(
+                    "POST",
+                    "/fapi/v1/order",
+                    {
+                        "symbol": symbol,
+                        "side": close_side,
+                        "type": "MARKET",
+                        "quantity": self._fmt(rem, spec.step_size),
+                        "reduceOnly": "true",
+                        "newOrderRespType": "RESULT",
+                        "newClientOrderId": cid_m,
+                    },
+                )
+            except Exception as exc:
+                logger.warning("保护性市价兜底平仓异常(%s cid=%s)，查单确认(原止损保留): %s", symbol, cid_m, exc)
+                q_stm, qm = self._query_order_by_cid_status(symbol, cid_m, max_retry=2)
+                if q_stm == "FOUND" and qm:
                     m_resp = qm
-                    m_q = float(m_resp.get("executedQty", 0.0) or 0.0)
-            m_q = m_q or rem
-            m_px = float(m_resp.get("avgPrice", 0.0) or 0.0) or ref_px
-            avg_px = (avg_px * exec_q + m_px * m_q) / max(1e-9, exec_q + m_q)
-            exec_q += m_q
+            if m_resp:
+                m_q = float(m_resp.get("executedQty", 0.0) or 0.0)
+                if m_q <= 0.0 and str(m_resp.get("status", "")).upper() == "FILLED":
+                    m_q = rem
+                m_px = float(m_resp.get("avgPrice", 0.0) or 0.0) or ref_px
+                if m_q > 0:
+                    avg_px = (avg_px * exec_q + m_px * m_q) / max(1e-9, exec_q + m_q)
+                    exec_q += m_q
 
         rem_final = floor_to_step(pos_qty - exec_q, spec.step_size)
+        is_fully_closed = exec_q > 0 and rem_final < spec.min_qty
+        if is_fully_closed:
+            try:
+                self.cancel_all_orders(symbol)
+            except Exception as exc:
+                logger.warning("平仓归零后清理残余挂单异常(%s): %s", symbol, exc)
+
         return ExecutionResult(
             success=exec_q > 0,
             symbol=symbol,
@@ -865,7 +1006,7 @@ class BinanceFuturesAdapter(BrokerAdapter):
             avg_price=avg_px,
             requested_qty=pos_qty,
             is_partial=(exec_q > 0 and rem_final >= spec.min_qty),
-            message="保护性平仓完成",
+            message="保护性平仓完成" if is_fully_closed else ("部分平仓完成(保留原止损)" if exec_q > 0 else "平仓未成交(原止损保留)"),
         )
 
     def cancel_all_orders(self, symbol: str) -> None:

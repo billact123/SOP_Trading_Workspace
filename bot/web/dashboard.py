@@ -54,6 +54,10 @@ def _read_db_overview(db_path: Path) -> Dict[str, Any]:
         equity = [dict(r) for r in reversed(conn.execute("SELECT * FROM equity_snapshots ORDER BY id DESC LIMIT 120").fetchall())]
         ym = datetime.now(tz=timezone.utc).strftime("%Y-%m")
         m_eq = [dict(r) for r in conn.execute("SELECT * FROM equity_snapshots WHERE ts LIKE ? ORDER BY id ASC", (f"{ym}%",)).fetchall()]
+        prev_m_eq_row = conn.execute(
+            "SELECT * FROM equity_snapshots WHERE ts < ? ORDER BY ts DESC, id DESC LIMIT 1",
+            (f"{ym}-01T00:00:00Z",),
+        ).fetchone()
         m_trades = conn.execute("SELECT * FROM trade_history WHERE exit_date LIKE ?", (f"{ym}%",)).fetchall()
         try:
             m_fills = conn.execute("SELECT * FROM execution_fills WHERE trade_date LIKE ?", (f"{ym}%",)).fetchall()
@@ -61,7 +65,10 @@ def _read_db_overview(db_path: Path) -> Dict[str, Any]:
             m_fills = []
         try:
             flows = [dict(r) for r in conn.execute("SELECT * FROM capital_flows ORDER BY id DESC LIMIT 20").fetchall()]
-            m_flows = conn.execute("SELECT * FROM capital_flows WHERE flow_date LIKE ?", (f"{ym}%",)).fetchall()
+            m_flows = conn.execute(
+                "SELECT * FROM capital_flows WHERE flow_date LIKE ? AND COALESCE(note, '') != 'BASELINE_PRE_INIT'",
+                (f"{ym}%",),
+            ).fetchall()
         except sqlite3.OperationalError:
             flows, m_flows = [], []
         try:
@@ -75,9 +82,10 @@ def _read_db_overview(db_path: Path) -> Dict[str, Any]:
         withdraw_m = sum(-float(r["amount_usdt"]) for r in m_flows if float(r["amount_usdt"]) < 0)
         net_flow_m = deposit_m - withdraw_m
         real_fund_m = sum(float(r["amount_usdt"]) for r in m_fund)
-        start_eq_m = float(m_eq[0]["real_equity"]) if m_eq else 0.0
+        anchor_eq = dict(prev_m_eq_row) if (m_eq and prev_m_eq_row is not None) else (m_eq[0] if m_eq else None)
+        start_eq_m = float(anchor_eq["real_equity"]) if anchor_eq is not None else 0.0
         end_eq_m = float(m_eq[-1]["real_equity"]) if m_eq else 0.0
-        start_nav_m = float(m_eq[0].get("nav", 1.0) or 1.0) if m_eq else 1.0
+        start_nav_m = float(anchor_eq.get("nav", 1.0) or 1.0) if anchor_eq is not None else 1.0
         end_nav_m = float(m_eq[-1].get("nav", 1.0) or 1.0) if m_eq else 1.0
         twr_ret_m = ((end_nav_m / start_nav_m - 1.0) * 100.0) if (m_eq and start_nav_m > 0) else 0.0
         if m_eq and abs(start_nav_m - 1.0) < 1e-6 and abs(end_nav_m - 1.0) < 1e-6 and abs(net_flow_m) < 1e-6 and start_eq_m > 0:
@@ -116,10 +124,34 @@ def _read_db_overview(db_path: Path) -> Dict[str, Any]:
         conn.close()
 
 
+def _check_db_health(db_path: Path) -> tuple[bool, str]:
+    """实查 SQLite 只读连接可用性，防止 WAL -shm 缺失时 /health 掩盖只读看板故障（L-5）。"""
+    if not db_path.exists():
+        return False, "db_not_found"
+    uri = f"file:{db_path.resolve().as_posix()}?mode=ro"
+    conn: Optional[sqlite3.Connection] = None
+    try:
+        conn = sqlite3.connect(uri, uri=True, timeout=3.0)
+        conn.execute("SELECT 1 FROM bot_state LIMIT 1").fetchone()
+        return True, "ok"
+    except Exception as exc:
+        return False, str(exc)
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
 def _read_tail_logs(log_dir: Path, max_lines: int = 80) -> List[str]:
     if not log_dir.exists():
         return []
-    files = sorted(log_dir.glob("sop_bot_*.log"), key=lambda p: p.stat().st_mtime, reverse=True)
+    files = sorted(
+        [*log_dir.glob("sop_bot_*.log"), *log_dir.glob("sop_crypto_*.log")],
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
     if not files:
         return []
     try:
@@ -312,8 +344,13 @@ def create_dashboard_server(
 
         def do_GET(self) -> None:
             if self.path == "/health":
-                body = b'{"ok":true,"readonly":true}'
-                self.send_response(HTTPStatus.OK)
+                ok_db, db_msg = _check_db_health(db_p)
+                if ok_db:
+                    body = b'{"ok":true,"readonly":true,"db":"ok"}'
+                    self.send_response(HTTPStatus.OK)
+                else:
+                    body = json.dumps({"ok": False, "readonly": True, "db_error": db_msg}, ensure_ascii=False).encode("utf-8")
+                    self.send_response(HTTPStatus.SERVICE_UNAVAILABLE)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
                 self.end_headers()
                 self.wfile.write(body)
