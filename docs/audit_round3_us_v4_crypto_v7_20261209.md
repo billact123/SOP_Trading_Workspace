@@ -250,12 +250,12 @@ bot\.venv\Scripts\python.exe -m pytest bot/tests -v
 - **实测结果**：`91 passed`（含原 `84` 项全量回归与新增 `7` 项三轮审计专项测试，覆盖策略 1:1 历史对账、实盘风控边界、Telegram/Web 基本鉴权与 `127.0.0.1` 只读看板端到端测试）。
 
 
-### 5.3 东京 VPS 线上升级与四容器验收记录（2026-12-09 22:44）
+### 5.3 东京 VPS 线上升级与四容器验收记录（2026-12-09 23:22）
 
 | 线上验收项 | 实测结果 | 状态 |
 | :--- | :--- | :---: |
-| **双线 SQLite 热备** | `sop_bot_pre_r3_20261209_224129.db` (`100K`) / `sop_crypto_pre_r3_20261209_224129.db` (`80K`) | ✅ 已落盘 |
-| **远端版本对齐** | `5803348 → 679d887`（含二轮批次 1–3 与三轮全量审计整改，非 root `10001:10001` 权限已恢复） | ✅ 已对齐 |
-| **美股线双容器** | `sop-us-v4-bot` `Up (healthy)`（`mode=paper`，已启用 `15s` 美股现货止损守护）<br>`sop-us-v4-web` `Up (healthy)`（仅绑 `127.0.0.1:8080`，`/health` 返回 `{"ok":true,"readonly":true,"db":"ok"}`） | ✅ 正常 |
-| **加密线双容器** | `sop-crypto-v7-bot` `Up (healthy)`（`mode=paper`，`risk=1.43%` / `breaker=40%`）<br>`sop-crypto-v7-web` `Up (healthy)`（仅绑 `127.0.0.1:8081`，`/health` 返回 `{"ok":true,"readonly":true,"db":"ok"}`） | ✅ 正常 |
-| **生产容器内回归单测** | `pytest -o cache_dir=/tmp/pytest_cache bot/tests/test_audit_round3_remediation.py -v` → **`6 / 6 passed`（`13.38s`）** | ✅ 通过 |
+| **双线 SQLite 热备** | `pre_r3`（`sop_bot_pre_r3_20261209_224129.db` `100K` / `sop_crypto_pre_r3_20261209_224129.db` `80K`）与 `pre_p3` 双批次在线热备均已落盘 | ✅ 已落盘 |
+| **远端版本对齐** | `5803348 → 679d887 → a21e45f`（含二轮批次 1–3 及三轮 `6 P1 + 12 P2 + 8 P3` 全量收口，非 root `10001:10001` 权限已恢复） | ✅ 已对齐 |
+| **美股线双容器** | `sop-us-v4-bot` `Up (healthy)`（`mode=paper`，已启用 `15s` 美股现货止损守护，`/tmp/sop_daemon_heartbeat=1796829595` 通过首个 30s Docker `HEALTHCHECK`）<br>`sop-us-v4-web` `Up (healthy)`（仅绑 `127.0.0.1:8080`，`/health` 返回 `{"ok":true,"readonly":true,"db":"ok"}`） | ✅ 正常 |
+| **加密线双容器** | `sop-crypto-v7-bot` `Up (healthy)`（`mode=paper`，`risk=1.43%` / `breaker=40%`，`/tmp/sop_daemon_heartbeat=1796829607` 通过首个 30s Docker `HEALTHCHECK`）<br>`sop-crypto-v7-web` `Up (healthy)`（仅绑 `127.0.0.1:8081`，`/health` 返回 `{"ok":true,"readonly":true,"db":"ok"}`） | ✅ 正常 |
+| **生产容器内回归单测** | `pytest -o cache_dir=/tmp/pytest_cache bot/tests/test_audit_round3_remediation.py -v` → **`7 / 7 passed`（`13.47s`）** | ✅ 通过 |
