@@ -207,17 +207,24 @@ class BinanceFuturesAdapter(BrokerAdapter):
         matched = [
             r for r in rows
             if isinstance(r, dict)
-            and (str(r.get("side", "")).upper() == close_side or abs(float(r.get("realizedPnl", 0.0) or 0.0)) > 1e-8)
+            and str(r.get("side", "")).upper() == close_side
+            and abs(float(r.get("qty", 0.0) or 0.0)) > 0
         ]
         if not matched:
             return None
+        matched.sort(key=lambda r: int(r.get("time", 0) or 0))
+        latest_oid = matched[-1].get("orderId")
+        if latest_oid is not None and str(latest_oid) != "":
+            matched = [r for r in matched if r.get("orderId") == latest_oid]
         tot_q = 0.0
         tot_not = 0.0
         tot_fee = 0.0
+        usd_fee_assets = {"USDT", "USDC", "BUSD", "FDUSD"}
         for r in matched:
             q = abs(float(r.get("qty", 0.0) or 0.0))
             px = float(r.get("price", 0.0) or 0.0)
-            fee = abs(float(r.get("commission", 0.0) or 0.0))
+            fee_asset = str(r.get("commissionAsset", "USDT") or "USDT").upper()
+            fee = abs(float(r.get("commission", 0.0) or 0.0)) if fee_asset in usd_fee_assets else 0.0
             if q > 0 and px > 0:
                 tot_q += q
                 tot_not += q * px
@@ -772,6 +779,13 @@ class BinanceFuturesAdapter(BrokerAdapter):
                             break
                     else:
                         logger.critical("开仓查单与 positionRisk 均不可用(%s cid=%s)，停止追单", symbol, cid)
+                        if filled_qty <= 0:
+                            return ExecutionResult(
+                                success=False,
+                                symbol=symbol,
+                                action="OPEN_UNKNOWN_BLIND",
+                                message="CRITICAL: 开仓请求超时且查单与positionRisk均不可用，请立即人工核查交易所持仓",
+                            )
                         break
 
             exec_q = float(resp.get("executedQty", 0.0) or 0.0)

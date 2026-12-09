@@ -160,10 +160,12 @@ class CryptoBotEngine:
                 )
         return stats
 
-    def _record_equity_snapshot(self):
+    def _record_equity_snapshot(self, acc: Optional[AccountSnapshot] = None, nav_st: Optional[Any] = None):
         try:
-            acc = self.broker.get_account_snapshot()
-            nav_st = self._sync_nav_status(notify_flows=True)
+            if nav_st is None:
+                nav_st = self._sync_nav_status(notify_flows=True)
+            if acc is None:
+                acc = self.broker.get_account_snapshot()
             dd = nav_st.dd_pct
             self.db.record_equity_snapshot(
                 acc.total_margin_balance,
@@ -354,7 +356,13 @@ class CryptoBotEngine:
                 self.broker.cancel_all_orders(sym)
                 d_val = 1 if getattr(pos, "direction", 1) >= 0 else -1
                 since_ms = int((time.time() - 7200) * 1000)
-                if pos.entry_date:
+                if getattr(pos, "created_at", ""):
+                    try:
+                        dt_cr = datetime.strptime(str(pos.created_at)[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
+                        since_ms = max(int(dt_cr.timestamp() * 1000) - 2000, int((time.time() - 7 * 86400) * 1000))
+                    except Exception:
+                        pass
+                elif pos.entry_date:
                     try:
                         dt_ent = datetime.strptime(str(pos.entry_date)[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
                         since_ms = max(int(dt_ent.timestamp() * 1000), int((time.time() - 7 * 86400) * 1000))
@@ -518,6 +526,10 @@ class CryptoBotEngine:
                             except Exception as exc:
                                 logger.warning("补挂 V6 止盈失败 %s: %s", sym, exc)
 
+            if hasattr(self.db, "expire_stale_pending_signals"):
+                timeout_min = int((self.settings.get("execution") or {}).get("semi_auto_timeout_minutes", 30))
+                self.db.expire_stale_pending_signals(timeout_min)
+
             nav_st = self._record_equity_snapshot()
             if nav_st is None:
                 nav_st = self._sync_nav_status(notify_flows=False)
@@ -642,12 +654,19 @@ class CryptoBotEngine:
 
             for cand in ev.new_candidates:
                 try:
+                    if hasattr(self.db, "expire_stale_pending_signals"):
+                        timeout_min = int((self.settings.get("execution") or {}).get("semi_auto_timeout_minutes", 30))
+                        self.db.expire_stale_pending_signals(timeout_min)
                     if self.mode == "semi_auto":
                         if not dry_run:
                             self.db.save_pending_signals([cand], today_str, approval_status="PENDING_APPROVAL")
                             rows = self.db.get_pending_signals(today_str)
                             for p in rows:
-                                if p["symbol"] == cand.symbol and p.get("approval_status") == "PENDING_APPROVAL":
+                                if (
+                                    p["symbol"] == cand.symbol
+                                    and str(p.get("signal_date", "")) == str(cand.signal_date)
+                                    and p.get("approval_status") == "PENDING_APPROVAL"
+                                ):
                                     d_lbl = "做多" if cand.direction == 1 else "做空"
                                     detail = (
                                         f"方向: {d_lbl} | 信号收盘 {cand.signal_close:.4f} | 初始止损 {cand.initial_sl:.4f}\n"
@@ -768,6 +787,10 @@ class CryptoBotEngine:
                             )
                             self.notifier.send_message(
                                 f"🚨 <b>[SOP_Crypto_v7 CRITICAL 裸仓待接管] {cand.symbol}</b>\n{html.escape(res.message)}"
+                            )
+                        elif res.action == "OPEN_UNKNOWN_BLIND":
+                            self.notifier.send_message(
+                                f"🚨 <b>[SOP_Crypto_v7 CRITICAL 开仓双盲异常] {cand.symbol}</b>\n{html.escape(res.message)}"
                             )
                         elif res.emergency_flattened:
                             self.notifier.send_message(f"🚨 <b>[SOP_Crypto_v7 紧急自救平仓] {cand.symbol}</b>\n{html.escape(res.message)}")
@@ -1041,7 +1064,10 @@ class CryptoBotEngine:
                     if action == "RESUME_CANCEL":
                         self.notifier.answer_callback_query(cb_id, "已取消恢复")
                         return "RESUME_CANCELLED"
-                    pr = json.loads(raw_pr) if raw_pr else {}
+                    try:
+                        pr = json.loads(raw_pr) if raw_pr else {}
+                    except Exception:
+                        pr = {}
                     if pr.get("token") != raw_id or float(pr.get("expires_at", 0.0)) < time.time():
                         self.notifier.answer_callback_query(cb_id, "恢复确认已过期")
                         return "RESUME_EXPIRED"
@@ -1064,7 +1090,10 @@ class CryptoBotEngine:
                         self.notifier.answer_callback_query(cb_id, "已取消全平")
                         self.notifier.send_message("❎ [SOP_Crypto_v7] 已取消紧急全平。")
                         return "FLATTEN_CANCELLED"
-                    pf = json.loads(raw_pf) if raw_pf else {}
+                    try:
+                        pf = json.loads(raw_pf) if raw_pf else {}
+                    except Exception:
+                        pf = {}
                     if pf.get("token") != raw_id or float(pf.get("expires_at", 0.0)) < time.time():
                         self.notifier.answer_callback_query(cb_id, "确认已过期")
                         return "FLATTEN_EXPIRED"
@@ -1175,15 +1204,26 @@ class CryptoBotEngine:
             return "FLOWS"
         if cmd == "/flatten":
             pos_map = self.db.get_open_positions()
-            if not pos_map:
+            try:
+                ex_map = self.broker.get_exchange_positions()
+            except Exception:
+                ex_map = {}
+            all_syms = sorted(set(pos_map.keys()) | set(ex_map.keys()))
+            if not all_syms:
                 self.notifier.send_message("📭 [SOP_Crypto_v7] 当前无持仓，无需平仓。")
                 return "FLATTEN_EMPTY"
             tok = secrets.token_hex(4)
             self.db.set_state("pending_flatten_json", json.dumps({"token": tok, "expires_at": time.time() + 300.0}))
-            lines = [f"当前待清空加密持仓共 <b>{len(pos_map)}</b> 只："]
-            for p in pos_map.values():
-                d_lbl = "做多" if getattr(p, "direction", 1) >= 0 else "做空"
-                lines.append(f"  • [{p.engine} {d_lbl}] {p.symbol}({p.cn_name}) 量={p.qty} 均价={p.entry_price:.4f}")
+            lines = [f"当前待清空加密持仓共 <b>{len(all_syms)}</b> 只："]
+            for s in all_syms:
+                if s in pos_map:
+                    p = pos_map[s]
+                    d_lbl = "做多" if getattr(p, "direction", 1) >= 0 else "做空"
+                    lines.append(f"  • [{p.engine} {d_lbl}] {p.symbol}({p.cn_name}) 量={p.qty} 均价={p.entry_price:.4f}")
+                else:
+                    ex_q = float(ex_map[s].get("qty", 0.0) or 0.0)
+                    d_lbl = "做多" if ex_q >= 0 else "做空"
+                    lines.append(f"  • [交易所未入库 {d_lbl}] {s} 量={abs(ex_q)} 均价={float(ex_map[s].get('entryPrice', 0.0) or 0.0):.4f}")
             self.notifier.send_flatten_confirmation(tok, lines)
             return "FLATTEN_PROMPTED"
         if cmd == "/help":
@@ -1209,15 +1249,27 @@ class CryptoBotEngine:
         updates = self.notifier.poll_updates(offset=offset)
         max_uid = getattr(self.notifier, "last_seen_update_id", None)
         if not bootstrapped and not raw_off:
-            for upd in updates:
-                uid = upd.get("update_id")
-                if isinstance(uid, int):
-                    max_uid = uid if (max_uid is None or uid > max_uid) else max_uid
+            if not bool(getattr(self.notifier, "last_poll_succeeded", True)):
+                logger.warning("加密全新库首次拉取 Telegram 指令失败，暂不标记 tg_offset_initialized")
+                return 0
+            total_drained = len(updates)
+            page_updates = updates
+            for _ in range(10):
+                for upd in page_updates:
+                    uid = upd.get("update_id")
+                    if isinstance(uid, int):
+                        max_uid = uid if (max_uid is None or uid > max_uid) else max_uid
+                if len(page_updates) < 100 or max_uid is None:
+                    break
+                page_updates = self.notifier.poll_updates(offset=max_uid + 1)
+                if not bool(getattr(self.notifier, "last_poll_succeeded", True)):
+                    return 0
+                total_drained += len(page_updates)
             if max_uid is not None:
                 self.db.set_state("last_tg_offset", str(max_uid))
             self.db.set_state("tg_offset_initialized", "1")
-            if updates:
-                logger.warning("加密全新库首次启动跳过 %d 条历史 Telegram 积压指令", len(updates))
+            if total_drained:
+                logger.warning("加密全新库首次启动跳过 %d 条历史 Telegram 积压指令", total_drained)
             return 0
 
         if not bootstrapped:
@@ -1254,7 +1306,14 @@ def build_crypto_engine(
     db.check_or_bind_runtime_identity(mode=mode, venue="futures", allow_reset=reset_ledger)
     api_key = os.getenv("BINANCE_CRYPTO_API_KEY") or os.getenv("BINANCE_API_KEY", "")
     api_secret = os.getenv("BINANCE_CRYPTO_API_SECRET") or os.getenv("BINANCE_API_SECRET", "")
-    live_client = BinanceFuturesAdapter(api_key=api_key, api_secret=api_secret, proxy_url=proxy, timeout_sec=timeout)
+    live_client = BinanceFuturesAdapter(
+        api_key=api_key,
+        api_secret=api_secret,
+        proxy_url=proxy,
+        timeout_sec=timeout,
+        recv_window=int(exe_cfg.get("recv_window", 10000)),
+        use_algo_conditional=bool(exe_cfg.get("use_algo_conditional", True)),
+    )
     if mode == "paper":
         broker: BrokerAdapter = PaperBrokerAdapter(db, live_client, float(settings["capital"].get("paper_initial_equity", 7000.0)))
     else:
@@ -1274,6 +1333,7 @@ def build_crypto_engine(
     tg_token = os.getenv("TELEGRAM_CRYPTO_BOT_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN", "")
     tg_chat = os.getenv("TELEGRAM_CRYPTO_CHAT_ID") or os.getenv("TELEGRAM_CHAT_ID", "")
     notifier = TelegramNotifier(bot_token=tg_token, chat_id=tg_chat, proxy_url=proxy, timeout_sec=timeout, async_queue=True)
+    atexit.register(notifier.flush)
     return CryptoBotEngine(settings, bench, cn_names, mode, db, broker, notifier)
 
 
@@ -1305,14 +1365,19 @@ def main() -> None:
         print(json.dumps(out, ensure_ascii=False, indent=2))
         return
     if args.job == "scan_4h":
-        print(json.dumps(engine.run_4h_cycle(dry_run=args.dry_run), ensure_ascii=False, indent=2))
+        res = engine.run_4h_cycle(dry_run=args.dry_run)
+        engine.notifier.flush()
+        print(json.dumps(res, ensure_ascii=False, indent=2))
         return
     if args.job == "watchdog":
-        print(json.dumps(engine.run_watchdog(), ensure_ascii=False, indent=2))
+        res = engine.run_watchdog()
+        engine.notifier.flush()
+        print(json.dumps(res, ensure_ascii=False, indent=2))
         return
     if args.job == "monthly_report":
         msg = engine.format_monthly_report()
         engine.notifier.send_message(msg)
+        engine.notifier.flush()
         print(msg)
         return
 

@@ -54,6 +54,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
     """币安普通美股现货 REST API 适配器（强制 tokenize=false，零杠杆，配合客户端 15 秒止损守护）。"""
 
     SPOT_BASE_URL = "https://api.binance.com"
+    USD_CASH_ASSETS = ("USDC", "USDT", "USD", "FDUSD", "BUSD")
 
     def __init__(
         self,
@@ -73,6 +74,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         self.tokenize = bool(tokenize)
         self._time_offset_ms = 0
         self._spec_cache: Dict[str, ContractSpec] = {}
+        self.last_flow_fetch_had_error: bool = False
 
         # 建立内部符号 (NVDAUSDT / BRKBUSDT) <-> 美股现货代码 (NVDA / BRK.B) 双向映射
         self._to_equity: Dict[str, str] = {}
@@ -163,6 +165,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         url = f"{self.SPOT_BASE_URL}{path}?{query}&signature={sig}"
 
         last_err: Optional[Exception] = None
+        max_net_attempts = 1 if method.upper() == "POST" else 3
         for attempt in range(1, 4):
             try:
                 resp = self.session.request(method, url, timeout=self.timeout_sec)
@@ -186,6 +189,8 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 raise
             except Exception as exc:
                 last_err = exc
+                if attempt >= max_net_attempts:
+                    break
                 time.sleep(0.5 * attempt)
         raise RuntimeError(f"币安美股现货签名请求 {method} {path} 失败: {last_err}")
 
@@ -338,8 +343,9 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             wallet_tag = str(r.get("_wallet", "funding"))
             free_v = float(r.get("free", 0.0) or 0.0)
             locked_v = float(r.get("locked", 0.0) or 0.0)
-            tot_v = free_v + locked_v
-            if asset in ("USDC", "USDT", "USD"):
+            freeze_v = float(r.get("freeze", 0.0) or 0.0)
+            tot_v = free_v + locked_v + freeze_v
+            if asset in self.USD_CASH_ASSETS:
                 # 币安普通美股现货实测仅从资金钱包(Funding)扣款，available_balance 严格仅计资金钱包可用现金
                 if wallet_tag == "funding":
                     free_cash += free_v
@@ -365,7 +371,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 if not isinstance(ur, dict):
                     continue
                 u_asset = str(ur.get("asset", "")).upper()
-                if u_asset in ("USDC", "USDT", "USD"):
+                if u_asset in self.USD_CASH_ASSETS:
                     amt = float(ur.get("unsettledBalance", ur.get("amount", ur.get("balance", 0.0))) or 0.0)
                     total_cash += amt
         except Exception as exc:
@@ -388,9 +394,10 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
 
     def get_capital_flows(self, start_time_ms: Optional[int] = None) -> List[Dict]:
         """拉取美股现货子账号官方划转与充提流水（自动忽略资金↔现货同账户互转）。"""
+        self.last_flow_fetch_had_error = False
         if not self.api_key or not self.api_secret:
             return []
-        usd_assets = {"USDT", "USDC", "USD", "BUSD", "FDUSD"}
+        usd_assets = set(self.USD_CASH_ASSETS)
         out: List[Dict] = []
         since = int(start_time_ms) if (start_time_ms and start_time_ms > 0) else None
 
@@ -426,6 +433,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                         }
                     )
         except Exception as exc:
+            self.last_flow_fetch_had_error = True
             logger.warning("读取子账号划转历史失败: %s", exc)
 
         now_ms = int(time.time() * 1000)
@@ -468,13 +476,13 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                         }
                     )
         except Exception as exc:
+            self.last_flow_fetch_had_error = True
             logger.warning("读取充值历史失败: %s", exc)
 
-        # 3) 链上提现记录（纳入在途 0/2/4 与完成 6；退回/取消/失败 1/3/5 仅对已入账的 WD:{id} 生成回冲）
+        # 3) 链上提现记录（纳入在途 0/2/4 与完成 6；退回/取消/失败 1/3/5 仅对已入账的 WD:{id} 生成回冲，统一回看至少 30 天）
         try:
-            params_w: Dict[str, Any] = {"limit": 500}
-            if since:
-                params_w["startTime"] = since
+            w_since = min(since, now_ms - 30 * 86400 * 1000) if since else max(0, now_ms - 30 * 86400 * 1000)
+            params_w: Dict[str, Any] = {"limit": 500, "startTime": max(0, int(w_since))}
             w_rows = self._signed_request("GET", "/sapi/v1/capital/withdraw/history", params_w)
             if isinstance(w_rows, list):
                 for r in w_rows:
@@ -494,7 +502,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                     if amt <= 0:
                         continue
                     apply_ms = _parse_binance_ts_ms(r.get("applyTime") or r.get("completeTime"), now_ms)
-                    comp_ms = _parse_binance_ts_ms(r.get("completeTime") or r.get("applyTime"), now_ms)
+                    comp_ms = _parse_binance_ts_ms(r.get("completeTime") or r.get("updateTime"), now_ms)
                     wid = str(r.get("id") or r.get("txId") or f"{apply_ms}:{amt}")
                     if w_status in (0, 2, 4, 6):
                         out.append(
@@ -520,6 +528,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                             }
                         )
         except Exception as exc:
+            self.last_flow_fetch_had_error = True
             logger.warning("读取提现历史失败: %s", exc)
 
         return out
@@ -808,6 +817,8 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 action="TRAIL_BREACHED_CLOSE",
                 filled_qty=close_res.filled_qty,
                 avg_price=close_res.avg_price,
+                is_partial=close_res.is_partial,
+                requested_qty=close_res.requested_qty,
                 message=f"[美股现货] 实时买一价 {bid1:.2f} 已破新止损 {new_sl:.2f}，立即平仓 ({close_res.message})",
             )
         return ExecutionResult(
@@ -831,6 +842,30 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         if target_qty < spec.min_qty:
             return ExecutionResult(success=False, symbol=symbol, action="EQUITY_CLOSE_SKIP", message="平仓数量低于最小下单量")
 
+        pre_wallet_qty = self._get_funding_symbol_qty(symbol)
+
+        def _reconcile_sold_from_wallet(cur_fq: float, already_accounted: float, px_fallback: float) -> tuple[float, float]:
+            if pre_wallet_qty is None:
+                return cur_fq, px_fallback
+            cur_wq = self._get_funding_symbol_qty(symbol)
+            if cur_wq is None:
+                return cur_fq, px_fallback
+            wallet_sold_total = max(0.0, pre_wallet_qty - cur_wq)
+            unaccounted = max(0.0, wallet_sold_total - (already_accounted + cur_fq))
+            if unaccounted >= max(spec.min_qty, 1e-8):
+                cap_rem = max(0.0, target_qty - (already_accounted + cur_fq))
+                extra = min(unaccounted, cap_rem)
+                if extra >= max(spec.min_qty, 1e-8):
+                    logger.warning(
+                        "[美股现货] %s 查单返回 %.6f 低于钱包扣减 %.6f，按资金钱包差额补记 %.6f 股成交防重卖",
+                        symbol,
+                        cur_fq,
+                        wallet_sold_total - already_accounted,
+                        extra,
+                    )
+                    return cur_fq + extra, px_fallback
+            return cur_fq, px_fallback
+
         bid1, _ = self.get_book_ticker(symbol)
         if rth:
             limit_px = round(bid1 * (1.0 - exit_slippage_pct), 2)
@@ -847,6 +882,8 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             if st != "FILLED":
                 self._cancel_order(oid)
                 _, fq, apx = self._poll_order_detail(oid, timeout_sec=2.0)
+            if fq < target_qty * 0.999:
+                fq, apx = _reconcile_sold_from_wallet(fq, 0.0, apx if apx > 0 else limit_px)
             rem = floor_to_step(target_qty - fq, spec.step_size)
             if self._is_tradable_rem(rem, bid1, spec):
                 m_oid = self._place_equity_order(
@@ -858,6 +895,8 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                     trading_session="RTH",
                 )
                 _, mfq, mapx = self._poll_order_detail(m_oid, timeout_sec=3.5)
+                if mfq < rem * 0.999:
+                    mfq, mapx = _reconcile_sold_from_wallet(mfq, fq, mapx if mapx > 0 else bid1)
                 tot_q = fq + mfq
                 rem_after = floor_to_step(target_qty - tot_q, spec.step_size)
                 avg_px = ((fq * apx) + (mfq * (mapx if mapx > 0 else bid1))) / tot_q if tot_q > 0 else bid1
@@ -911,6 +950,8 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             if st != "FILLED":
                 self._cancel_order(oid)
                 _, fq, apx = self._poll_order_detail(oid, timeout_sec=2.0)
+            if fq < rem * 0.999:
+                fq, apx = _reconcile_sold_from_wallet(fq, filled_total, apx if apx > 0 else limit_px)
             if fq > 0:
                 filled_total += fq
                 weighted += fq * (apx if apx > 0 else limit_px)

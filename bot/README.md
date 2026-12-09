@@ -20,8 +20,9 @@ bot\.venv\Scripts\python.exe -m bot.runner --mode paper --daemon
 
 ## 2. 密钥配置（严禁提交 Git）
 
-- `bot/.env`（主交易容器专用）：`BINANCE_API_KEY`、`BINANCE_API_SECRET`、`TELEGRAM_BOT_TOKEN`、`TELEGRAM_CHAT_ID`
-- `bot/.env.web`（物理隔离只读 Web 看板容器专用，**不含币安密钥**）：`WEB_DASHBOARD_USER`、`WEB_DASHBOARD_PASS`（至少 6 位强密码，未设拒绝启动）
+- `bot/.env`（美股主交易容器专用）：`BINANCE_API_KEY`、`BINANCE_API_SECRET`、`TELEGRAM_BOT_TOKEN`、`TELEGRAM_CHAT_ID`、`TELEGRAM_ALLOWED_USER_IDS`
+- `bot/.env.crypto`（加密主交易容器专用）：`BINANCE_CRYPTO_API_KEY`、`BINANCE_CRYPTO_API_SECRET`、`TELEGRAM_CRYPTO_BOT_TOKEN`、`TELEGRAM_CRYPTO_CHAT_ID`、`TELEGRAM_ALLOWED_USER_IDS`
+- `bot/.env.web`（物理隔离只读 Web 看板容器专用，**不含币安密钥**）：`WEB_DASHBOARD_USER`、`WEB_DASHBOARD_PASS`（至少 6 位强密码且禁止使用默认占位符，绑定 `127.0.0.1:8080` / `127.0.0.1:8081`）
 
 ## 3. 海外 Linux VPS 一键部署
 
@@ -30,4 +31,8 @@ bot\.venv\Scripts\python.exe -m bot.runner --mode paper --daemon
 ```bash
 chmod +x bot/deploy/init_vps.sh && sudo bash bot/deploy/init_vps.sh
 cd bot/deploy && docker compose up -d --build
+# 加密双引擎容器需显式传入 --env-file ../.env.crypto：
+docker compose --env-file ../.env.crypto -f docker-compose.crypto.yml up -d --build
+# 本地通过 SSH 隧道安全打开只读看板（公网 UFW 8080/8081 默认关闭）：
+# ssh -N -L 8080:127.0.0.1:8080 -L 8081:127.0.0.1:8081 <user>@<VPS_IP>
 ```

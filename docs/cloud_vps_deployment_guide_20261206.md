@@ -13,7 +13,7 @@
 | **地域节点** | **日本（东京）首推**，其次 **新加坡** | **严禁选香港、美国、加拿大**（币安合约 API 地域限制） |
 | **规格配置** | **2 核 2G 内存** · 40GB SSD（约 ¥40~60/月） | 足够同时运行美股 + 后续加密两套机器人与只读 Web 看板 |
 | **操作系统** | **Ubuntu 24.04 LTS**（纯净系统镜像） | 不要选带宝塔/WordPress 的臃肿镜像 |
-| **网络与安全组** | 开通固定公网 IP；防火墙仅放行 **TCP 22（SSH）** 与 **TCP 8080（只读看板）** | 8080 端口建议在云控制台进一步限制仅放行你常用 IP（可选） |
+| **网络与安全组** | 开通固定公网 IP；防火墙**仅放行 TCP 22（SSH）**，关闭公网 8080/8081 | 看板默认绑定 `127.0.0.1:8080` / `127.0.0.1:8081`，通过 `ssh -L` 隧道安全访问 |
 
 ---
 
@@ -54,10 +54,10 @@ sudo bash bot/deploy/init_vps.sh
 ```bash
 cd ~/SOP_Trading_Workspace
 
-# 1. 填入币安子账号 API 与你已创建好的 Telegram Bot Token / Chat ID
+# 1. 填入币安子账号 API、Telegram Bot Token / Chat ID 与 TELEGRAM_ALLOWED_USER_IDS
 nano bot/.env
 
-# 2. 为只读 Web 看板设置至少 12 位强密码（该容器不加载币安密钥，物理只读隔离）
+# 2. 为只读 Web 看板设置至少 12 位强密码（该容器不加载币安密钥，非 root 10001:10001 + 127.0.0.1 隔离）
 nano bot/.env.web
 
 # 3. 确认 settings.yaml 处于 paper 纸面模式且 proxy_url 为空 ""
@@ -72,7 +72,7 @@ cat bot/config/settings.yaml | grep -E "mode:|proxy_url:|capital_cap_usdt:"
 
 ```bash
 cd ~/SOP_Trading_Workspace/bot/deploy
-docker compose run --rm sop-us-v4-bot python -m bot.runner --job inspect_binance
+docker compose run --rm sop-us-v4-bot python -m bot.runner --job inspect_equity
 ```
 
 输出会同步保存到 `bot/data/binance_inspect_latest.json`，重点核对 `online=true`、`liq_ok=true`、`compat_1k=true` 的标的清单。
@@ -84,6 +84,8 @@ docker compose run --rm sop-us-v4-bot python -m bot.runner --job inspect_binance
 ```bash
 cd ~/SOP_Trading_Workspace/bot/deploy
 docker compose up -d --build
+# 若同时启用加密双引擎，请显式指定 --env-file ../.env.crypto：
+docker compose --env-file ../.env.crypto -f docker-compose.crypto.yml up -d --build
 
 # 查看主机器人与只读看板日志
 docker logs -f sop-us-v4-bot
@@ -91,8 +93,8 @@ docker logs -f sop-us-v4-bot
 
 | 灰度阶段 | 建议时长 | `settings.yaml` 设置 | 验收标准（全部达标才进下一阶段） |
 | :--- | :---: | :--- | :--- |
-| **1. 纸面模拟 (`paper`)** | 3~5 个交易日 | `mode: "paper"` | ① 手机 Telegram 正常收 `16:05` 战报并能响应 `/status` `/positions` `/pause` `/resume`；② 浏览器打开 `http://<VPS_IP>:8080` 输入账号密码可正常看只读看板；③ 无任何报错与漏调度 |
-| **2. 半自动实盘 (`semi_auto`)** | 1~2 周 | `mode: "semi_auto"` · `capital_cap_usdt: 1000.0` | ① 收盘后收到 Telegram 内联审批卡片，点击「✅ 确认下单」后 `09:32` 精准成交；② 币安 App 核对已同步挂出原生 `STOP_MARKET` 止损单（引擎 B 同步挂出 `2.5R` 止盈单）；③ 引擎 A 追踪上移原子改单无报错 |
-| **3. 全自动实盘 (`live`)** | 持续运行 | `mode: "live"` · `capital_cap_usdt: 1000.0` | 连续 2 周全自动零异常后，按需把 `capital_cap_usdt` 逐步上调至 `5000.0` / `10000.0` |
+| **1. 纸面模拟 (`paper`)** | 3~5 个交易日 | `mode: "paper"` | ① 手机 Telegram 正常收 `16:05` 战报并能响应 `/status` `/positions` `/pause` `/resume`；② 本地 `ssh -L 8080:127.0.0.1:8080` 打开 `http://127.0.0.1:8080` 输入账号密码可正常看只读看板；③ 无任何报错与漏调度 |
+| **2. 半自动实盘 (`semi_auto`)** | 1~2 周 | `mode: "semi_auto"` · `capital_cap_usdt: 0.0`（全额复利，或先小额封顶 `1000.0`） | ① 收盘后收到 Telegram 内联审批卡片，点击「✅ 确认下单」后 `09:32` 精准成交；② 美股现货核对已启用 15s 客户端实时止损守护，加密永续核对已挂出 Algo 条件单；③ 引擎 A 追踪上移与 `QQQ` 核卫联动无报错 |
+| **3. 全自动实盘 (`live`)** | 持续运行 | `mode: "live"` · `capital_cap_usdt: 0.0` | 连续 2 周全自动零异常后，按需把小额资金扩仓至目标规模并持续全额自动复利 |
 
 > 每次修改 `bot/config/settings.yaml` 后，只需执行 `docker compose restart sop-us-v4-bot` 即可秒级生效。

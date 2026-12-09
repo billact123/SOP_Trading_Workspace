@@ -49,6 +49,7 @@ class TelegramNotifier:
             raw_uids = os.getenv("TELEGRAM_ALLOWED_USER_IDS", "")
             self.allowed_user_ids = {x.strip() for x in raw_uids.split(",") if x.strip()}
         self.last_seen_update_id: Optional[int] = None
+        self.last_poll_succeeded: bool = True
         self._async_queue = bool(async_queue)
         self._send_q: "queue.Queue[tuple[str, Optional[Dict]]]" = queue.Queue(maxsize=200)
         self._q_lock = threading.Lock()
@@ -81,8 +82,12 @@ class TelegramNotifier:
     def flush(self, timeout: float = 5.0) -> None:
         if self._worker_started:
             deadline = time.time() + timeout
-            while not self._send_q.empty() and time.time() < deadline:
-                time.sleep(0.05)
+            with self._send_q.all_tasks_done:
+                while self._send_q.unfinished_tasks > 0:
+                    rem = deadline - time.time()
+                    if rem <= 0:
+                        break
+                    self._send_q.all_tasks_done.wait(timeout=min(0.1, rem))
 
     def _redact(self, text: str) -> str:
         """脱敏日志中的 Bot Token，避免异常输出泄露密钥。"""
@@ -201,6 +206,7 @@ class TelegramNotifier:
     def poll_updates(self, offset: Optional[int] = None) -> List[Dict]:
         """拉取白名单用户发送的远程控制指令（/status /positions /pause /resume）或审批回调。"""
         if not self.enabled:
+            self.last_poll_succeeded = True
             return []
         url = f"https://api.telegram.org/bot{self.bot_token}/getUpdates"
         params: Dict = {"timeout": 1}
@@ -210,6 +216,7 @@ class TelegramNotifier:
             resp = self.session.get(url, params=params, timeout=self.timeout_sec)
             resp.raise_for_status()
             rows = resp.json().get("result", [])
+            self.last_poll_succeeded = True
             allowed = []
             for r in rows:
                 uid = r.get("update_id")
@@ -236,12 +243,13 @@ class TelegramNotifier:
                     if cid_num <= 0:
                         logger.warning("安全拦截：未配置 TELEGRAM_ALLOWED_USER_IDS，拒绝群聊/频道控制指令 (chat_id=%s)", cid)
                         continue
-                    if from_id and from_id != cid:
+                    if (not from_id) or from_id != cid:
                         logger.warning("安全拦截：私聊发信人 from.id=%s 与 chat_id=%s 不一致", from_id, cid)
                         continue
                 allowed.append(r)
             return allowed
         except Exception as exc:
+            self.last_poll_succeeded = False
             logger.warning("拉取 Telegram 指令失败: %s", self._redact(str(exc)))
             return []
 

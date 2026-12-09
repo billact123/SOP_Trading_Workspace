@@ -39,6 +39,7 @@ class NavStatus:
     new_flows: List[Dict[str, Any]] = field(default_factory=list)
     new_funding_count: int = 0
     residual_alerted: bool = False
+    flow_sync_degraded: bool = False
 
 
 def _now_ms() -> int:
@@ -71,25 +72,54 @@ def sync_capital_and_nav(
 
         raw_flows: List[Dict[str, Any]] = []
         raw_fund: List[Dict[str, Any]] = []
+        flow_sync_degraded = False
         if mode != "paper":
             # 先拉外部流水再取净值快照，消除“余额先变、流水未到”导致的假亏损/假收益瞬时错位
             lookback_ms = 48 * 3600 * 1000
             pre_now_ms = _now_ms()
             query_since_ms = max(0, prev_last_sync_ms - lookback_ms) if prev_last_sync_ms > 0 else max(0, pre_now_ms - lookback_ms)
-            try:
-                raw_flows = broker.get_capital_flows(start_time_ms=query_since_ms) or []
-            except Exception as exc:
-                logger.warning("拉取外部出入金流水失败: %s", exc)
-                raw_flows = []
-            try:
-                raw_fund = broker.get_funding_income(start_time_ms=query_since_ms) or []
-            except Exception as exc:
-                logger.warning("拉取资金费流水失败: %s", exc)
-                raw_fund = []
+            if hasattr(broker, "get_capital_flows"):
+                if hasattr(broker, "last_flow_fetch_had_error"):
+                    broker.last_flow_fetch_had_error = False
+                try:
+                    raw_flows = broker.get_capital_flows(start_time_ms=query_since_ms) or []
+                    if bool(getattr(broker, "last_flow_fetch_had_error", False)):
+                        flow_sync_degraded = True
+                except Exception as exc:
+                    logger.warning("拉取外部出入金流水失败（降级保护，本轮禁更 peak_nav 与禁触发熔断）: %s", exc)
+                    raw_flows = []
+                    flow_sync_degraded = True
+            if hasattr(broker, "get_funding_income"):
+                try:
+                    raw_fund = broker.get_funding_income(start_time_ms=query_since_ms) or []
+                except Exception as exc:
+                    logger.warning("拉取资金费流水失败: %s", exc)
+                    raw_fund = []
 
         acc = broker.get_account_snapshot()
         cur_eq = float(acc.total_margin_balance)
         now_ms = _now_ms()
+
+        if (not was_initialized) and flow_sync_degraded and mode != "paper":
+            eff_eq_tmp = min(cur_eq, capital_cap_usdt) if (capital_cap_usdt and capital_cap_usdt > 0) else cur_eq
+            sh_tmp = cur_eq if cur_eq > 0 else 0.0
+            logger.warning("首次净值建账期间外部流水拉取异常，暂不锁定 nav_initialized，待下轮清洁同步后建账")
+            return NavStatus(
+                real_equity=cur_eq,
+                effective_equity=eff_eq_tmp,
+                nav=1.0,
+                peak_nav=1.0,
+                eq_peak_adjusted=cur_eq,
+                shares=sh_tmp,
+                net_principal=sh_tmp,
+                cum_strategy_pnl=0.0,
+                dd_pct=0.0,
+                tripped=False,
+                new_flows=[],
+                new_funding_count=0,
+                residual_alerted=False,
+                flow_sync_degraded=True,
+            )
 
         st = db.ensure_nav_initialized(cur_eq, now_ms=now_ms)
         just_initialized = (not was_initialized) and (db.get_state("nav_initialized", "") == "1")
@@ -123,8 +153,8 @@ def sync_capital_and_nav(
                     continue
 
                 ts_f = int(f.get("ts_ms") or now_ms)
-                # P0-1 纪元边界：建账当轮或建账时刻之前的历史流水仅作基线归档防重，绝不重复份额化
-                if just_initialized or (nav_init_ms > 0 and ts_f < nav_init_ms):
+                # P0-1 纪元边界：建账当轮或建账时刻及之前的历史流水仅作基线归档防重，绝不重复份额化
+                if just_initialized or (nav_init_ms > 0 and ts_f <= nav_init_ms):
                     ts_iso, flow_date = _ms_to_iso(ts_f)
                     direction = "DEPOSIT" if amt_f > 0 else "WITHDRAW"
                     baseline_flows_to_commit.append(
@@ -210,8 +240,8 @@ def sync_capital_and_nav(
                 ):
                     new_funding_count += 1
 
-            # 3) 空仓残差异常检测兜底（仅当无官方流水捕获、且全空仓净值出现显著跳变时提醒）
-            if (not fresh_flows) and (not manual_bindings) and (not just_initialized) and prev_eq > 0 and cur_eq > 0:
+            # 3) 空仓残差异常检测兜底（仅当无官方流水捕获、流水分片清洁且全空仓净值显著跳变时提醒）
+            if (not flow_sync_degraded) and (not fresh_flows) and (not manual_bindings) and (not just_initialized) and prev_eq > 0 and cur_eq > 0:
                 open_local = db.get_open_positions()
                 if acc.open_positions_count == 0 and len(open_local) == 0:
                     last_iso = _ms_to_iso(max(0, last_sync_ms))[0] if last_sync_ms > 0 else ""
@@ -248,13 +278,25 @@ def sync_capital_and_nav(
                                     f"若为手动充提/划转，请发送 <code>{act_hint}</code> 校准份额净值与月报。"
                                 )
 
-        cur_nav = (cur_eq / shares) if (shares > 0 and cur_eq > 0) else 1.0
-        if cur_nav > peak_nav:
+        open_cnt = int(getattr(acc, "open_positions_count", 0) or 0)
+        if shares > 0 and cur_eq > 0:
+            cur_nav = cur_eq / shares
+        elif shares > 0 and cur_eq <= 0 and open_cnt == 0:
+            # 空仓全额提现或余额清零时保留上一净值，防止 cur_nav 跳变 1.0 或误触发熔断
+            cur_nav = last_nav
+        elif shares > 0 and cur_eq <= 0:
+            cur_nav = 0.0
+        else:
+            cur_nav = 1.0
+        if cur_nav > peak_nav and not flow_sync_degraded:
             peak_nav = cur_nav
         tripped, dd = check_drawdown_breaker(cur_nav, peak_nav, max_dd_breaker_pct)
+        if flow_sync_degraded or (shares > 0 and cur_eq <= 0 and open_cnt == 0):
+            tripped = False
         eq_peak_adjusted = peak_nav * shares if shares > 0 else cur_eq
         eff_eq = min(cur_eq, capital_cap_usdt) if (capital_cap_usdt and capital_cap_usdt > 0) else cur_eq
 
+        sync_ms_to_save: Optional[int] = None if flow_sync_degraded else now_ms
         all_flows_to_commit = baseline_flows_to_commit + unitized_flows_to_commit
         if hasattr(db, "save_nav_state_atomic"):
             committed = db.save_nav_state_atomic(
@@ -262,7 +304,7 @@ def sync_capital_and_nav(
                 peak_nav=peak_nav,
                 net_principal=net_principal,
                 last_equity=cur_eq,
-                last_sync_ms=now_ms,
+                last_sync_ms=sync_ms_to_save,
                 peak_equity=eq_peak_adjusted,
                 flows_to_insert=all_flows_to_commit,
                 manual_bindings=manual_bindings,
@@ -286,7 +328,7 @@ def sync_capital_and_nav(
                 peak_nav=peak_nav,
                 net_principal=net_principal,
                 last_equity=cur_eq,
-                last_sync_ms=now_ms,
+                last_sync_ms=sync_ms_to_save,
             )
             db.set_state("peak_equity", f"{eq_peak_adjusted:.6f}")
 
@@ -321,6 +363,7 @@ def sync_capital_and_nav(
         new_flows=new_flows,
         new_funding_count=new_funding_count,
         residual_alerted=residual_alerted,
+        flow_sync_degraded=flow_sync_degraded,
     )
 
 
@@ -349,14 +392,15 @@ def apply_manual_capital_flow(
                     f"48小时内已存在相似官方流水 ({dup['external_id']} {float(dup['amount_usdt']):+.2f}U @ {dup['flow_date']})，请勿重复手工登记"
                 )
 
+        was_init = db.get_state("nav_initialized", "") == "1"
         acc_before = broker.get_account_snapshot()
         eq_cur = float(acc_before.total_margin_balance)
-        st = db.ensure_nav_initialized(eq_cur, now_ms=now_ms)
-        shares = float(st["shares"])
-        peak_nav = float(st["peak_nav"])
-        net_principal = float(st["net_principal"])
 
         if mode == "paper":
+            st = db.ensure_nav_initialized(eq_cur, now_ms=now_ms)
+            shares = float(st["shares"])
+            peak_nav = float(st["peak_nav"])
+            net_principal = float(st["net_principal"])
             if eq_cur + amt <= 0:
                 raise ValueError(f"提现金额 {abs(amt):.2f}U 超过当前模拟净值 {eq_cur:.2f}U")
             eq_before = eq_cur
@@ -364,16 +408,47 @@ def apply_manual_capital_flow(
             if hasattr(broker, "adjust_wallet_balance"):
                 broker.adjust_wallet_balance(amt)
             eq_after = float(broker.get_account_snapshot().total_margin_balance)
+            shares_delta = amt / nav_before if nav_before > 0 else amt
+            new_shares = max(1e-8, shares + shares_delta)
+            new_principal = net_principal + amt
         else:
-            eq_before = eq_cur - amt
-            if eq_before <= 0:
-                raise ValueError("扣除该笔金额后变动前净值 <= 0，请核实输入金额")
-            nav_before = (eq_before / shares) if shares > 0 else 1.0
-            eq_after = eq_cur
+            if not was_init:
+                if amt <= 0:
+                    raise ValueError("账户尚未完成首次净值建账，请先运行一次巡检同步后再登记提现")
+                if eq_cur - amt <= 1e-8:
+                    # 全新账户首次入金即已体现在 eq_cur 中：直接以 eq_cur 建账（shares_delta=0 避免双倍份额）
+                    st = db.ensure_nav_initialized(eq_cur, now_ms=now_ms)
+                    nav_before = 1.0
+                    eq_after = eq_cur
+                    shares_delta = 0.0
+                    new_shares = float(st["shares"])
+                    peak_nav = float(st["peak_nav"])
+                    new_principal = float(st["net_principal"])
+                else:
+                    eq_before = eq_cur - amt
+                    st = db.ensure_nav_initialized(eq_before, now_ms=now_ms)
+                    shares = float(st["shares"])
+                    peak_nav = float(st["peak_nav"])
+                    net_principal = float(st["net_principal"])
+                    nav_before = (eq_before / shares) if shares > 0 else 1.0
+                    eq_after = eq_cur
+                    shares_delta = amt / nav_before if nav_before > 0 else amt
+                    new_shares = max(1e-8, shares + shares_delta)
+                    new_principal = net_principal + amt
+            else:
+                st = db.ensure_nav_initialized(eq_cur, now_ms=now_ms)
+                shares = float(st["shares"])
+                peak_nav = float(st["peak_nav"])
+                net_principal = float(st["net_principal"])
+                eq_before = eq_cur - amt
+                if eq_before <= 0:
+                    raise ValueError("扣除该笔金额后变动前净值 <= 0，请核实输入金额")
+                nav_before = (eq_before / shares) if shares > 0 else 1.0
+                eq_after = eq_cur
+                shares_delta = amt / nav_before if nav_before > 0 else amt
+                new_shares = max(1e-8, shares + shares_delta)
+                new_principal = net_principal + amt
 
-        shares_delta = amt / nav_before if nav_before > 0 else amt
-        new_shares = max(1e-8, shares + shares_delta)
-        new_principal = net_principal + amt
         cur_nav = eq_after / new_shares if new_shares > 0 else 1.0
         if cur_nav > peak_nav:
             peak_nav = cur_nav

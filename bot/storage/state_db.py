@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -14,6 +14,16 @@ from bot.core.models import PositionRecord, SignalCandidate
 
 def _utc_now() -> str:
     return datetime.now(tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class _AutoClosingConnection(sqlite3.Connection):
+    """离开 with 上下文时保留 SQLite 自动提交/回滚语义并强制 close() 释放句柄。"""
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        try:
+            return super().__exit__(exc_type, exc_val, exc_tb)
+        finally:
+            self.close()
 
 
 class StateDB:
@@ -46,7 +56,7 @@ class StateDB:
                 self._keepalive_conn = None
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(str(self.db_path), timeout=15.0)
+        conn = sqlite3.connect(str(self.db_path), timeout=15.0, factory=_AutoClosingConnection)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA journal_mode=WAL;")
         conn.execute("PRAGMA foreign_keys=ON;")
@@ -206,6 +216,35 @@ class StateDB:
             if "matched_external_id" not in flow_cols:
                 conn.execute("ALTER TABLE capital_flows ADD COLUMN matched_external_id TEXT NOT NULL DEFAULT ''")
         self._backfill_legacy_nav_if_needed()
+        self._ensure_legacy_nav_init_ms()
+
+    def _ensure_legacy_nav_init_ms(self) -> None:
+        """存量升级兜底：若已标记 nav_initialized=1 但缺少 nav_init_ms，按最早快照或建账时间戳补齐。"""
+        if self.get_state("nav_initialized", "") != "1":
+            return
+        cur_init = int(float(self.get_state("nav_init_ms", "0") or 0))
+        if cur_init > 0:
+            return
+        derived_ms: Optional[int] = None
+        with self._connect() as conn:
+            row_eq = conn.execute(
+                "SELECT ts FROM equity_snapshots WHERE real_equity > 0 ORDER BY id ASC LIMIT 1"
+            ).fetchone()
+            ts_cand = str(row_eq["ts"]) if (row_eq and row_eq["ts"]) else ""
+            if not ts_cand:
+                row_st = conn.execute(
+                    "SELECT updated_at FROM bot_state WHERE key IN ('nav_initialized', 'nav_shares') ORDER BY updated_at ASC LIMIT 1"
+                ).fetchone()
+                ts_cand = str(row_st["updated_at"]) if (row_st and row_st["updated_at"]) else ""
+            if ts_cand:
+                try:
+                    dt = datetime.strptime(ts_cand, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+                    derived_ms = int(dt.timestamp() * 1000)
+                except Exception:
+                    derived_ms = None
+        if not derived_ms or derived_ms <= 0:
+            derived_ms = int(datetime.now(tz=timezone.utc).timestamp() * 1000)
+        self.set_state("nav_init_ms", str(derived_ms))
 
     def _backfill_legacy_nav_if_needed(self) -> None:
         """存量旧库升级自愈：按最早快照锚定真实本金并逐条回填历史 NAV 与回撤。"""
@@ -476,12 +515,13 @@ class StateDB:
                         f"模式隔离拦截：当前数据库已绑定 ledger_group={effective_cur_group}(mode={cur_mode})/venue={cur_venue}，"
                         f"拒绝直接以 mode={mode_n}/venue={venue_n} 启动！请更换独立数据库文件，或显式传入 --reset-ledger 重置账本。"
                     )
-                open_pos = self.get_open_positions()
-                if open_pos:
-                    syms = ",".join(sorted(open_pos.keys()))
-                    raise RuntimeError(
-                        f"安全拦截：检测到存在未平仓持仓 ({syms})，拒绝执行 --reset-ledger 清空账本！请先全部平仓后再重置。"
-                    )
+                if effective_cur_group == "real":
+                    open_pos = self.get_open_positions()
+                    if open_pos:
+                        syms = ",".join(sorted(open_pos.keys()))
+                        raise RuntimeError(
+                            f"安全拦截：检测到存在未平仓持仓 ({syms})，拒绝执行 --reset-ledger 清空账本！请先全部平仓后再重置。"
+                        )
                 if self.db_path.exists():
                     bak = self.db_path.with_suffix(f".bak_{datetime.now(tz=timezone.utc).strftime('%Y%m%d_%H%M%S')}.db")
                     self.backup_to(bak)
@@ -489,7 +529,7 @@ class StateDB:
                     for tbl in ("positions", "pending_signals", "equity_snapshots", "capital_flows", "funding_income", "trade_history", "execution_fills"):
                         conn.execute(f"DELETE FROM {tbl}")
                     conn.execute(
-                        "DELETE FROM bot_state WHERE key LIKE 'nav_%' OR key IN ('peak_equity','paused','breaker_latched','breaker_core_done','paper_wallet_balance','last_post_close_date','last_market_open_date','crypto_last_4h_bar_ms')"
+                        "DELETE FROM bot_state WHERE key LIKE 'nav_%' OR key IN ('peak_equity','paused','breaker_latched','breaker_core_done','paper_wallet_balance','last_post_close_date','last_market_open_date','crypto_last_4h_bar_ms','crypto_last_sig_ms_json','us_last_sig_dates_json','pending_resume_json','pending_flatten_json')"
                     )
             self.set_state("runtime_mode", mode_n)
             self.set_state("runtime_venue", venue_n)
@@ -565,7 +605,13 @@ class StateDB:
             rows = conn.execute(
                 """
                 SELECT id, ts, flow_date, amount_usdt, source, external_id, note FROM capital_flows
-                WHERE source != 'MANUAL' AND direction = ?
+                WHERE source != 'MANUAL'
+                  AND direction = ?
+                  AND COALESCE(note, '') != 'BASELINE_PRE_INIT'
+                  AND external_id NOT IN (
+                      SELECT matched_external_id FROM capital_flows
+                      WHERE COALESCE(matched_external_id, '') != ''
+                  )
                 ORDER BY id DESC LIMIT 200
                 """,
                 (direction,),
@@ -685,6 +731,7 @@ class StateDB:
                 pending_exit_reason=r["pending_exit_reason"],
                 status=r["status"],
                 direction=int(r["direction"]) if "direction" in r.keys() else 1,
+                created_at=str(r["created_at"]) if ("created_at" in r.keys() and r["created_at"]) else "",
             )
         return res
 
@@ -889,6 +936,22 @@ class StateDB:
             )
             return cur.rowcount > 0
 
+    def expire_stale_pending_signals(self, timeout_minutes: int = 30) -> int:
+        """将超过审批时限的 PENDING_APPROVAL 信号自动标记为 EXPIRED/SKIPPED，防止陈旧队列堆积。"""
+        cutoff = (datetime.now(tz=timezone.utc) - timedelta(minutes=max(1, int(timeout_minutes)))).strftime("%Y-%m-%dT%H:%M:%SZ")
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                UPDATE pending_signals
+                SET status = 'SKIPPED',
+                    approval_status = 'EXPIRED',
+                    reason = CASE WHEN COALESCE(reason, '') = '' THEN '半自动审批超时自动过期' ELSE reason END
+                WHERE status = 'PENDING' AND approval_status = 'PENDING_APPROVAL' AND created_at < ?
+                """,
+                (cutoff,),
+            )
+            return int(cur.rowcount or 0)
+
     def get_pending_signal_by_id(self, sig_id: int) -> Optional[Dict[str, Any]]:
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM pending_signals WHERE id = ?", (sig_id,)).fetchone()
@@ -997,10 +1060,16 @@ class StateDB:
                 "SELECT * FROM equity_snapshots WHERE ts < ? ORDER BY ts DESC, id DESC LIMIT 1",
                 (f"{ym}-01T00:00:00Z",),
             ).fetchone()
-            flow_rows = conn.execute(
-                "SELECT * FROM capital_flows WHERE flow_date LIKE ? AND COALESCE(note, '') != 'BASELINE_PRE_INIT' ORDER BY id ASC",
-                (like_pat,),
-            ).fetchall()
+            if eq_rows and prev_eq_row is not None:
+                flow_rows = conn.execute(
+                    "SELECT * FROM capital_flows WHERE ts > ? AND ts <= ? AND COALESCE(note, '') != 'BASELINE_PRE_INIT' ORDER BY id ASC",
+                    (str(prev_eq_row["ts"]), str(eq_rows[-1]["ts"])),
+                ).fetchall()
+            else:
+                flow_rows = conn.execute(
+                    "SELECT * FROM capital_flows WHERE flow_date LIKE ? AND COALESCE(note, '') != 'BASELINE_PRE_INIT' ORDER BY id ASC",
+                    (like_pat,),
+                ).fetchall()
             fund_rows = conn.execute(
                 "SELECT * FROM funding_income WHERE income_date LIKE ? ORDER BY id ASC", (like_pat,)
             ).fetchall()
@@ -1059,7 +1128,10 @@ class StateDB:
 
         total_equity_change_usdt = (end_eq - start_eq) if eq_rows else (net_flow_usdt + net_pnl + real_funding_income_usdt)
         total_equity_change_pct = ((total_equity_change_usdt / start_eq) * 100.0) if start_eq > 0 else 0.0
-        strategy_pnl_usdt = (end_eq - start_eq - net_flow_usdt) if eq_rows else (net_pnl + real_funding_income_usdt)
+        start_np = float(anchor_row["net_principal"] or 0.0) if (anchor_row is not None and "net_principal" in anchor_row.keys()) else 0.0
+        end_np = float(eq_rows[-1]["net_principal"] or 0.0) if (eq_rows and "net_principal" in eq_rows[-1].keys()) else 0.0
+        effective_net_flow = (end_np - start_np) if (eq_rows and start_np > 0 and end_np > 0) else net_flow_usdt
+        strategy_pnl_usdt = (end_eq - start_eq - effective_net_flow) if eq_rows else (net_pnl + real_funding_income_usdt)
         flow_pct_of_start = ((net_flow_usdt / start_eq) * 100.0) if start_eq > 0 else 0.0
         strategy_pnl_pct_of_start = ((strategy_pnl_usdt / start_eq) * 100.0) if start_eq > 0 else 0.0
 

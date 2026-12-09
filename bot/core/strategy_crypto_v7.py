@@ -271,7 +271,15 @@ def aggregate_utc_daily(bars_4h: List[Bar4H]) -> List[Bar4H]:
 class CoinPrecomputed:
     """单币种 4H + 严格因果已收盘 UTC 日线指标预计算容器。"""
 
-    def __init__(self, sym: str, bars_4h: List[Bar4H], btc_1d: List[Bar4H]) -> None:
+    def __init__(
+        self,
+        sym: str,
+        bars_4h: List[Bar4H],
+        btc_1d: List[Bar4H],
+        bb_len: int = 20,
+        rsi_len: int = 7,
+        dc_len: int = 40,
+    ) -> None:
         self.sym = sym
         self.b4h = bars_4h
         self.b1d = aggregate_utc_daily(bars_4h)
@@ -299,12 +307,12 @@ class CoinPrecomputed:
         self.idx4h = {b.open_time_ms: i for i, b in enumerate(bars_4h)}
         self.h_e200 = _ema(hc, 200)
         self.h_atr14 = _atr(bars_4h, 14)
-        self.h_bb_m = _sma(hc, 20)
-        self.h_bb_s = _stdev_pop(hc, 20)
-        self.h_rsi7 = _rsi(hc, 7)
+        self.h_bb_m = _sma(hc, max(2, int(bb_len)))
+        self.h_bb_s = _stdev_pop(hc, max(2, int(bb_len)))
+        self.h_rsi7 = _rsi(hc, max(2, int(rsi_len)))
         self.h_vol_sma20 = _sma(hv, 20)
-        self.hh40 = _highest_prev(hh, 40)
-        self.ll40 = _lowest_prev(hl, 40)
+        self.hh40 = _highest_prev(hh, max(2, int(dc_len)))
+        self.ll40 = _lowest_prev(hl, max(2, int(dc_len)))
 
         self.h_day_ready = [False] * n
         self.h_day_bull = [False] * n
@@ -333,8 +341,11 @@ class StrategyCryptoV7:
         self.max_slots = int(c.get("max_slots", 3))
         self.cooldown_bars = int(c.get("cooldown_bars", 4))
         self.block_weekend_utc = bool(c.get("block_weekend_utc", True))
+        self.bb_len = int(c.get("bb_len", 20))
         self.bb_mult = float(c.get("bb_mult", 1.8))
         self.bb_expand_ratio = float(c.get("bb_expand_ratio", 1.6))
+        self.rsi_len = int(c.get("rsi_len", 7))
+        self.dc_len = int(c.get("dc_len", 40))
         self.max_body_atr = float(c.get("max_body_atr", 2.2))
         self.daily_adx_min = float(c.get("daily_adx_min", 25.0))
         self.v6_sl_atr = float(c.get("v6_sl_atr", 2.0))
@@ -381,9 +392,9 @@ class StrategyCryptoV7:
         for sym, b4h in bars_by_sym.items():
             if len(b4h) < 50:
                 continue
-            cd = CoinPrecomputed(sym, b4h, btc_1d)
-            bi = cd.idx4h.get(bar_open_ms, len(b4h) - 1)
-            if bi < 1:
+            cd = CoinPrecomputed(sym, b4h, btc_1d, bb_len=self.bb_len, rsi_len=self.rsi_len, dc_len=self.dc_len)
+            bi = cd.idx4h.get(bar_open_ms)
+            if bi is None or bi < 1:
                 continue
             bar = cd.b4h[bi]
             atr = cd.h_atr14[bi]

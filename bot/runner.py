@@ -116,7 +116,11 @@ class SopBotEngine:
         self.notifier = notifier
         scfg = dict(settings.get("strategy_us_v4") or settings.get("strategy_us_v3b") or {})
         self.core_cfg = settings.get("core_sweep") or {}
-        if bool(self.core_cfg.get("enabled", False)) and not scfg.get("core_symbol"):
+        if (
+            bool(self.core_cfg.get("enabled", False))
+            and (not getattr(broker, "supports_native_stop_loss", True))
+            and not scfg.get("core_symbol")
+        ):
             scfg["core_symbol"] = str(self.core_cfg.get("symbol", "QQQUSDT")).strip().upper()
         self.strategy_cfg = scfg
         self.strategy = StrategyUsV4(scfg) if "strategy_us_v4" in settings else StrategyUsV3B(scfg)
@@ -165,6 +169,19 @@ class SopBotEngine:
         return bool(self.core_cfg.get("enabled", False)) and (
             not getattr(self.broker, "supports_native_stop_loss", True)
         )
+
+    def _load_last_sig_dates(self) -> Dict[str, str]:
+        raw = self.db.get_state("us_last_sig_dates_json", "")
+        if not raw:
+            return {}
+        try:
+            data = json.loads(raw)
+            return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+
+    def _save_last_sig_dates(self, m: Dict[str, str]) -> None:
+        self.db.set_state("us_last_sig_dates_json", json.dumps(m, ensure_ascii=False))
 
     def _core_symbol(self) -> str:
         return str(self.core_cfg.get("symbol", "QQQUSDT")).strip().upper()
@@ -303,6 +320,10 @@ class SopBotEngine:
     def _rebalance_core_sweep(self, exec_date: str, dry_run: bool, allow_buy: bool = True) -> Dict:
         """核卫闲钱动态扫入再平衡（严格零杠杆 + 宏观三态系数 + 5% 调仓死区）。"""
         core_sym = self._core_symbol()
+        macro_raw = self.db.get_state("last_macro_json", "").strip()
+        breaker_active = self.db.get_state("breaker_latched", "0") == "1"
+        if (not macro_raw) and (not breaker_active):
+            return {"action": "SKIP_MACRO_UNINITIALIZED", "symbol": core_sym}
         regime, shield_frac = self._get_core_shield_frac()
         open_pos = self.db.get_open_positions()
         core_pos = open_pos.get(core_sym)
@@ -527,7 +548,14 @@ class SopBotEngine:
                         spec = specs.get(sym)
                         if not spec:
                             continue
-                        res = self.broker.close_position_protective(sym, pos.qty, spec, exit_slip)
+                        try:
+                            res = self.broker.close_position_protective(sym, pos.qty, spec, exit_slip)
+                        except Exception as exc:
+                            logger.error("15s 止损守护平仓异常(%s): %s", sym, exc)
+                            self.notifier.send_message(
+                                f"⚠️ <b>[15s止损守护平仓异常] {sym}</b>: {html.escape(str(exc)[:180])}"
+                            )
+                            continue
                         if res.success and res.filled_qty > 0:
                             fully_closed, filled_q, net_r = self._apply_close_fill_to_position(
                                 pos, res, spec, today_str, bid1, "客户端实时止损触发"
@@ -552,7 +580,11 @@ class SopBotEngine:
                     spec = specs.get(sym)
                     if not spec:
                         continue
-                    res = self.broker.close_position_protective(sym, pos.qty, spec, exit_slip)
+                    try:
+                        res = self.broker.close_position_protective(sym, pos.qty, spec, exit_slip)
+                    except Exception as exc:
+                        logger.error("15s 止盈守护平仓异常(%s): %s", sym, exc)
+                        continue
                     if res.success and res.filled_qty > 0:
                         fully_closed, filled_q, net_r = self._apply_close_fill_to_position(
                             pos, res, spec, today_str, bid1, "模拟盘引擎B止盈触发"
@@ -619,7 +651,13 @@ class SopBotEngine:
                 self._missing_pos_ticks.pop(sym, None)
                 self.broker.cancel_all_orders(sym)
                 since_ms = int((time.time() - 7200) * 1000)
-                if pos.entry_date:
+                if getattr(pos, "created_at", ""):
+                    try:
+                        dt_cr = datetime.strptime(str(pos.created_at)[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
+                        since_ms = max(int(dt_cr.timestamp() * 1000) - 2000, int((time.time() - 7 * 86400) * 1000))
+                    except Exception:
+                        pass
+                elif pos.entry_date:
                     try:
                         dt_ent = datetime.strptime(str(pos.entry_date)[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
                         since_ms = max(int(dt_ent.timestamp() * 1000), int((time.time() - 7 * 86400) * 1000))
@@ -701,24 +739,13 @@ class SopBotEngine:
                                 )
 
             try:
-                acc = self.broker.get_account_snapshot()
                 nav_st = self._sync_nav_status(notify_flows=True)
+                acc = self.broker.get_account_snapshot()
             except Exception as exc:
                 logger.error("美股看门狗读取账户净值/报价异常，跳过本次净值快照以防误触熔断: %s", exc)
                 return {"closed": closed_syms, "rescued": rescued_syms, "orphans": orphan_syms, "snapshot_error": str(exc)}
 
-            self.db.record_equity_snapshot(
-                acc.total_margin_balance,
-                nav_st.effective_equity,
-                nav_st.eq_peak_adjusted,
-                nav_st.dd_pct * 100.0,
-                acc.total_notional,
-                acc.open_positions_count,
-                nav=nav_st.nav,
-                peak_nav=nav_st.peak_nav,
-                shares=nav_st.shares,
-                net_principal=nav_st.net_principal,
-            )
+            self._record_equity_snapshot(acc=acc, nav_st=nav_st)
             if nav_st.tripped and self.db.get_state("breaker_latched", "0") != "1":
                 self.db.set_paused(True)
                 self.db.set_state("breaker_latched", "1")
@@ -761,8 +788,9 @@ class SopBotEngine:
             self.universe, self.macro_cfg
         )
         active_pos = self.db.get_open_positions()
+        last_sig_dates = self._load_last_sig_dates()
         eval_res = self.strategy.evaluate_post_close(
-            bars_by_sym, qqq_bars, spy_bars, vix_bars, self.universe, active_pos
+            bars_by_sym, qqq_bars, spy_bars, vix_bars, self.universe, active_pos, last_signal_dates=last_sig_dates
         )
         sig_date = eval_res.signal_date
 
@@ -858,6 +886,11 @@ class SopBotEngine:
         if not dry_run:
             approval = "PENDING_APPROVAL" if self.mode == "semi_auto" else "AUTO"
             self.db.save_pending_signals(ranked, exec_date, approval_status=approval)
+            raw_sig_syms = getattr(eval_res, "raw_signal_symbols", None) or [c.symbol for c in eval_res.new_candidates]
+            if raw_sig_syms:
+                for rs_sym in raw_sig_syms:
+                    last_sig_dates[rs_sym] = sig_date
+                self._save_last_sig_dates(last_sig_dates)
             self.db.set_state("last_post_close_date", sig_date)
             self.db.set_state("last_macro_json", json.dumps(eval_res.macro.__dict__, ensure_ascii=False))
             self._record_equity_snapshot()
@@ -1080,10 +1113,11 @@ class SopBotEngine:
                     cur_notional += plan.target_notional
                     continue
 
-                # 核卫优先腾挪：若现金不足以支付卫星开仓，先精准卖出对应金额的 QQQ 核心底仓
+                # 核卫优先腾挪：若现金不足以支付卫星开仓，先精准卖出对应金额的 QQQ 核心底仓，并对余额做 maxAfford 截断
                 if self._is_core_sweep_active():
                     acc_now = self.broker.get_account_snapshot()
-                    need_cash = plan.target_notional * 1.002
+                    retry_slip = float(exe_cfg.get("entry_retry_slippage_pct", 0.0025))
+                    need_cash = plan.target_notional * (1.0 + retry_slip + 0.001) + 0.25
                     if acc_now.available_balance < need_cash:
                         core_pos_now = self.db.get_open_positions().get(core_sym)
                         core_spec = specs.get(core_sym)
@@ -1091,14 +1125,29 @@ class SopBotEngine:
                             deficit = need_cash - acc_now.available_balance
                             c_bid, _ = self.broker.get_book_ticker(core_sym)
                             if c_bid > 0:
+                                min_sell_usd = max(deficit * 1.003, float(core_spec.min_notional) * 1.02)
                                 sell_q = floor_to_step(
-                                    min(core_pos_now.qty, (deficit / c_bid) * 1.003), core_spec.step_size
+                                    min(core_pos_now.qty, min_sell_usd / c_bid), core_spec.step_size
                                 )
                                 sold_core = self._sell_core_position(
                                     sell_q, exec_date, f"为卫星{sym}开仓腾挪现金", core_spec
                                 )
                                 if sold_core:
                                     core_sells_for_sat.append(sold_core)
+                    acc_post = self.broker.get_account_snapshot()
+                    if acc_post.available_balance < need_cash:
+                        max_afford_notional = max(0.0, (acc_post.available_balance - 0.25) / (1.0 + retry_slip + 0.001))
+                        clamped_qty = floor_to_step(min(plan.qty, max_afford_notional / ask1), spec.step_size)
+                        risk_cap_usd = float(cap_cfg.get("risk_per_trade", 0.015)) * float(nav_st.effective_equity)
+                        clamped_risk = clamped_qty * max(0.0, ask1 - plan.initial_sl)
+                        if clamped_qty < spec.min_qty or (clamped_qty * ask1) < spec.min_notional or (risk_cap_usd > 0 and clamped_risk < 0.25 * risk_cap_usd):
+                            msg_skip = f"可用资金 {acc_post.available_balance:.2f}U 不足且底仓腾挪后仍无法满足最小下单/风控额"
+                            self.db.update_pending_signal_status(sig_id, "SKIPPED", msg_skip)
+                            skipped.append({"symbol": sym, "reason": msg_skip})
+                            continue
+                        plan.qty = clamped_qty
+                        plan.target_notional = round(clamped_qty * ask1, 4)
+                        plan.actual_risk_usd = round(clamped_risk, 4)
 
                 self.broker.ensure_account_settings(
                     sym, int(cap_cfg.get("account_leverage", 5)), str(cap_cfg.get("margin_type", "CROSSED"))
@@ -1166,6 +1215,10 @@ class SopBotEngine:
                             )
                         )
                         self.notifier.send_message(f"🚨 <b>[CRITICAL 裸仓待接管] {sym}</b>\n{html.escape(res.message)}")
+                    elif res.action == "OPEN_UNKNOWN_BLIND":
+                        self.notifier.send_message(
+                            f"🚨 <b>[CRITICAL 开仓双盲异常] {sym}</b>\n{html.escape(res.message)}"
+                        )
                     elif res.emergency_flattened:
                         self.notifier.send_message(f"🚨 <b>[紧急自救平仓] {sym}</b>\n{res.message}")
 
@@ -1214,11 +1267,13 @@ class SopBotEngine:
             "core_rebalance": core_rebal_res,
         }
 
-    def _record_equity_snapshot(self) -> None:
+    def _record_equity_snapshot(self, acc: Optional[AccountSnapshot] = None, nav_st: Optional[Any] = None) -> None:
         """持久化当前净值、基金份额 NAV 与真实回撤快照，供只读 Web 看板与 /status 指令读取。"""
         try:
-            acc = self.broker.get_account_snapshot()
-            nav_st = self._sync_nav_status(notify_flows=True)
+            if nav_st is None:
+                nav_st = self._sync_nav_status(notify_flows=True)
+            if acc is None:
+                acc = self.broker.get_account_snapshot()
             active_cnt = len(self.db.get_open_positions())
             self.db.record_equity_snapshot(
                 acc.total_margin_balance,
@@ -1584,15 +1639,27 @@ class SopBotEngine:
         updates = self.notifier.poll_updates(offset=offset)
         max_uid = getattr(self.notifier, "last_seen_update_id", None)
         if not bootstrapped and not raw_off:
-            for upd in updates:
-                uid = upd.get("update_id")
-                if isinstance(uid, int):
-                    max_uid = uid if (max_uid is None or uid > max_uid) else max_uid
+            if not bool(getattr(self.notifier, "last_poll_succeeded", True)):
+                logger.warning("全新库首次拉取 Telegram 指令失败，暂不标记 tg_offset_initialized")
+                return 0
+            total_drained = len(updates)
+            page_updates = updates
+            for _ in range(10):
+                for upd in page_updates:
+                    uid = upd.get("update_id")
+                    if isinstance(uid, int):
+                        max_uid = uid if (max_uid is None or uid > max_uid) else max_uid
+                if len(page_updates) < 100 or max_uid is None:
+                    break
+                page_updates = self.notifier.poll_updates(offset=max_uid + 1)
+                if not bool(getattr(self.notifier, "last_poll_succeeded", True)):
+                    return 0
+                total_drained += len(page_updates)
             if max_uid is not None:
                 self.db.set_state("last_tg_offset", str(max_uid))
             self.db.set_state("tg_offset_initialized", "1")
-            if updates:
-                logger.warning("全新库首次启动跳过 %d 条历史 Telegram 积压指令", len(updates))
+            if total_drained:
+                logger.warning("全新库首次启动跳过 %d 条历史 Telegram 积压指令", total_drained)
             return 0
 
         if not bootstrapped:
@@ -1754,6 +1821,10 @@ def build_engine(
     else:
         broker = live_client
         try:
+            live_client.sync_server_time()
+        except Exception as exc:
+            logger.warning("美股启动对时 sync_server_time 跳过: %s", exc)
+        try:
             perm = broker.check_api_restrictions()
             if perm.get("checked") and not perm.get("ipRestrict", True):
                 logger.warning("安全提醒：美股子账号 API Key 未开启 IP 白名单限制！")
@@ -1774,6 +1845,7 @@ def build_engine(
         twelvedata_rpm=int(md.get("twelvedata_rpm", 8)),
     )
     notifier = TelegramNotifier(proxy_url=proxy, timeout_sec=timeout, async_queue=True)
+    atexit.register(notifier.flush)
     return SopBotEngine(settings, macro_cfg, universe, mode, db, broker, fetcher, notifier)
 
 
@@ -1806,18 +1878,22 @@ def main() -> None:
 
     if args.job == "post_close":
         res = engine.run_post_close(dry_run=args.dry_run)
+        engine.notifier.flush()
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return
     if args.job == "market_open":
         res = engine.run_market_open(dry_run=args.dry_run)
+        engine.notifier.flush()
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return
     if args.job == "watchdog":
         res = engine.run_watchdog()
+        engine.notifier.flush()
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return
     if args.job == "monthly_report":
         res = engine.run_monthly_report(force=True)
+        engine.notifier.flush()
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return
 
@@ -1850,7 +1926,14 @@ def main() -> None:
                         f"请检查 VPS 日志：sudo docker logs --tail 80 sop-us-v4-bot"
                     )
 
+        def _guarded_post_close_retry() -> None:
+            cur_d = now_et().date()
+            if is_nyse_trading_day(cur_d) and engine.db.get_state("last_post_close_date", "") < cur_d.strftime("%Y-%m-%d"):
+                logger.warning("16:25 ET 兜底重试：检测到 %s 尚未完成收盘扫描，立即补跑", cur_d.strftime("%Y-%m-%d"))
+                _guarded_post_close()
+
         sched.add_job(_guarded_post_close, CronTrigger(hour=16, minute=5, timezone=ET_TZ), id="post_close", max_instances=1, misfire_grace_time=600, coalesce=True)
+        sched.add_job(_guarded_post_close_retry, CronTrigger(day_of_week="mon-fri", hour=16, minute=25, timezone=ET_TZ), id="post_close_retry", max_instances=1, misfire_grace_time=600, coalesce=True)
         sched.add_job(_guarded_market_open, CronTrigger(hour=9, minute=32, timezone=ET_TZ), id="market_open", max_instances=1, misfire_grace_time=600, coalesce=True)
         sched.add_job(engine.run_watchdog, IntervalTrigger(minutes=15, timezone=ET_TZ), id="watchdog", max_instances=1, misfire_grace_time=600, coalesce=True)
         sched.add_job(engine.process_telegram_updates, IntervalTrigger(seconds=5, timezone=ET_TZ), id="tg_poll", max_instances=1, misfire_grace_time=60, coalesce=True)

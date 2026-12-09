@@ -135,6 +135,7 @@ class PositionRecord:
     pending_exit_reason: str = ""
     status: str = "OPEN"
     direction: int = 1  # 1=LONG, -1=SHORT
+    created_at: str = ""
 
 
 @dataclass
@@ -182,6 +183,7 @@ class PostCloseEvaluation:
     exit_plans: List[ExitPlan] = field(default_factory=list)
     new_candidates: List[SignalCandidate] = field(default_factory=list)
     diagnostics: Dict[str, str] = field(default_factory=dict)
+    raw_signal_symbols: List[str] = field(default_factory=list)
 
 
 class BaseStrategy(ABC):

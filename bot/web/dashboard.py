@@ -43,6 +43,8 @@ def _read_db_overview(db_path: Path) -> Dict[str, Any]:
     conn.row_factory = sqlite3.Row
     try:
         state = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM bot_state").fetchall()}
+        state.pop("pending_resume_json", None)
+        state.pop("pending_flatten_json", None)
         macro_raw = state.get("last_macro_json", "{}")
         try:
             macro = json.loads(macro_raw)
@@ -65,10 +67,16 @@ def _read_db_overview(db_path: Path) -> Dict[str, Any]:
             m_fills = []
         try:
             flows = [dict(r) for r in conn.execute("SELECT * FROM capital_flows ORDER BY id DESC LIMIT 20").fetchall()]
-            m_flows = conn.execute(
-                "SELECT * FROM capital_flows WHERE flow_date LIKE ? AND COALESCE(note, '') != 'BASELINE_PRE_INIT'",
-                (f"{ym}%",),
-            ).fetchall()
+            if m_eq and prev_m_eq_row is not None:
+                m_flows = conn.execute(
+                    "SELECT * FROM capital_flows WHERE ts > ? AND ts <= ? AND COALESCE(note, '') != 'BASELINE_PRE_INIT'",
+                    (str(prev_m_eq_row["ts"]), str(m_eq[-1]["ts"])),
+                ).fetchall()
+            else:
+                m_flows = conn.execute(
+                    "SELECT * FROM capital_flows WHERE flow_date LIKE ? AND COALESCE(note, '') != 'BASELINE_PRE_INIT'",
+                    (f"{ym}%",),
+                ).fetchall()
         except sqlite3.OperationalError:
             flows, m_flows = [], []
         try:
@@ -90,7 +98,10 @@ def _read_db_overview(db_path: Path) -> Dict[str, Any]:
         twr_ret_m = ((end_nav_m / start_nav_m - 1.0) * 100.0) if (m_eq and start_nav_m > 0) else 0.0
         if m_eq and abs(start_nav_m - 1.0) < 1e-6 and abs(end_nav_m - 1.0) < 1e-6 and abs(net_flow_m) < 1e-6 and start_eq_m > 0:
             twr_ret_m = (end_eq_m / start_eq_m - 1.0) * 100.0
-        strat_pnl_m = (end_eq_m - start_eq_m - net_flow_m) if m_eq else (
+        start_np_m = float(anchor_eq.get("net_principal", 0.0) or 0.0) if anchor_eq is not None else 0.0
+        end_np_m = float(m_eq[-1].get("net_principal", 0.0) or 0.0) if m_eq else 0.0
+        eff_flow_m = (end_np_m - start_np_m) if (m_eq and start_np_m > 0 and end_np_m > 0) else net_flow_m
+        strat_pnl_m = (end_eq_m - start_eq_m - eff_flow_m) if m_eq else (
             sum(float(r["net_pnl_usdt"]) for r in m_trades) + real_fund_m
         )
         monthly = {
@@ -317,8 +328,8 @@ def create_dashboard_server(
     username: str,
     password: str,
 ) -> ThreadingHTTPServer:
-    if not password or len(password.strip()) < 6:
-        raise ValueError("安全红线：WEB_DASHBOARD_PASS 未设置或长度不足 6 位，拒绝启动公网监控看板")
+    if not password or len(password.strip()) < 6 or password.strip() == "请改为至少12位强密码":
+        raise ValueError("安全红线：WEB_DASHBOARD_PASS 未设置、仍为默认占位符或长度不足 6 位，拒绝启动监控看板")
 
     db_p = Path(db_path)
     log_p = Path(log_dir)
@@ -361,7 +372,15 @@ def create_dashboard_server(
                 return
 
             if self.path == "/api/overview":
-                ov = _read_db_overview(db_p)
+                try:
+                    ov = _read_db_overview(db_p)
+                except sqlite3.OperationalError as exc:
+                    body = json.dumps({"ok": False, "db_ready": False, "error": str(exc)}, ensure_ascii=False).encode("utf-8")
+                    self.send_response(HTTPStatus.SERVICE_UNAVAILABLE)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
                 body = json.dumps(ov, ensure_ascii=False).encode("utf-8")
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -370,7 +389,22 @@ def create_dashboard_server(
                 return
 
             if self.path in ("/", "/index.html"):
-                ov = _read_db_overview(db_p)
+                try:
+                    ov = _read_db_overview(db_p)
+                except sqlite3.OperationalError as exc:
+                    err_html = (
+                        "<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'>"
+                        "<title>看板恢复中</title></head>"
+                        "<body style='background:#0b1120;color:#e2e8f0;font-family:sans-serif;padding:32px'>"
+                        "<h2>⏳ 只读监控看板数据库恢复中（503）</h2>"
+                        f"<p style='color:#94a3b8'>SQLite WAL 正在同步，请几秒后刷新页面：{html.escape(str(exc))}</p>"
+                        "</body></html>"
+                    ).encode("utf-8")
+                    self.send_response(HTTPStatus.SERVICE_UNAVAILABLE)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.end_headers()
+                    self.wfile.write(err_html)
+                    return
                 logs = _read_tail_logs(log_p)
                 body = render_dashboard_html(ov, logs).encode("utf-8")
                 self.send_response(HTTPStatus.OK)

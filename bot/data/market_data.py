@@ -276,6 +276,14 @@ class MarketDataFetcher:
                     )
                 if not bars:
                     raise ValueError(f"TwelveData 解析出 0 根有效日线: {sym}")
+                cur_et = now_et()
+                today_et_str = cur_et.strftime("%Y-%m-%d")
+                if bars and bars[-1].date_str == today_et_str:
+                    close_h = 13 if is_nyse_early_close(cur_et.date()) else 16
+                    if (not is_nyse_trading_day(cur_et.date())) or (cur_et.hour < close_h):
+                        bars = bars[:-1]
+                if not bars:
+                    raise ValueError(f"TwelveData 剔除未收盘柱后无有效日线: {sym}")
                 self._save_cache(ticker, bars)
                 return bars
             except RuntimeError:
@@ -354,6 +362,7 @@ class MarketDataFetcher:
 
         if strict_vix_range:
             errs: List[str] = []
+            saw_integrity_error = False
             stale_best: Optional[Tuple[List[Bar], str]] = None
             sources: List[Tuple[str, object]] = []
             if self.provider != "yahoo":
@@ -377,7 +386,11 @@ class MarketDataFetcher:
                     continue
                 latest = cand_bars[-1]
                 if not (5.0 <= latest.close <= 120.0):
-                    raise DataIntegrityError(f"VIX 数值异常: {latest.close} (日期 {latest.date_str})")
+                    saw_integrity_error = True
+                    err_msg = f"VIX 数值异常: {latest.close} (日期 {latest.date_str})"
+                    errs.append(f"{cand_src}:{err_msg}")
+                    logger.warning("VIX 数据源 %s %s，尝试回退备源...", cand_src, err_msg)
+                    continue
                 if (not expected_date) or (latest.date_str >= expected_date):
                     return cand_bars, f"VIX合理性通过({cand_src}:{latest.close:.2f})"
                 logger.warning(
@@ -392,6 +405,18 @@ class MarketDataFetcher:
             if stale_best is not None:
                 s_bars, s_src = stale_best
                 s_latest = s_bars[-1]
+                if expected_date:
+                    try:
+                        exp_d = datetime.strptime(expected_date, "%Y-%m-%d").date()
+                        got_d = datetime.strptime(s_latest.date_str, "%Y-%m-%d").date()
+                        if (exp_d - got_d).days > 5:
+                            raise DataIntegrityError(
+                                f"VIX 最新可用数据 {s_src}({s_latest.date_str}) 滞后超过 5 天（期望 {expected_date}）"
+                            )
+                    except DataIntegrityError:
+                        raise
+                    except Exception:
+                        pass
                 err_suffix = f" | 备源失败: {'; '.join(errs)}" if errs else ""
                 logger.warning(
                     "⚠️ VIX 全部数据源均滞后于 %s，降级使用最新可用 %s(%s=%.2f)%s",
@@ -405,6 +430,8 @@ class MarketDataFetcher:
                     s_bars,
                     f"⚠️VIX滞后({s_src}:{s_latest.close:.2f} @ {s_latest.date_str} 早于 {expected_date})",
                 )
+            if saw_integrity_error:
+                raise DataIntegrityError(f"VIX 全部数据源数值异常或拉取失败: {'; '.join(errs)}")
             raise RuntimeError(f"VIX 全部数据源拉取失败: {'; '.join(errs)}")
 
         if use_td:

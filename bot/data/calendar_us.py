@@ -143,7 +143,7 @@ def is_nyse_rth_now(dt_et: Optional[datetime] = None) -> bool:
 
 
 def is_us_equity_23x5_open(dt_et: Optional[datetime] = None) -> bool:
-    """判断美东时间是否处于美股 23/5 活跃交易窗口（周日 20:00 ET 至周五 20:00 ET）。"""
+    """判断美东时间是否处于美股 23/5 活跃交易窗口（周日 20:00 ET 至周五 20:00 ET，排除 19:00-20:00 清算与全天休市日）。"""
     cur = dt_et or now_et()
     wd = cur.weekday()  # 0=Mon .. 5=Sat, 6=Sun
     t = cur.time().replace(tzinfo=None)
@@ -153,4 +153,7 @@ def is_us_equity_23x5_open(dt_et: Optional[datetime] = None) -> bool:
         return False
     if wd == 6 and t < dtime(20, 0):  # Sunday < 20:00 ET closed
         return False
-    return True
+    if dtime(19, 0) <= t < dtime(20, 0):  # Daily ATS settlement/maintenance break
+        return False
+    session_date = cur.date() + timedelta(days=1) if t >= dtime(20, 0) else cur.date()
+    return is_nyse_trading_day(session_date)

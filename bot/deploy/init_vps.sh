@@ -42,6 +42,7 @@ BINANCE_API_SECRET=请填入币安独立子账号API_SECRET
 TWELVEDATA_API_KEY=请填入免费TwelveData_API_Key
 TELEGRAM_BOT_TOKEN=请填入你的Telegram_Bot_Token
 TELEGRAM_CHAT_ID=请填入你的Telegram_Chat_ID
+TELEGRAM_ALLOWED_USER_IDS=请填入你的Telegram数字User_ID
 EOF
   chmod 600 "${REPO_ROOT}/bot/.env"
 fi
@@ -50,7 +51,7 @@ if [ ! -f "${REPO_ROOT}/bot/.env.web" ]; then
   cat > "${REPO_ROOT}/bot/.env.web" <<'EOF'
 WEB_DASHBOARD_USER=admin
 WEB_DASHBOARD_PASS=请改为至少12位强密码
-WEB_DASHBOARD_HOST=0.0.0.0
+WEB_DASHBOARD_HOST=127.0.0.1
 WEB_DASHBOARD_PORT=8080
 SOP_DB_PATH=bot/data/sop_bot.db
 SOP_LOG_DIR=bot/logs
@@ -67,6 +68,7 @@ echo "=== [6/6] 输出本机固定公网 IP（请复制到币安 API IP 白名�
 PUB_IP="$(curl -s https://api.ipify.org || echo '获取失败请手动查询')"
 echo "✅ 初始化完成！本机公网 IP: ${PUB_IP}"
 echo "下一步："
-echo "  1) 编辑 ${REPO_ROOT}/bot/.env 与 ${REPO_ROOT}/bot/.env.web 填入密钥与看板强密码"
-echo "  2) cd ${REPO_ROOT}/bot/deploy && docker compose run --rm sop-us-v4-bot python -m bot.runner --job inspect_binance"
-echo "  3) docker compose up -d --build"
+echo "  1) 编辑 ${REPO_ROOT}/bot/.env、${REPO_ROOT}/bot/.env.web（以及加密线 bot/.env.crypto）填入密钥与看板强密码"
+echo "  2) 美股线：cd ${REPO_ROOT}/bot/deploy && docker compose run --rm sop-us-v4-bot python -m bot.runner --job inspect_equity && docker compose up -d --build"
+echo "  3) 加密线：cd ${REPO_ROOT}/bot/deploy && docker compose --env-file ../.env.crypto -f docker-compose.crypto.yml up -d --build"
+echo "  4) 看板仅绑定 127.0.0.1:8080 / 127.0.0.1:8081，请使用 ssh -L 8080:127.0.0.1:8080 -L 8081:127.0.0.1:8081 本地安全访问"

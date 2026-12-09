@@ -189,21 +189,19 @@ def run_testnet_verification(
                 raise RuntimeError("测试前置失败：cancel_all_orders 后仍有残留挂单")
 
             test_settings: Dict = {
-                "runtime": {"mode": "live"},
                 "execution": {
+                    "mode": "live",
                     "sl_working_type": "CONTRACT_PRICE",
                     "sl_price_protect": True,
-                    "v6_tp_r": 1.15,
-                    "sl_slippage_alert_window": 30,
-                    "sl_slippage_alert_pct": 0.003,
                 },
-                "risk": {
+                "strategy_crypto_v7": {"v6_tp_r": 1.15},
+                "monitoring": {"sl_slippage_alert_window": 30, "sl_slippage_alert_bps": 30.0},
+                "capital": {
                     "risk_per_trade": 0.0143,
                     "max_dd_breaker_pct": 0.40,
                     "dd_warn_pct": 0.35,
                     "capital_cap_usdt": 0.0,
                 },
-                "capital_ledger": {"auto_sync_exchange_flows": False, "auto_sync_funding_fee": False},
             }
             engine = CryptoBotEngine(
                 settings=test_settings,
@@ -299,7 +297,9 @@ def run_testnet_verification(
                 rem_amt = float(pos_map[symbol].get("qty", 0.0))
                 if abs(rem_amt) > 0:
                     direction = 1 if rem_amt > 0 else -1
-                    adapter._emergency_market_flatten(symbol, abs(rem_amt), spec, direction=direction)
+                    ok_flat, flat_msg = adapter._emergency_market_flatten(symbol, abs(rem_amt), spec, direction=direction)
+                    if not ok_flat:
+                        print(f"[WARN] 测试网兜底清理失败: {flat_msg}", file=sys.stderr)
         except Exception:
             pass
 

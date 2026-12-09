@@ -171,6 +171,9 @@ class StrategyUsV3B(BaseStrategy):
 
             i = len(bars) - 1
             b = bars[i]
+            if b.date_str < sig_date:
+                result.diagnostics[cfg.symbol] = f"数据滞后跳过({b.date_str}<{sig_date})"
+                continue
             close_arr = [x.close for x in bars]
             high_arr = [x.high for x in bars]
             vol_arr = [x.volume for x in bars]
@@ -280,6 +283,10 @@ class StrategyUsV3B(BaseStrategy):
             )
             raw_b = eng_b_on and pass_bc and trd_b and tch_b and (b.close > ema20[i]) and (b.close > b.open)
             raw_c = eng_c_on and pass_bc and (b.close > ema200[i]) and (rsi2[i] <= self.c_rsi2_thr)
+
+            if raw_a or raw_b or raw_c:
+                if cfg.symbol not in result.raw_signal_symbols:
+                    result.raw_signal_symbols.append(cfg.symbol)
 
             if raw_a:
                 result.new_candidates.append(
