@@ -7,7 +7,7 @@ import sqlite3
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from bot.core.models import PositionRecord, SignalCandidate
 
@@ -215,6 +215,16 @@ class StateDB:
             flow_cols = {r["name"] for r in conn.execute("PRAGMA table_info(capital_flows)").fetchall()}
             if "matched_external_id" not in flow_cols:
                 conn.execute("ALTER TABLE capital_flows ADD COLUMN matched_external_id TEXT NOT NULL DEFAULT ''")
+            for tbl in ("trade_history", "execution_fills"):
+                t_cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({tbl})").fetchall()}
+                if "idempotency_key" not in t_cols:
+                    conn.execute(f"ALTER TABLE {tbl} ADD COLUMN idempotency_key TEXT DEFAULT NULL")
+            conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_trade_history_idem ON trade_history(idempotency_key) WHERE idempotency_key IS NOT NULL"
+            )
+            conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_execution_fills_idem ON execution_fills(idempotency_key) WHERE idempotency_key IS NOT NULL"
+            )
         self._backfill_legacy_nav_if_needed()
         self._ensure_legacy_nav_init_ms()
 
@@ -859,6 +869,7 @@ class StateDB:
         funding_usdt: float,
         exit_reason: str,
         qty_override: Optional[float] = None,
+        idempotency_key: Optional[str] = None,
     ) -> float:
         qty = float(qty_override) if (qty_override is not None and qty_override > 0) else pos.qty
         direction = 1 if getattr(pos, "direction", 1) >= 0 else -1
@@ -872,19 +883,139 @@ class StateDB:
         with self._connect() as conn:
             conn.execute(
                 """
-                INSERT INTO trade_history(
+                INSERT OR IGNORE INTO trade_history(
                     symbol, cn_name, engine, entry_date, exit_date, entry_price, exit_price,
                     initial_sl, qty, gross_pnl_usdt, fee_usdt, funding_usdt,
-                    net_pnl_usdt, net_r, exit_reason, direction, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    net_pnl_usdt, net_r, exit_reason, direction, created_at, idempotency_key
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     pos.symbol, pos.cn_name, pos.engine, pos.entry_date, exit_date,
                     pos.entry_price, exit_price, pos.initial_sl, qty,
-                    gross, fee_usdt, funding_usdt, net, net_r, exit_reason, direction, _utc_now(),
+                    gross, fee_usdt, funding_usdt, net, net_r, exit_reason, direction, _utc_now(), idempotency_key,
                 ),
             )
         return net_r
+
+    def apply_close_position_atomic(
+        self,
+        pos: PositionRecord,
+        exit_date: str,
+        exit_price: float,
+        filled_qty: float,
+        fee_usdt: float,
+        funding_usdt: float,
+        exit_reason: str,
+        is_fully_closed: bool,
+        remaining_qty: float = 0.0,
+        record_fill: bool = True,
+        fill_side: str = "CLOSE",
+        expected_price: float = 0.0,
+        fill_fee_usdt: Optional[float] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> Tuple[bool, float]:
+        """在单个 BEGIN IMMEDIATE 事务内原子完成持仓扣减/关仓、历史盈亏落库与滑点记录（防撕裂与幂等防重）。"""
+        qty = float(filled_qty)
+        if qty <= 0:
+            return False, 0.0
+        now_iso = _utc_now()
+        direction = 1 if getattr(pos, "direction", 1) >= 0 else -1
+        gross = direction * (exit_price - pos.entry_price) * qty
+        net = gross - fee_usdt - funding_usdt
+        if pos.engine == "CORE" or pos.initial_sl <= 0:
+            net_r = 0.0
+        else:
+            risk_usd = max(1e-9, direction * (pos.entry_price - pos.initial_sl) * qty)
+            net_r = net / risk_usd
+
+        exp_px = float(expected_price) if expected_price > 0 else float(exit_price)
+        side_u = fill_side.upper()
+        if exp_px > 0:
+            if side_u == "OPEN":
+                slip_bps = ((exit_price - exp_px) / exp_px) * 10000.0
+            else:
+                slip_bps = ((exp_px - exit_price) / exp_px) * 10000.0
+        else:
+            slip_bps = 0.0
+        notional = abs(exit_price * qty)
+        f_fee = float(fill_fee_usdt) if fill_fee_usdt is not None else float(fee_usdt)
+
+        with self._lock:
+            conn = sqlite3.connect(str(self.db_path), timeout=15.0, isolation_level=None)
+            conn.row_factory = sqlite3.Row
+            try:
+                conn.execute("PRAGMA journal_mode=WAL;")
+                conn.execute("BEGIN IMMEDIATE;")
+                if idempotency_key:
+                    dup = conn.execute(
+                        "SELECT 1 FROM trade_history WHERE idempotency_key = ? LIMIT 1",
+                        (idempotency_key,),
+                    ).fetchone()
+                    if dup is not None:
+                        conn.execute("COMMIT;")
+                        return False, 0.0
+                if is_fully_closed:
+                    cur = conn.execute(
+                        "UPDATE positions SET status='CLOSED', pending_exit=0, updated_at=? WHERE symbol=? AND status='OPEN'",
+                        (now_iso, pos.symbol),
+                    )
+                else:
+                    cur = conn.execute(
+                        """
+                        UPDATE positions SET
+                            cn_name=?, engine=?, qty=?, entry_price=?, initial_sl=?, cur_sl=?, tp_price=?,
+                            peak_fav=?, sl_order_id=?, tp_order_id=?, entry_date=?, hold_days=?,
+                            pending_exit=?, pending_exit_reason=?, direction=?, updated_at=?
+                        WHERE symbol=? AND status='OPEN'
+                        """,
+                        (
+                            pos.cn_name, pos.engine, float(remaining_qty), pos.entry_price,
+                            pos.initial_sl, pos.cur_sl, pos.tp_price, pos.peak_fav,
+                            pos.sl_order_id, pos.tp_order_id, pos.entry_date, pos.hold_days,
+                            1 if pos.pending_exit else 0, pos.pending_exit_reason,
+                            direction, now_iso, pos.symbol,
+                        ),
+                    )
+                if cur.rowcount == 0:
+                    conn.execute("COMMIT;")
+                    return False, 0.0
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO trade_history(
+                        symbol, cn_name, engine, entry_date, exit_date, entry_price, exit_price,
+                        initial_sl, qty, gross_pnl_usdt, fee_usdt, funding_usdt,
+                        net_pnl_usdt, net_r, exit_reason, direction, created_at, idempotency_key
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        pos.symbol, pos.cn_name, pos.engine, pos.entry_date, exit_date,
+                        pos.entry_price, exit_price, pos.initial_sl, qty,
+                        gross, fee_usdt, funding_usdt, net, net_r, exit_reason, direction, now_iso, idempotency_key,
+                    ),
+                )
+                if record_fill:
+                    conn.execute(
+                        """
+                        INSERT OR IGNORE INTO execution_fills(
+                            ts, trade_date, symbol, engine, side, expected_price, filled_price,
+                            slippage_bps, qty, notional_usdt, fee_usdt, note, idempotency_key
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            now_iso, exit_date, pos.symbol, pos.engine, side_u, exp_px, exit_price,
+                            slip_bps, qty, notional, f_fee, exit_reason, idempotency_key,
+                        ),
+                    )
+                conn.execute("COMMIT;")
+                return True, net_r
+            except Exception:
+                try:
+                    conn.execute("ROLLBACK;")
+                except Exception:
+                    pass
+                raise
+            finally:
+                conn.close()
 
     def record_equity_snapshot(
         self,
@@ -997,6 +1128,7 @@ class StateDB:
         qty: float,
         fee_usdt: float = 0.0,
         note: str = "",
+        idempotency_key: Optional[str] = None,
     ) -> float:
         """记录实盘/模拟成交滑点（bps，正数表示不利滑点），用于月度归因。"""
         side_u = side.upper()
@@ -1011,14 +1143,14 @@ class StateDB:
         with self._connect() as conn:
             conn.execute(
                 """
-                INSERT INTO execution_fills(
+                INSERT OR IGNORE INTO execution_fills(
                     ts, trade_date, symbol, engine, side, expected_price, filled_price,
-                    slippage_bps, qty, notional_usdt, fee_usdt, note
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    slippage_bps, qty, notional_usdt, fee_usdt, note, idempotency_key
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     _utc_now(), trade_date, symbol, engine, side_u, expected_price, filled_price,
-                    slip_bps, qty, notional, fee_usdt, note,
+                    slip_bps, qty, notional, fee_usdt, note, idempotency_key,
                 ),
             )
         return slip_bps

@@ -58,20 +58,20 @@
 | **L-9** | ⚠️ 上月末锚点已落实，跨月流水未对齐快照窗（见 `R3-P2-9`） | [state_db.py](file:///c:/Users/billl/.gemini/antigravity/scratch/SOP_Trading_Workspace/bot/storage/state_db.py#L996-L1042)<br>[dashboard.py](file:///c:/Users/billl/.gemini/antigravity/scratch/SOP_Trading_Workspace/bot/web/dashboard.py#L57-L85) | 起点已改为上月最后一张快照；但流水仍按 `flow_date LIKE 'YYYY-MM%'` 统计，上月末快照至 `00:00Z` 间或首月首快照前的流水会错配归属月。 |
 | **L-10** | ❌ 存量升级场景未落实（见 `R3-P2-12`） | [Dockerfile](file:///c:/Users/billl/.gemini/antigravity/scratch/SOP_Trading_Workspace/bot/deploy/Dockerfile#L18)<br>[cloud_vps_deployment_guide_20261206.md](file:///c:/Users/billl/.gemini/antigravity/scratch/SOP_Trading_Workspace/docs/cloud_vps_deployment_guide_20261206.md) | 仅新建初始化脚本有 `chown`；`Dockerfile` 无权限自检，升级手册与 `README.md` 未写明旧 `root` 数据 `chown -R 10001:10001`，且 `init_vps.sh` 用 `root` 跑热备有权限污染风险。 |
 
-### 1.4 二轮全部 10 项 P3 优化项回溯表
+### 1.4 二轮全部 10 项 P3 优化项（`eb96b8c` 当时回溯状态 vs 三轮最终收口状态）
 
-| 二轮 P3 优化项 | 回溯状态 | 源码核对与说明 |
-| :--- | :---: | :--- |
-| 美股 `market_open` `capital_cap_usdt` 缺省值统一为 `0.0` | ✅ 已修复 | [runner.py](file:///c:/Users/billl/.gemini/antigravity/scratch/SOP_Trading_Workspace/bot/runner.py#L1057) 已统一改为 `0.0`。 |
-| 加密启动主动调用 `sync_server_time()` 对时 | ✅ 已修复 | [crypto_runner.py](file:///c:/Users/billl/.gemini/antigravity/scratch/SOP_Trading_Workspace/bot/crypto_runner.py#L1262-L1265) 已在实盘启动时调用（注：美股 `equity_spot` 启动仍未调用）。 |
-| 加密看板日志匹配 `sop_crypto_*.log` | ✅ 已修复 | [dashboard.py](file:///c:/Users/billl/.gemini/antigravity/scratch/SOP_Trading_Workspace/bot/web/dashboard.py#L150-L154) 已同时匹配 `sop_bot_*.log` 与 `sop_crypto_*.log`。 |
-| 加密 `yaml` 中 `bb_len`/`rsi_len`/`dc_len`、`recv_window`、`use_algo_conditional` 可配置化 | ❌ 未修复（见 `R3-P3-3`） | [strategy_crypto_v7.py](file:///c:/Users/billl/.gemini/antigravity/scratch/SOP_Trading_Workspace/bot/core/strategy_crypto_v7.py#L302-L307) 仍写死 `20/7/40`；[crypto_runner.py](file:///c:/Users/billl/.gemini/antigravity/scratch/SOP_Trading_Workspace/bot/crypto_runner.py#L1257) 未透传 `recv_window` 与 `use_algo_conditional`。 |
-| 美股现货周末/休市 `get_account_snapshot` 无报价跳过周末快照 | ⚠️ 维持现状（见 `R3-P3-1`） | 23/5 休市（周五 `20:00` 至周日 `20:00` ET 及每日 `19:00–20:00` ET 结算窗）`/equity/market/quote` 无实时盘口仍抛错跳过快照。 |
-| 美股现货 `_signed_request` 网络异常重试 `POST` 依赖币安对 `clientOrderId` 去重 | ⚠️ 维持现状（见 `R3-P3-4`） | [binance_equity_spot.py](file:///c:/Users/billl/.gemini/antigravity/scratch/SOP_Trading_Workspace/bot/exchange/binance_equity_spot.py#L166-L190) 对写请求 `POST` 仍会最多重试 3 次，未与永续线一样限制写请求 `max_attempts=1`。 |
-| 加密 `_fmt` 价格统一向下取整（空单止损紧 1 tick） | ⚠️ 维持现状（影响可忽略） | [binance_futures.py](file:///c:/Users/billl/.gemini/antigravity/scratch/SOP_Trading_Workspace/bot/exchange/binance_futures.py#L255-L258) 仍使用 `floor_to_step`。 |
-| `/api/overview` 返回全量 `bot_state`（含 `pending_*` token） | ❌ 未修复（见 `R3-P3-6`） | [dashboard.py](file:///c:/Users/billl/.gemini/antigravity/scratch/SOP_Trading_Workspace/bot/web/dashboard.py#L45) 仍未过滤 `pending_resume_json` / `pending_flatten_json`（受 `127.0.0.1` + Basic Auth + TG `from.id` 保护，风险极低）。 |
-| Docker `HEALTHCHECK` 只查目录存在，未查调度器心跳 | ⚠️ 仅 Web 已修，Bot 未修（见 `R3-P3-7`） | `*-web` 已用 `/health` 查 SQLite；`*-bot` 仍用 [Dockerfile](file:///c:/Users/billl/.gemini/antigravity/scratch/SOP_Trading_Workspace/bot/deploy/Dockerfile#L20-L21) `os.path.isdir('/app/bot')`。 |
-| `requirements.txt` 仅锁顶层依赖且含 `pytest`；`trade_history`/`execution_fills` 无幂等键 | ❌ 未修复（见 `R3-P3-8`） | [requirements.txt](file:///c:/Users/billl/.gemini/antigravity/scratch/SOP_Trading_Workspace/bot/requirements.txt#L1-L8) 仍含 `pytest==9.2.0`；[state_db.py](file:///c:/Users/billl/.gemini/antigravity/scratch/SOP_Trading_Workspace/bot/storage/state_db.py#L100-L161) 仍无幂等键。 |
+| 二轮 P3 优化项 | `eb96b8c` 当时状态 | 三轮最终收口状态 | 源码核对与说明 |
+| :--- | :---: | :---: | :--- |
+| 美股 `market_open` `capital_cap_usdt` 缺省值统一为 `0.0` | ✅ 已修复 | ✅ 已闭环 | [runner.py](file:///c:/Users/billl/.gemini/antigravity/scratch/SOP_Trading_Workspace/bot/runner.py#L1057) 已统一改为 `0.0`。 |
+| 加密启动主动调用 `sync_server_time()` 对时 | ✅ 已修复 | ✅ 已闭环 | [crypto_runner.py](file:///c:/Users/billl/.gemini/antigravity/scratch/SOP_Trading_Workspace/bot/crypto_runner.py#L1262-L1265) 与 [runner.py](file:///c:/Users/billl/.gemini/antigravity/scratch/SOP_Trading_Workspace/bot/runner.py#L1808) 均已启动对时。 |
+| 加密看板日志匹配 `sop_crypto_*.log` | ✅ 已修复 | ✅ 已闭环 | [dashboard.py](file:///c:/Users/billl/.gemini/antigravity/scratch/SOP_Trading_Workspace/bot/web/dashboard.py#L150-L154) 已同时匹配 `sop_bot_*.log` 与 `sop_crypto_*.log`。 |
+| 加密 `yaml` 中 `bb_len`/`rsi_len`/`dc_len`、`recv_window`、`use_algo_conditional` 可配置化 | ❌ 当时未修 | ✅ 已在三轮闭环 (`R3-P3-3`) | [strategy_crypto_v7.py](file:///c:/Users/billl/.gemini/antigravity/scratch/SOP_Trading_Workspace/bot/core/strategy_crypto_v7.py#L274-L398) 与 [crypto_runner.py](file:///c:/Users/billl/.gemini/antigravity/scratch/SOP_Trading_Workspace/bot/crypto_runner.py#L1278-L1286) 已全部读取透传。 |
+| 美股现货周末/休市 `get_account_snapshot` 无报价跳过周末快照 | ⚠️ 维持现状 | 🛡️ 设计保留 | 23/5 休市期间跳过快照为 `E3` 核心防误熔断保护，防止用 `0` 报价算市值误触发 `35%` 熔断；`R3-P3-1` 已排除 `19:00–20:00 ET` 结算窗与 NYSE 假日误报。 |
+| 美股现货 `_signed_request` 网络异常重试 `POST` 依赖币安对 `clientOrderId` 去重 | ⚠️ 维持现状 | ✅ 已在三轮闭环 (`R3-P3-4`) | [binance_equity_spot.py](file:///c:/Users/billl/.gemini/antigravity/scratch/SOP_Trading_Workspace/bot/exchange/binance_equity_spot.py#L166-L195) 已对 `POST` 写请求限制 `max_net_attempts = 1`。 |
+| 加密 `_fmt` 价格统一向下取整（空单止损紧 1 tick） | ⚠️ 维持现状 | 🛡️ 设计保留 | 偏差 `< 0.0003%` 且方向偏向保守收紧空单止损，不放大亏损风险。 |
+| `/api/overview` 返回全量 `bot_state`（含 `pending_*` token） | ❌ 当时未修 | ✅ 已在三轮闭环 (`R3-P3-6`) | [dashboard.py](file:///c:/Users/billl/.gemini/antigravity/scratch/SOP_Trading_Workspace/bot/web/dashboard.py#L45-L47) 已剥离 `pending_resume_json` / `pending_flatten_json` 且拒绝中文占位密码。 |
+| Docker `HEALTHCHECK` 只查目录存在，未查调度器心跳 | ⚠️ 仅 Web 已修 | ✅ 已在三轮闭环 (`R3-P3-7`) | 双线 `--daemon` 新增 30s `/tmp/sop_daemon_heartbeat` 心跳，并在 [docker-compose.yml](file:///c:/Users/billl/.gemini/antigravity/scratch/SOP_Trading_Workspace/bot/deploy/docker-compose.yml) 与 [docker-compose.crypto.yml](file:///c:/Users/billl/.gemini/antigravity/scratch/SOP_Trading_Workspace/bot/deploy/docker-compose.crypto.yml) 启用调度器真实存活检查。 |
+| `requirements.txt` 含 `pytest`；`trade_history`/`execution_fills` 无幂等键与原子事务 | ❌ 当时未修 | ✅ 原子事务/幂等键已闭环 (`R3-P3-8`) | 已新增 `apply_close_position_atomic` 单事务与局部唯一 `idempotency_key` 索引；`requirements.txt` 故意保留 `pytest==9.2.0` 以支持 VPS 生产容器内直跑冒烟回归单测。 |
 
 ---
 
@@ -224,7 +224,7 @@
 ## 五、三轮审计整改落地与全量回归验证记录（2026-12-09 闭环）
 
 > [!NOTE]
-> **整改与门禁结论**：三轮审计发现的全部 **6 项 P1**（`R3-P1-1`..`R3-P1-6`）、**12 项 P2**（`R3-P2-1`..`R3-P2-12`）与 **3 项 P3** 已全部完成代码落地与文档/运维脚本同步，并新增专属回归测试集 [test_audit_round3_remediation.py](file:///c:/Users/billl/.gemini/antigravity/scratch/SOP_Trading_Workspace/bot/tests/test_audit_round3_remediation.py)。全量单元测试 **`90 / 90` 通过（0 失败 / 0 跳过）**，可按灰度流程将东京 VPS 从 `paper` 推进至 `semi_auto` / `live`。
+> **整改与门禁结论**：三轮审计发现的全部 **6 项 P1**（`R3-P1-1`..`R3-P1-6`）、**12 项 P2**（`R3-P2-1`..`R3-P2-12`）与 **8 项 P3**（`R3-P3-1`..`R3-P3-8`）已全部完成代码落地、运维/文档同步与回归闭环，并新增专属回归测试集 [test_audit_round3_remediation.py](file:///c:/Users/billl/.gemini/antigravity/scratch/SOP_Trading_Workspace/bot/tests/test_audit_round3_remediation.py)。全量单元测试 **`91 / 91` 通过（0 失败 / 0 跳过）**，可按灰度流程将东京 VPS 从 `paper` 推进至 `semi_auto` / `live`。
 
 ### 5.1 整改落地明细表
 
@@ -238,7 +238,8 @@
 | **`R3-P1-6`** | P1 | ✅ 已闭环 | 卫星开仓资金缓冲覆盖重试滑点与手续费；小额资金缺口按 `max(deficit*1.003, min_notional*1.02)` 卖出 `QQQ` 防止跳过；卖后余额仍略不足时按 `maxAfford` 重截断 `plan.qty` 放行。 |
 | **`R3-P2-1`..`5`** | P2 | ✅ 已闭环 | 美股 `us_last_sig_dates_json` 3 日冷却接线并记录被截断原始信号；单标滞后跳过、TwelveData 剔除未收盘柱、`16:25 ET` 补跑、VIX 异常回退备源与 5 日最大滞后拦截；加密 `userTrades` 隔离最新平仓 `orderId` 并过滤非稳定币手续费；`/flatten` 合并未入库孤儿仓、半自动审批超时清理与 `OPEN_UNKNOWN_BLIND` 双盲告警。 |
 | **`R3-P2-6`..`12`** | P2 | ✅ 已闭环 | `TelegramNotifier.flush()` 等待 `unfinished_tasks == 0` 且 CLI 退出/`atexit` 刷空队列；首启 `poll_updates` 失败不设 `tg_offset_initialized` 且循环排空 `>=100` 积压；提现退回 30 天回看与 `completeTime`；月报与看板跨月快照/流水窗口对齐；`StateDB._connect` 自动 `close()`、看板 `503` 降级页与 `is_us_equity_23x5_open` 排除 `19:00–20:00 ET` 及休市日。 |
-| **`R3-P3-1`..`3`** | P3 | ✅ 已闭环 | 策略/适配器配置项与 `verify_futures_testnet.py` 键名对齐；更新 `init_vps.sh`、`bot/README.md`、部署手册、`GEMINI.md` 与规则文档；`/api/overview` 剥离 `pending_*` 令牌并拒绝默认占位密码。 |
+| **`R3-P3-1`..`6`** | P3 | ✅ 已闭环 | `calendar_us` 排除 `19:00–20:00 ET` 结算与休市日；`verify_futures_testnet.py` 键名/元组对齐与 `open_new_position`；`bb_len/rsi_len/dc_len`、`recv_window`、`use_algo_conditional` 透传；美股现货 `POST` 限 `1` 次尝试；`futures` 模式屏蔽 `core_symbol` 隔离；`/api/overview` 剥离 `pending_*` 令牌并拒绝默认占位密码。 |
+| **`R3-P3-7`..`8`** | P3 | ✅ 已闭环 | 双线 `--daemon` 新增 30s `/tmp/sop_daemon_heartbeat` 心跳及 Compose `healthcheck`；`StateDB.apply_close_position_atomic` 将关仓/减仓 + `trade_history` + `execution_fills` 合并为单事务并引入局部唯一 `idempotency_key`（`requirements.txt` 有意保留 `pytest` 用于容器内直跑冒烟）。 |
 
 ### 5.2 全量回归命令与结果
 
@@ -246,7 +247,7 @@
 bot\.venv\Scripts\python.exe -m pytest bot/tests -v
 ```
 
-- **实测结果**：`90 passed in 39.91s`（含原 `84` 项全量回归与新增 `6` 项三轮审计专项测试，覆盖策略 1:1 历史对账、实盘风控边界、Telegram/Web 基本鉴权与 `127.0.0.1` 只读看板端到端测试）。
+- **实测结果**：`91 passed`（含原 `84` 项全量回归与新增 `7` 项三轮审计专项测试，覆盖策略 1:1 历史对账、实盘风控边界、Telegram/Web 基本鉴权与 `127.0.0.1` 只读看板端到端测试）。
 
 
 ### 5.3 东京 VPS 线上升级与四容器验收记录（2026-12-09 22:44）

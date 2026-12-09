@@ -11,6 +11,12 @@ services:
       - ../config/settings.yaml:/app/bot/config/settings.yaml:ro
       - ../data:/app/bot/data
       - ../logs:/app/bot/logs
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, sys, time; p='/tmp/sop_daemon_heartbeat'; sys.exit(0 if os.path.exists(p) and (time.time() - os.path.getmtime(p)) < 180 else 1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 25s
+      retries: 3
     logging:
       driver: "json-file"
       options:

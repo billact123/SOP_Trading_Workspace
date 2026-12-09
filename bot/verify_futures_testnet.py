@@ -164,7 +164,7 @@ def run_testnet_verification(
             tmp_db = StateDB(Path(tmpdir) / "testnet.db")
             sd = max(1e-6, res_open.avg_price - init_sl_long)
             tp_px = res_open.avg_price + 1.15 * sd
-            tmp_db.upsert_position(
+            tmp_db.open_new_position(
                 PositionRecord(
                     symbol=symbol,
                     cn_name=symbol,

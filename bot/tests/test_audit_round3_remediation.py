@@ -25,13 +25,13 @@ from bot.core.models import (
     SymbolConfig,
 )
 from bot.core.strategy_us_v3b import StrategyUsV4
-from bot.crypto_runner import CryptoBotEngine
+from bot.crypto_runner import CryptoBotEngine, touch_daemon_heartbeat as crypto_touch_hb
 from bot.data.calendar_us import ET_TZ, is_us_equity_23x5_open
 from bot.data.market_data import MarketDataFetcher
 from bot.exchange.binance_equity_spot import BinanceEquitySpotAdapter
 from bot.exchange.binance_futures import BinanceFuturesAdapter
 from bot.notify.telegram_bot import TelegramNotifier
-from bot.runner import SopBotEngine
+from bot.runner import SopBotEngine, touch_daemon_heartbeat as us_touch_hb
 from bot.storage.state_db import StateDB
 from bot.web.dashboard import _read_db_overview, create_dashboard_server
 
@@ -454,3 +454,60 @@ def test_r3_p2_1_to_12_cooldown_data_calendar_futures_tg_and_dashboard(tmp_path:
     assert "NVDAUSDT" in ev1.raw_signal_symbols
     ev2 = strat_v4.evaluate_post_close({"NVDAUSDT": us_bars}, qqq_v, spy_v, vix_v, uni_v4, {}, last_signal_dates={"NVDAUSDT": us_bars[-2].date_str})
     assert ev2.new_candidates == []
+
+
+def test_r3_p3_7_and_8_daemon_heartbeat_and_atomic_idempotent_close(tmp_path: Path):
+    """R3-P3-7 & R3-P3-8: 验证双线调度器心跳写入，以及平仓原子事务与幂等键防重放（同日多笔部分成交不互拦）。"""
+    hb_us = tmp_path / "hb_us"
+    hb_cr = tmp_path / "hb_cr"
+    assert us_touch_hb(str(hb_us)) == str(hb_us)
+    assert crypto_touch_hb(str(hb_cr)) == str(hb_cr)
+    assert hb_us.exists() and int(hb_us.read_text(encoding="utf-8")) > 0
+    assert hb_cr.exists() and int(hb_cr.read_text(encoding="utf-8")) > 0
+
+    db = StateDB(str(tmp_path / "atomic_close.db"))
+    pos = PositionRecord(
+        symbol="NVDAUSDT", cn_name="英伟达", engine="A", qty=10.0,
+        entry_price=100.0, initial_sl=90.0, cur_sl=95.0, tp_price=None,
+        peak_fav=112.0, sl_order_id="CLIENT_GUARD", tp_order_id="", entry_date="2026-12-08",
+    )
+    db.open_new_position(pos)
+
+    # 1) 同日两笔合法部分平仓均成功写入且不互相冲突
+    ok1, _ = db.apply_close_position_atomic(
+        pos=pos, exit_date="2026-12-09", exit_price=110.0, filled_qty=4.0,
+        fee_usdt=0.44, funding_usdt=0.0, exit_reason="部分减仓1",
+        is_fully_closed=False, remaining_qty=6.0, record_fill=True,
+        idempotency_key="US_CLOSE:NVDAUSDT:OID1:10.0:4.0",
+    )
+    assert ok1 is True
+    assert abs(db.get_open_positions()["NVDAUSDT"].qty - 6.0) < 1e-6
+
+    # 2) 重复重放同一幂等键直接拦截
+    ok_dup, _ = db.apply_close_position_atomic(
+        pos=pos, exit_date="2026-12-09", exit_price=110.0, filled_qty=4.0,
+        fee_usdt=0.44, funding_usdt=0.0, exit_reason="部分减仓1",
+        is_fully_closed=False, remaining_qty=6.0, record_fill=True,
+        idempotency_key="US_CLOSE:NVDAUSDT:OID1:10.0:4.0",
+    )
+    assert ok_dup is False
+
+    # 3) 全平其余 6 股后状态变为 CLOSED，再重放也不得重复记入 trade_history / execution_fills
+    pos.qty = 6.0
+    ok2, _ = db.apply_close_position_atomic(
+        pos=pos, exit_date="2026-12-09", exit_price=112.0, filled_qty=6.0,
+        fee_usdt=0.67, funding_usdt=0.0, exit_reason="追踪止损全平",
+        is_fully_closed=True, remaining_qty=0.0, record_fill=True,
+        idempotency_key="US_CLOSE:NVDAUSDT:OID2:6.0:6.0",
+    )
+    assert ok2 is True
+    assert "NVDAUSDT" not in db.get_open_positions()
+
+    ok_after_closed, _ = db.apply_close_position_atomic(
+        pos=pos, exit_date="2026-12-09", exit_price=112.0, filled_qty=6.0,
+        fee_usdt=0.67, funding_usdt=0.0, exit_reason="重复全平",
+        is_fully_closed=True, remaining_qty=0.0, record_fill=True,
+        idempotency_key="US_CLOSE:NVDAUSDT:OID3:6.0:6.0",
+    )
+    assert ok_after_closed is False
+    assert len(db.get_recent_trades(10)) == 2

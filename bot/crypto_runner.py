@@ -20,6 +20,7 @@ import logging
 import os
 import secrets
 import sys
+import tempfile
 import threading
 import time
 from datetime import datetime, timezone
@@ -45,6 +46,16 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 BOT_DIR = ROOT_DIR / "bot"
 
 logger = logging.getLogger("sop_crypto_bot")
+
+
+def touch_daemon_heartbeat(path: Optional[str] = None) -> str:
+    """刷新加密常驻调度器心跳时间戳文件（供 Docker HEALTHCHECK 校验调度器存活）。"""
+    hb_path = path or os.getenv("SOP_HEARTBEAT_FILE") or os.path.join(tempfile.gettempdir(), "sop_daemon_heartbeat")
+    try:
+        Path(hb_path).write_text(str(int(time.time())), encoding="utf-8")
+    except Exception:
+        pass
+    return hb_path
 
 
 def setup_crypto_logging(log_dir: str = "bot/logs_crypto") -> None:
@@ -228,26 +239,38 @@ class CryptoBotEngine:
         side_tag: str = "CLOSE",
     ) -> tuple[bool, float, float]:
         """平仓结算单一入口：按实际 filled_qty 扣减持仓，部分成交保持 OPEN 绝不删仓变裸仓（C-4）。"""
+        pre_qty = pos.qty
         filled = float(getattr(res, "filled_qty", 0.0) or 0.0)
         if filled <= 0.0:
             return False, 0.0, 0.0
         exit_px = float(getattr(res, "avg_price", 0.0) or 0.0) or ref_px
         fee_est = (pos.entry_price + exit_px) * filled * 0.0005
-        net_r = self.db.record_trade_history(pos, trade_date, exit_px, fee_est, 0.0, reason, qty_override=filled)
-        self.db.record_execution_fill(
-            trade_date, pos.symbol, pos.engine, side_tag,
-            ref_px if ref_px > 0 else exit_px, exit_px, filled,
-            exit_px * filled * 0.0005, reason,
-        )
-        rem_qty = max(0.0, pos.qty - filled)
+        rem_qty = max(0.0, pre_qty - filled)
         is_fully_closed = (not getattr(res, "is_partial", False)) and (
             rem_qty < spec.min_qty or (rem_qty * exit_px < spec.min_notional)
         )
-        if is_fully_closed:
-            self.db.mark_position_closed(pos.symbol)
-        else:
+        oid = str(getattr(res, "order_id", "") or "")
+        idem = f"CR_CLOSE:{pos.symbol}:{oid}:{pre_qty:.8f}:{filled:.8f}" if oid else None
+        applied, net_r = self.db.apply_close_position_atomic(
+            pos=pos,
+            exit_date=trade_date,
+            exit_price=exit_px,
+            filled_qty=filled,
+            fee_usdt=fee_est,
+            funding_usdt=0.0,
+            exit_reason=reason,
+            is_fully_closed=is_fully_closed,
+            remaining_qty=rem_qty,
+            record_fill=True,
+            fill_side=side_tag,
+            expected_price=ref_px if ref_px > 0 else exit_px,
+            fill_fee_usdt=exit_px * filled * 0.0005,
+            idempotency_key=idem,
+        )
+        if not applied:
+            return False, 0.0, 0.0
+        if not is_fully_closed:
             pos.qty = rem_qty
-            self.db.update_open_position(pos)
             self.notifier.send_message(
                 f"⚠️ <b>[SOP_Crypto_v7 部分成交提醒] {pos.symbol}({pos.cn_name}) · {reason}</b>\n"
                 f"已平仓 {filled:.4f} @ {exit_px:.4f}，剩余 <b>{rem_qty:.4f}</b> 仍保持 OPEN 并保留原生止损保护！"
@@ -390,12 +413,21 @@ class CryptoBotEngine:
                 est_tag = " [估算]" if is_estimated else ""
                 reason = ("24H原生止盈触发" if is_tp else "24H原生止损触发") + est_tag
                 side_tag = "CLOSE" if is_tp else "SL_CLOSE"
-                net_r = self.db.record_trade_history(pos, today_str, exit_px, fee_est, 0.0, reason)
-                self.db.record_execution_fill(
-                    today_str, sym, pos.engine, side_tag, exp_px, exit_px, pos.qty,
-                    fee_est * 0.5, reason,
+                self.db.apply_close_position_atomic(
+                    pos=pos,
+                    exit_date=today_str,
+                    exit_price=exit_px,
+                    filled_qty=pos.qty,
+                    fee_usdt=fee_est,
+                    funding_usdt=0.0,
+                    exit_reason=reason,
+                    is_fully_closed=True,
+                    record_fill=True,
+                    fill_side=side_tag,
+                    expected_price=exp_px,
+                    fill_fee_usdt=fee_est * 0.5,
+                    idempotency_key=f"CR_WD:{sym}:{pos.entry_date}:{getattr(pos, 'created_at', '') or today_str}",
                 )
-                self.db.mark_position_closed(sym)
                 closed_syms.append(sym)
                 dir_lbl = "做多" if d_val >= 0 else "做空"
                 net_pct = (d_val * (exit_px - pos.entry_price) / pos.entry_price * 100.0) if pos.entry_price > 0 else 0.0
@@ -1401,6 +1433,8 @@ def main() -> None:
             py, pm = (dt.year - 1, 12) if dt.month == 1 else (dt.year, dt.month - 1)
             engine.notifier.send_message(engine.format_monthly_report(f"{py:04d}-{pm:02d}"))
 
+        touch_daemon_heartbeat()
+        sched.add_job(touch_daemon_heartbeat, IntervalTrigger(seconds=30, timezone=timezone.utc), id="daemon_heartbeat", max_instances=1, misfire_grace_time=60, coalesce=True)
         sched.add_job(_guarded_4h, CronTrigger(hour="0,4,8,12,16,20", minute=0, second=15, timezone=timezone.utc), id="scan_4h", max_instances=1, misfire_grace_time=600, coalesce=True)
         sched.add_job(engine.run_watchdog, IntervalTrigger(minutes=15, timezone=timezone.utc), id="watchdog", max_instances=1, misfire_grace_time=600, coalesce=True)
         if bool(settings.get("execution", {}).get("telegram_poll_enabled", True)):

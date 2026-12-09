@@ -18,6 +18,7 @@ import logging
 import os
 import secrets
 import sys
+import tempfile
 import threading
 import time
 from datetime import datetime, timezone
@@ -48,6 +49,16 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 BOT_DIR = ROOT_DIR / "bot"
 
 logger = logging.getLogger("sop_bot")
+
+
+def touch_daemon_heartbeat(path: Optional[str] = None) -> str:
+    """刷新常驻调度器心跳时间戳文件（供 Docker HEALTHCHECK 校验调度器存活）。"""
+    hb_path = path or os.getenv("SOP_HEARTBEAT_FILE") or os.path.join(tempfile.gettempdir(), "sop_daemon_heartbeat")
+    try:
+        Path(hb_path).write_text(str(int(time.time())), encoding="utf-8")
+    except Exception:
+        pass
+    return hb_path
 
 
 def setup_logging(log_dir: str = "bot/logs") -> None:
@@ -229,19 +240,30 @@ class SopBotEngine:
         if not res.success or res.filled_qty <= 0:
             return None
 
+        pre_qty = pos.qty
         filled = res.filled_qty
         fee_est = (pos.entry_price + res.avg_price) * filled * 0.0005
-        self.db.record_trade_history(pos, exec_date, res.avg_price, fee_est, 0.0, reason, qty_override=filled)
-        self.db.record_execution_fill(
-            exec_date, core_sym, "CORE", "CLOSE", bid1, res.avg_price, filled,
-            res.avg_price * filled * 0.0005, reason,
+        new_qty = max(0.0, pre_qty - filled)
+        fully_closed = new_qty < spec.min_qty or new_qty * res.avg_price < spec.min_notional
+        idem = f"CORE_CLOSE:{core_sym}:{res.order_id}:{pre_qty:.8f}:{filled:.8f}" if getattr(res, "order_id", "") else None
+        self.db.apply_close_position_atomic(
+            pos=pos,
+            exit_date=exec_date,
+            exit_price=res.avg_price,
+            filled_qty=filled,
+            fee_usdt=fee_est,
+            funding_usdt=0.0,
+            exit_reason=reason,
+            is_fully_closed=fully_closed,
+            remaining_qty=new_qty,
+            record_fill=True,
+            fill_side="CLOSE",
+            expected_price=bid1,
+            fill_fee_usdt=res.avg_price * filled * 0.0005,
+            idempotency_key=idem,
         )
-        new_qty = max(0.0, pos.qty - filled)
-        if new_qty < spec.min_qty or new_qty * res.avg_price < spec.min_notional:
-            self.db.mark_position_closed(core_sym)
-        else:
+        if not fully_closed:
             pos.qty = new_qty
-            self.db.update_open_position(pos)
         return {"action": "SELL", "symbol": core_sym, "qty": filled, "avg_price": res.avg_price, "reason": reason}
 
     def _buy_core_position(
@@ -467,25 +489,36 @@ class SopBotEngine:
         reason: str,
     ) -> Tuple[bool, float, float]:
         """按实际成交数量 filled_qty 扣减持仓，防止部分成交误判全平造成剩余裸仓（修复 E4）。"""
+        pre_qty = pos.qty
         filled = float(res.filled_qty or 0.0)
         if filled <= 0.0:
             return False, 0.0, 0.0
         fee_est = (pos.entry_price + res.avg_price) * filled * 0.0005
-        net_r = self.db.record_trade_history(pos, trade_date, res.avg_price, fee_est, 0.0, reason, qty_override=filled)
-        self.db.record_execution_fill(
-            trade_date, pos.symbol, pos.engine, "CLOSE",
-            ref_px if ref_px > 0 else res.avg_price, res.avg_price, filled,
-            res.avg_price * filled * 0.0005, reason,
-        )
-        rem_qty = max(0.0, pos.qty - filled)
+        rem_qty = max(0.0, pre_qty - filled)
         is_fully_closed = (not getattr(res, "is_partial", False)) and (
             rem_qty < spec.min_qty or (rem_qty * res.avg_price < spec.min_notional)
         )
-        if is_fully_closed:
-            self.db.mark_position_closed(pos.symbol)
-        else:
+        idem = f"US_CLOSE:{pos.symbol}:{res.order_id}:{pre_qty:.8f}:{filled:.8f}" if getattr(res, "order_id", "") else None
+        applied, net_r = self.db.apply_close_position_atomic(
+            pos=pos,
+            exit_date=trade_date,
+            exit_price=res.avg_price,
+            filled_qty=filled,
+            fee_usdt=fee_est,
+            funding_usdt=0.0,
+            exit_reason=reason,
+            is_fully_closed=is_fully_closed,
+            remaining_qty=rem_qty,
+            record_fill=True,
+            fill_side="CLOSE",
+            expected_price=ref_px if ref_px > 0 else res.avg_price,
+            fill_fee_usdt=res.avg_price * filled * 0.0005,
+            idempotency_key=idem,
+        )
+        if not applied:
+            return False, 0.0, 0.0
+        if not is_fully_closed:
             pos.qty = rem_qty
-            self.db.update_open_position(pos)
             self.notifier.send_message(
                 f"⚠️ <b>[部分成交提醒] {pos.symbol}({pos.cn_name}) · {reason}</b>\n"
                 f"已成交 {filled:.4f} 股 @ {res.avg_price:.2f}，剩余 <b>{rem_qty:.4f} 股</b> 仍保持 OPEN 并在下轮继续平仓！"
@@ -685,8 +718,18 @@ class SopBotEngine:
                     )
                     fee_est = (pos.entry_price + exit_px) * pos.qty * 0.0005
                 reason = "24H原生挂单触发平仓 [估算]" if is_estimated else "24H原生挂单触发平仓"
-                self.db.record_trade_history(pos, today_str, exit_px, fee_est, 0.0, reason)
-                self.db.mark_position_closed(sym)
+                self.db.apply_close_position_atomic(
+                    pos=pos,
+                    exit_date=today_str,
+                    exit_price=exit_px,
+                    filled_qty=pos.qty,
+                    fee_usdt=fee_est,
+                    funding_usdt=0.0,
+                    exit_reason=reason,
+                    is_fully_closed=True,
+                    record_fill=False,
+                    idempotency_key=f"US_WD:{sym}:{pos.entry_date}:{getattr(pos, 'created_at', '') or today_str}",
+                )
                 closed_syms.append(sym)
                 net_pct = ((exit_px - pos.entry_price) / pos.entry_price * 100.0) if pos.entry_price > 0 else 0.0
                 self.notifier.send_message(
@@ -1932,6 +1975,8 @@ def main() -> None:
                 logger.warning("16:25 ET 兜底重试：检测到 %s 尚未完成收盘扫描，立即补跑", cur_d.strftime("%Y-%m-%d"))
                 _guarded_post_close()
 
+        touch_daemon_heartbeat()
+        sched.add_job(touch_daemon_heartbeat, IntervalTrigger(seconds=30, timezone=ET_TZ), id="daemon_heartbeat", max_instances=1, misfire_grace_time=60, coalesce=True)
         sched.add_job(_guarded_post_close, CronTrigger(hour=16, minute=5, timezone=ET_TZ), id="post_close", max_instances=1, misfire_grace_time=600, coalesce=True)
         sched.add_job(_guarded_post_close_retry, CronTrigger(day_of_week="mon-fri", hour=16, minute=25, timezone=ET_TZ), id="post_close_retry", max_instances=1, misfire_grace_time=600, coalesce=True)
         sched.add_job(_guarded_market_open, CronTrigger(hour=9, minute=32, timezone=ET_TZ), id="market_open", max_instances=1, misfire_grace_time=600, coalesce=True)
