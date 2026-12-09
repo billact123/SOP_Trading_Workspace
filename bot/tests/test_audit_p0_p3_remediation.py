@@ -480,3 +480,14 @@ def test_verify_futures_testnet_url_guard():
         validate_testnet_url("https://fapi.binance.com")
     with pytest.raises(RuntimeError, match="安全拦截"):
         validate_testnet_url("https://api.binance.com")
+
+
+def test_verify_equity_spot_micro_notional_guard():
+    """验证 3B-2 美股极小额实单脚本严格限制名义金额在 [6, 25] USDC 内。"""
+    from bot.verify_equity_spot_micro import validate_micro_notional
+
+    assert validate_micro_notional(10.0) == 10.0
+    with pytest.raises(RuntimeError, match="安全拦截"):
+        validate_micro_notional(30.0)
+    with pytest.raises(RuntimeError, match="安全拦截"):
+        validate_micro_notional(2.0)
