@@ -107,7 +107,7 @@
 ## 3. 当前实盘生效配置快照（2026-12-08 核验更新）
 
 ### 东京 VPS `SOP_US_v4` 美股核卫自动化机器人（`B 1.5%` 档，2026-12-08 核验）
-- **部署形态**：东京轻量服务器 Docker 双容器（`sop-us-v4-bot` + 物理隔离只读 `sop-us-v4-web`，已于 `2026-12-09` 凌晨同步至 `8f7ef56` 重建上线稳定运行，含 `FRED VIX` 滞后校验、基金净值 `NAV`/出入金双维度归因、`%` 百分比看板展示及 `test_core_sweep_b15.py`/`test_capital_flows_and_nav.py` 全过）；`美股SOP` 子账号只读 API 实盘探测 `inspect_equity` 全绿灯（币安普通美股现货 `34/34` 在线且全支持夜盘与碎股、`open-orders`/`quote`/`funding`/`spot`/`unsettled-balance` 全通；`bStocks` 因 17+ 标的流动性枯竭已实证淘汰）。
+- **部署形态**：东京轻量服务器 Docker 双容器（`sop-us-v4-bot` + 物理隔离只读 `sop-us-v4-web`，已于 `2026-12-09 22:44` 同步至 `679d887` 完成一/二/三轮审计整改无错重编上线，4 容器均 `healthy`，本地 `90/90` 与容器内 `6/6` 三轮回归单测全过）；`美股SOP` 子账号只读 API 实盘探测 `inspect_equity` 全绿灯（币安普通美股现货 `34/34` 在线且全支持夜盘与碎股、`open-orders`/`quote`/`funding`/`spot`/`unsettled-balance` 全通；`bStocks` 因 17+ 标的流动性枯竭已实证淘汰）。
 - **当前运行参数**：`venue: "equity_spot"`、`equity_tokenize: false`、`mode: "paper"`、`proxy_url: ""`；资金与风控：`capital_cap_usdt=0.0`（全额自动复利）、`risk_per_trade=0.015`、`max_single_notional_pct=0.50`、`max_total_leverage=1.0`、`max_dd_breaker_pct=0.35`（按 `NAV` 真实回撤判定）、`15s` 客户端实时止损守护、`market_data.py` 已加装 `FRED VIXCLS` 日期新鲜度校验自动回退实时源与 Telegram 滞后告警；卫星关闭引擎 B（`enable_b=false`、`cap_a=4`、`cap_b=0`、`cap_c=2`）；核卫底仓开启 `core_sweep.enabled=true`（`QQQUSDT` 闲钱无上限动态扫入、`max_qqq_pct=1.0`、`rebalance_deadband_pct=0.05`、宏观三态系数 `1.0 / 0.5 / 0.0`、卫星优先腾挪现金）；空仓时改 `settings.yaml` 即可 1 分钟热切换回 `futures` 永续合约。
 
 ### 东京 VPS `SOP_Crypto_v7` 加密多空自动化机器人（方案 B 进取档，2026-12-08 上线核验）

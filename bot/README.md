@@ -36,3 +36,22 @@ docker compose --env-file ../.env.crypto -f docker-compose.crypto.yml up -d --bu
 # 本地通过 SSH 隧道安全打开只读看板（公网 UFW 8080/8081 默认关闭）：
 # ssh -N -L 8080:127.0.0.1:8080 -L 8081:127.0.0.1:8081 <user>@<VPS_IP>
 ```
+
+
+## 4. 东京 VPS 日常热更新标准脚本
+
+> ⚠️ **注意**：因 `bot/data/` 同时存放 `calendar_us.py` 等源码与 `10001:10001` 容器数据卷，更新前须先用 `sudo sqlite3` 热备并临时切回当前用户属主再拉取；此外美股与加密 Compose 共用 `bot/deploy` 目录，**严禁携带 `--remove-orphans`**，以免误停另一侧容器。
+
+```bash
+cd ~/SOP_Trading_Workspace
+TS=$(date +%Y%m%d_%H%M%S)
+sudo mkdir -p bot/data/backups bot/data_crypto/backups
+[ -f bot/data/sop_bot.db ] && sudo sqlite3 bot/data/sop_bot.db ".backup 'bot/data/backups/sop_bot_${TS}.db'"
+[ -f bot/data_crypto/sop_crypto.db ] && sudo sqlite3 bot/data_crypto/sop_crypto.db ".backup 'bot/data_crypto/backups/sop_crypto_${TS}.db'"
+sudo chown -R "$(id -u):$(id -g)" bot/data
+git pull --ff-only origin main
+sudo chown -R 10001:10001 bot/data bot/logs bot/data_crypto bot/logs_crypto
+cd bot/deploy
+sudo docker compose up -d --build
+sudo docker compose --env-file ../.env.crypto -f docker-compose.crypto.yml up -d --build
+```
