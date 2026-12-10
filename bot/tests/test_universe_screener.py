@@ -92,6 +92,11 @@ def test_readonly_open_position_lock_and_real_offline_run(tmp_path: Path):
     held = read_open_position_symbols(str(db_p))
     assert held == {"INTCUSDT"}
 
+    meta_p = Path(__file__).resolve().parents[2] / "backtest" / "data" / "us_27y_audit" / "meta_27y.json"
+    if not meta_p.exists():
+        # Docker 精简镜像不含 backtest/ 历史库时跳过离线 CSV 体检
+        return
+
     res = run_screening(source="offline", scope="us_broad", us_db_path=str(db_p))
     assert len(res["in_pool"]) == 34
     assert len(res["out_pool"]) > 20
@@ -281,3 +286,68 @@ def test_telegram_screen_command_async_nonblocking_and_busy_guard(tmp_path: Path
         close_fn = getattr(eng.db, "close", None)
         if callable(close_fn):
             close_fn()
+
+
+
+def test_nasdaq_daily_fallback_when_yahoo_429_and_ohlcv_cache_reuse(tmp_path: Path, monkeypatch):
+    """验证 ohlcv_cache 复用与 Yahoo 429 熔断自动降级 Nasdaq 官方接口。"""
+    import csv
+    from datetime import datetime, timedelta, timezone
+    from bot.tools import universe_screener as us_mod
+    from bot.tools.universe_screener import fetch_yahoo_daily_cached
+
+    # 1) 机器人 ohlcv_cache 新鲜 CSV 直接零网络复用
+    oc_dir = tmp_path / "ohlcv_cache"
+    oc_dir.mkdir(parents=True, exist_ok=True)
+    csv_p = oc_dir / "SPY_1d.csv"
+    base_dt = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    with open(csv_p, "w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["open_time", "close_time", "open", "high", "low", "close", "volume"])
+        for i in range(220):
+            ot = int((base_dt + timedelta(days=i)).timestamp() * 1000)
+            w.writerow([ot, ot + 86399999, 500 + i * 0.1, 501 + i * 0.1, 499 + i * 0.1, 500.5 + i * 0.1, 1e6])
+
+    class _NeverCallFetcher:
+        twelvedata_api_key = ""
+        def fetch_yahoo_daily(self, ticker: str):
+            raise AssertionError("不应触发网络请求")
+
+    bars_oc = fetch_yahoo_daily_cached(
+        _NeverCallFetcher(), "SPY", tmp_path / "sc_cache", ttl_hours=24.0, ohlcv_cache_dir=oc_dir  # type: ignore[arg-type]
+    )
+    assert len(bars_oc) == 220
+
+    # 2) Yahoo 抛 429 时自动置位 yahoo_blocked 并降级 Nasdaq
+    class _Yahoo429Fetcher:
+        twelvedata_api_key = ""
+        def fetch_yahoo_daily(self, ticker: str):
+            raise RuntimeError("Yahoo 拉取 NVDA 失败: HTTP 429 Too Many Requests (NVDA)")
+
+    class _FakeResp:
+        status_code = 200
+        def json(self):
+            rows = []
+            # Nasdaq 返回倒序（最新在前），应被解析为升序
+            for k in range(220):
+                dt = datetime(2025, 12, 1, tzinfo=timezone.utc) - timedelta(days=k)
+                px = 200.0 - k * 0.2
+                rows.append({
+                    "date": dt.strftime("%m/%d/%Y"),
+                    "open": f"${px:.2f}",
+                    "high": f"${px + 1.0:.2f}",
+                    "low": f"${px - 1.0:.2f}",
+                    "close": f"${px:.2f}",
+                    "volume": "12,345,678",
+                })
+            return {"data": {"tradesTable": {"rows": rows}}}
+
+    monkeypatch.setattr(us_mod.requests, "get", lambda *a, **kw: _FakeResp())
+    y_blocked = [False]
+    bars_nq = fetch_yahoo_daily_cached(
+        _Yahoo429Fetcher(), "NVDA", tmp_path / "sc_cache2", ttl_hours=24.0, yahoo_blocked=y_blocked  # type: ignore[arg-type]
+    )
+    assert y_blocked[0] is True
+    assert len(bars_nq) == 220
+    assert bars_nq[0].date_str < bars_nq[-1].date_str
+    assert bars_nq[-1].close == 200.0
