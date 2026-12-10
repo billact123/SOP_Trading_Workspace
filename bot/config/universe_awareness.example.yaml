@@ -1,0 +1,77 @@
+# SOP_US_v4 季度观察池「财报 / 时政 / 热点态势感知」参考配置模板
+# 使用方式：复制为 bot/config/universe_awareness.yaml 按季度人工微调；
+# 重要红线：态势感知仅作季度选池的软参考（单票总加减分封顶 ±10 分），绝不覆盖量化硬淘汰条件，也不作为交易层硬开关！
+
+review_quarter: "2026-Q4"
+max_quarterly_swaps: 5
+max_sector_weight_pct: 35.0
+
+# 1. 宏观/产业/时政主题景气度卡片（score_delta 建议范围 -6 ~ +6）
+themes:
+  - name: "AI 算力基建与光通信/存储周期"
+    stance: "顺风"
+    score_delta: 4.0
+    tickers: ["NVDA", "AVGO", "TSM", "MRVL", "MU", "ANET", "VRT", "DELL", "ARM"]
+    note: "全球数据中心资本开支延续高景气，高弹性趋势龙头仍为核心 Alpha 载体"
+
+  - name: "电网升级与核电/能源基建"
+    stance: "顺风"
+    score_delta: 4.0
+    tickers: ["CEG", "VST", "GEV", "CAT"]
+    note: "AI 用电需求拉动电力设备与基荷能源资本开支"
+
+  - name: "企业级 AI 软件与零信任安全"
+    stance: "顺风"
+    score_delta: 3.0
+    tickers: ["PLTR", "CRWD", "PANW", "NET", "NOW", "APP"]
+    note: "政府与企业 AI 落地预算扩张，适合做半导体之外的第二成长支柱"
+
+  - name: "加密资产财库与高 Beta 金融科技"
+    stance: "中性"
+    score_delta: 1.5
+    tickers: ["COIN", "HOOD", "MSTR"]
+    note: "弹性极大但与加密 4H 赛道高度同源，入池需警惕双线共振回撤"
+
+  - name: "先进制程出口管制与地缘关税承压"
+    stance: "逆风"
+    score_delta: -3.0
+    tickers: ["INTC", "BABA", "QCOM"]
+    note: "地缘监管/关税扰动较多，仅作软性扣分提醒，仍以量化趋势为准"
+
+# 2. 个股财报与事件备忘（score_delta 建议范围 -6 ~ +6）
+stock_notes:
+  NVDA:
+    earnings_trend: "超预期加速"
+    policy_risk: "中"
+    score_delta: 2.0
+    note: "AI 芯片绝对主线，需关注季度出口限制新闻波动"
+  MRVL:
+    earnings_trend: "超预期加速"
+    policy_risk: "低"
+    score_delta: 2.0
+    note: "定制 ASIC 与高速互联贡献近 10 年最高单票盈利"
+  INTC:
+    earnings_trend: "业绩承压"
+    policy_risk: "中"
+    score_delta: -3.0
+    note: "晶圆代工转型期基本面偏弱，若持续弱于 SPY 可作优先替换观察对象"
+  BRK-B:
+    earnings_trend: "稳健"
+    policy_risk: "低"
+    score_delta: 0.0
+    note: "防御性极强但历史 ATR% 常偏低，注意是否连续低于 2.5% 波动门槛"
+
+# 3. 池外扩展高流动性候选股（在 --source live 或 --source offline 时一并体检打分）
+extra_us_candidates:
+  - { symbol: "ANETUSDT", yahoo: "ANET", stooq: "anet.us", cn_name: "Arista网络", sector: "半导体与AI算力" }
+  - { symbol: "CRWDUSDT", yahoo: "CRWD", stooq: "crwd.us", cn_name: "CrowdStrike", sector: "软件与网络安全" }
+  - { symbol: "PANWUSDT", yahoo: "PANW", stooq: "panw.us", cn_name: "Palo Alto", sector: "软件与网络安全" }
+  - { symbol: "CEGUSDT", yahoo: "CEG", stooq: "ceg.us", cn_name: "Constellation能源", sector: "工业与能源电力" }
+  - { symbol: "VSTUSDT", yahoo: "VST", stooq: "vst.us", cn_name: "Vistra能源", sector: "工业与能源电力" }
+  - { symbol: "GEVUSDT", yahoo: "GEV", stooq: "gev.us", cn_name: "GE Vernova", sector: "工业与能源电力" }
+  - { symbol: "NOWUSDT", yahoo: "NOW", stooq: "now.us", cn_name: "ServiceNow", sector: "软件与网络安全" }
+  - { symbol: "UBERUSDT", yahoo: "UBER", stooq: "uber.us", cn_name: "优步", sector: "消费与零售" }
+  - { symbol: "COINUSDT", yahoo: "COIN", stooq: "coin.us", cn_name: "Coinbase", sector: "金融与投行" }
+  - { symbol: "HOODUSDT", yahoo: "HOOD", stooq: "hood.us", cn_name: "Robinhood", sector: "金融与投行" }
+  - { symbol: "LMTUSDT", yahoo: "LMT", stooq: "lmt.us", cn_name: "洛克希德马丁", sector: "工业与能源电力" }
+  - { symbol: "UNHUSDT", yahoo: "UNH", stooq: "unh.us", cn_name: "联合健康", sector: "医药与医疗" }

@@ -165,6 +165,8 @@ class SopBotEngine:
         self._sl_quote_alerted: bool = False
         self._op_lock = threading.RLock()
         self._post_close_lock = threading.RLock()
+        self._screen_lock = threading.Lock()
+        self._screen_running: bool = False
         try:
             default_cap_c = 0 if (scfg.get("enable_c") is False) else 2
             sat_cap = int(scfg.get("cap_a", 4)) + int(scfg.get("cap_b", 0)) + int(scfg.get("cap_c", default_cap_c))
@@ -1937,6 +1939,34 @@ class SopBotEngine:
             res_rb = evaluate_cross_account_rebalance(us_eq, cr_eq)
             self.notifier.send_message(format_rebalance_card(res_rb))
             return "REBALANCE"
+        if cmd == "/screen":
+            parts = text.split()
+            arg = parts[1].strip().lower() if len(parts) > 1 else ""
+            if arg in ("all", "broad", "us_broad"):
+                scope = "us_broad"
+                scope_lbl = "标普500 + 纳指100 + 币安全量"
+            elif arg in ("fast", "watch", "watchlist"):
+                scope = "watchlist"
+                scope_lbl = "现网34池 + 备选快速体检"
+            else:
+                scope = "binance_all"
+                scope_lbl = "34池 + 币安全量在架美股 + 加密6核"
+            with self._screen_lock:
+                if self._screen_running:
+                    self.notifier.send_message("⏳ 观察池只读体检已在后台运行中，请稍候结果推送。")
+                    return "SCREEN_BUSY"
+                self._screen_running = True
+            t = threading.Thread(
+                target=self._run_screen_background,
+                args=(scope,),
+                daemon=True,
+                name="sop-screen-worker",
+            )
+            t.start()
+            self.notifier.send_message(
+                f"🔍 <b>已启动观察池只读体检</b>（范围: <code>{html.escape(scope_lbl)}</code>），完成后将自动推送摘要。"
+            )
+            return "SCREEN_STARTED"
         if cmd == "/positions":
             pos_map = self.db.get_open_positions()
             if not pos_map:
@@ -2035,6 +2065,7 @@ class SopBotEngine:
                 "/pending — 查看待开仓信号队列与审批状态\n"
                 "/monthly [YYYY-MM] — 查看月度本金/盈亏双维度归因\n"
                 "/rebalance [加密净值U] — 检查 65/35 跨赛道再平衡偏离度\n"
+                "/screen [fast|all] — 后台只读体检观察池与美股全盘替补（不改配置）\n"
                 "/deposit <金额> / /withdraw <金额> — 手动登记出入金\n"
                 "/flows — 查看最近外部资金划转流水\n"
                 "/pause — 紧急暂停新开仓（不影响已有止损）\n"
@@ -2043,6 +2074,30 @@ class SopBotEngine:
             )
             return "HELP"
         return "UNKNOWN_CMD"
+
+    def _run_screen_background(self, scope: str) -> None:
+        """后台异步执行只读观察池与全盘体检，不阻塞主交易锁与 15s 止损守护。"""
+        try:
+            from bot.tools.universe_screener import format_screen_telegram_card, run_screening
+
+            proxy_url = str((self.settings.get("network") or {}).get("proxy_url", ""))
+            res = run_screening(
+                source="live",
+                scope=scope,
+                us_db_path=self.db.db_path,
+                proxy_url=proxy_url,
+                max_workers=4,
+            )
+            rep_path = BOT_DIR / "data" / "reports" / "universe_review_latest.md"
+            rep_path.parent.mkdir(parents=True, exist_ok=True)
+            rep_path.write_text(str(res.get("markdown", "")), encoding="utf-8")
+            self.notifier.send_message(format_screen_telegram_card(res))
+        except Exception as exc:
+            logger.exception("后台观察池体检失败(scope=%s): %s", scope, exc)
+            self.notifier.send_message(f"❌ 观察池体检执行失败: {html.escape(str(exc))}")
+        finally:
+            with self._screen_lock:
+                self._screen_running = False
 
     def process_telegram_updates(self) -> int:
         """守护进程定时轮询 Telegram 白名单消息与半自动审批按钮。"""

@@ -21,6 +21,8 @@ bot/data/*.sqlite*
 bot/data/*.json
 bot/data/*.csv
 bot/data/ohlcv_cache/
+bot/data/screener_cache/
+bot/data/reports/
 bot/data_crypto/
 bot/logs/
 bot/logs_crypto/
