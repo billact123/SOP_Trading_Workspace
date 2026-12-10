@@ -8,6 +8,13 @@ from zoneinfo import ZoneInfo
 
 ET_TZ = ZoneInfo("America/New_York")
 BJT_TZ = ZoneInfo("Asia/Shanghai")
+_CLOCK_OFFSET_MS: int = 0
+
+
+def set_clock_offset_ms(offset_ms: int) -> None:
+    """P3-3: 同步交易所服务器时钟偏移（毫秒），消除容器 NTP 漂移对 RTH / 23x5 判定的影响。"""
+    global _CLOCK_OFFSET_MS
+    _CLOCK_OFFSET_MS = int(offset_ms or 0)
 
 
 def _easter_sunday(year: int) -> date:
@@ -122,7 +129,9 @@ def prev_trading_day(d: date) -> date:
 
 
 def now_et() -> datetime:
-    """当前美东时间（自动适配夏令时/冬令时）。"""
+    """当前美东时间（自动适配夏令时/冬令时，含交易所对时偏移）。"""
+    if _CLOCK_OFFSET_MS:
+        return datetime.now(tz=ET_TZ) + timedelta(milliseconds=_CLOCK_OFFSET_MS)
     return datetime.now(tz=ET_TZ)
 
 

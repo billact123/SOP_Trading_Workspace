@@ -168,8 +168,16 @@ class TelegramNotifier:
             logger.error("Telegram 推送失败: %s", self._redact(str(exc)))
             return False
 
-    def send_semi_auto_approval(self, sig_id: int, symbol: str, cn_name: str, engine: str, detail: str) -> bool:
-        """发送半自动开仓确认卡片（内联按钮，30 分钟内点击生效）。"""
+    def send_semi_auto_approval(
+        self,
+        sig_id: int,
+        symbol: str,
+        cn_name: str,
+        engine: str,
+        detail: str,
+        expiry_hint: str = "请在 30 分钟内点击下方按钮确认，超时自动跳过。",
+    ) -> bool:
+        """发送半自动开仓确认卡片（内联按钮，支持美股开盘前/加密 30 分钟自定义时效提示）。"""
         markup = {
             "inline_keyboard": [
                 [
@@ -181,7 +189,7 @@ class TelegramNotifier:
         text = (
             f"🔔 <b>[半自动审批] {symbol} ({cn_name}) · 引擎 {engine}</b>\n"
             f"{detail}\n"
-            f"请在 30 分钟内点击下方按钮确认，超时自动跳过。"
+            f"{expiry_hint}"
         )
         return self.send_message(text, reply_markup=markup)
 

@@ -188,8 +188,14 @@ class BinanceFuturesAdapter(BrokerAdapter):
                 return float(r.get("positionAmt", 0.0) or 0.0), float(r.get("entryPrice", 0.0) or 0.0)
         return 0.0, 0.0
 
-    def get_recent_exit_fill(self, symbol: str, since_ms: int, direction: int = 1) -> Optional[Dict]:
-        """从币安 /fapi/v1/userTrades 查询最近平仓真实加权成交均价与手续费。"""
+    def get_recent_exit_fill(
+        self,
+        symbol: str,
+        since_ms: int,
+        direction: int = 1,
+        expected_qty: Optional[float] = None,
+    ) -> Optional[Dict]:
+        """从币安 /fapi/v1/userTrades 查询最近平仓真实加权成交均价与手续费（P3-2: 传入 expected_qty 时跨多笔平仓单按 VWAP 汇总）。"""
         if not self.api_key or not self.api_secret:
             return None
         try:
@@ -213,9 +219,37 @@ class BinanceFuturesAdapter(BrokerAdapter):
         if not matched:
             return None
         matched.sort(key=lambda r: int(r.get("time", 0) or 0))
-        latest_oid = matched[-1].get("orderId")
-        if latest_oid is not None and str(latest_oid) != "":
-            matched = [r for r in matched if r.get("orderId") == latest_oid]
+        if expected_qty is not None and expected_qty > 0:
+            has_rpnl = any("realizedPnl" in r for r in matched)
+            if has_rpnl:
+                rpnl_rows = [r for r in matched if abs(float(r.get("realizedPnl", 0.0) or 0.0)) > 1e-12]
+                if rpnl_rows:
+                    matched = rpnl_rows
+            order_groups: List[List[Dict]] = []
+            oid_index: Dict[str, int] = {}
+            for r in matched:
+                oid_k = str(r.get("orderId") if r.get("orderId") is not None else f"t:{r.get('time', 0)}")
+                if oid_k not in oid_index:
+                    oid_index[oid_k] = len(order_groups)
+                    order_groups.append([])
+                order_groups[oid_index[oid_k]].append(r)
+            selected: List[Dict] = []
+            acc_q = 0.0
+            for grp in reversed(order_groups):
+                gq = sum(abs(float(x.get("qty", 0.0) or 0.0)) for x in grp)
+                if not selected:
+                    selected.extend(grp)
+                    acc_q += gq
+                elif acc_q < expected_qty * 0.999 and (acc_q + gq) <= expected_qty * 1.05:
+                    selected.extend(grp)
+                    acc_q += gq
+                else:
+                    break
+            matched = selected
+        else:
+            latest_oid = matched[-1].get("orderId")
+            if latest_oid is not None and str(latest_oid) != "":
+                matched = [r for r in matched if r.get("orderId") == latest_oid]
         tot_q = 0.0
         tot_not = 0.0
         tot_fee = 0.0
@@ -355,8 +389,31 @@ class BinanceFuturesAdapter(BrokerAdapter):
         return out
 
     # --- 账户与持仓 ---
+    def get_multi_assets_margin(self) -> Optional[bool]:
+        """P2-4: 查询 U 本位永续是否开启联合保证金模式（Multi-Assets Mode，持有 BFUSD/LDUSDT 必需）。"""
+        if not self.api_key or not self.api_secret:
+            return None
+        try:
+            data = self._signed_request("GET", "/fapi/v1/multiAssetsMargin")
+            if isinstance(data, dict) and "multiAssetsMargin" in data:
+                return bool(data["multiAssetsMargin"])
+        except Exception as exc:
+            logger.debug("查询 multiAssetsMargin 跳过: %s", exc)
+        return None
+
     def get_account_snapshot(self) -> AccountSnapshot:
         acc = self._signed_request("GET", "/fapi/v2/account")
+        if acc.get("multiAssetsMargin") is False:
+            for a in acc.get("assets", []) or []:
+                if not isinstance(a, dict):
+                    continue
+                asset_name = str(a.get("asset", "")).upper()
+                if asset_name in ("BFUSD", "LDUSDT") and float(a.get("walletBalance", 0.0) or 0.0) > 1.0:
+                    logger.warning(
+                        "⚠️ 检测到永续子账号持有 %.2f %s 但未开启联合保证金模式 (multiAssetsMargin=false)，该部分资产未计入合约保证金！",
+                        float(a.get("walletBalance", 0.0) or 0.0),
+                        asset_name,
+                    )
         positions = acc.get("positions", [])
         total_notional = 0.0
         open_cnt = 0

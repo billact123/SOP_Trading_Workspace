@@ -428,6 +428,7 @@ class StateDB:
         nav_init_ms: Optional[int] = None,
         mark_initialized: bool = False,
         manual_bindings: Optional[List[tuple[int, str]]] = None,
+        extra_state: Optional[Dict[str, str]] = None,
     ) -> List[Dict[str, Any]]:
         """在单个 BEGIN IMMEDIATE 原子事务内一次性写入出入金流水、手工绑定与 NAV 状态，消除并发撕裂。"""
         now_iso = _utc_now()
@@ -446,6 +447,9 @@ class StateDB:
             kv_pairs.append(("nav_init_ms", str(int(nav_init_ms))))
         if mark_initialized:
             kv_pairs.append(("nav_initialized", "1"))
+        if extra_state:
+            for ek, ev in extra_state.items():
+                kv_pairs.append((str(ek), str(ev)))
 
         with self._lock:
             conn = sqlite3.connect(str(self.db_path), timeout=15.0, isolation_level=None)

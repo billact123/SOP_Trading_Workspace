@@ -184,6 +184,7 @@ class PostCloseEvaluation:
     new_candidates: List[SignalCandidate] = field(default_factory=list)
     diagnostics: Dict[str, str] = field(default_factory=dict)
     raw_signal_symbols: List[str] = field(default_factory=list)
+    peak_updates: Dict[str, float] = field(default_factory=dict)
 
 
 class BaseStrategy(ABC):

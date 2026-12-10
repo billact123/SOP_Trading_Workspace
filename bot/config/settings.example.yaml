@@ -8,6 +8,9 @@ execution:
   equity_tokenize: false
   equity_sl_guard_interval_sec: 15
   sl_guard_rth_only: false
+  # P1-6: 非美股正盘 (23/5 夜盘/盘前) 宽点差虚价过滤与连续确认次数，防止 Blue Ocean 空盘针尖扫损
+  sl_guard_offhours_max_spread_pct: 0.008
+  sl_guard_offhours_confirm_ticks: 3
   entry_slippage_pct: 0.0015
   entry_retry_slippage_pct: 0.0025
   exit_slippage_pct: 0.0015
@@ -26,8 +29,17 @@ capital:
   max_total_leverage: 1.0
   account_leverage: 5
   margin_type: "CROSSED"
-  # 按 10,000 次季度块抽样每日盯市回撤 P95=37.6% 校准为 35%，避免正常波动误触发停机
+  # 按 10,000 次季度块抽样每日盯市回撤校准为 35%，配合 H1_US 渐进式动态回撤降档避免一刀切休克
   max_dd_breaker_pct: 0.35
+  dd_throttle:
+    enabled: true
+    tier1_dd: 0.15
+    tier2_dd: 0.22
+    tier1_risk_mult: 0.65
+    tier2_risk_mult: 0.35
+    tier1_core_cap: 0.75
+    tier2_core_cap: 0.50
+    probation_risk_mult: 0.50
   # 小资金防精度畸变保护区间 (实际单笔风险占 1R 的允许比例)
   min_risk_ratio: 0.50
   max_risk_ratio: 1.35

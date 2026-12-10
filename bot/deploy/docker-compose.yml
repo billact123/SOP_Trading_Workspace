@@ -1,3 +1,5 @@
+name: sop-us-v4
+
 services:
   sop-us-v4-bot:
     build:

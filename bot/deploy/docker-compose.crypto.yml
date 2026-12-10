@@ -1,3 +1,5 @@
+name: sop-crypto-v7
+
 services:
   sop-crypto-v7-bot:
     build:

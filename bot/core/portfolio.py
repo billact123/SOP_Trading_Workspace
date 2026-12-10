@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from decimal import Decimal, ROUND_DOWN
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from bot.core.models import ContractSpec, OrderPlan, PositionRecord, SignalCandidate
 
@@ -27,8 +27,13 @@ def rank_and_filter_candidates(
     cap_b: int = 2,
     cap_c: int = 2,
     anti_merge: bool = True,
+    pre_truncate: bool = True,
 ) -> List[SignalCandidate]:
-    """按 RS63 降序排序（同票优先级 A > B > C），并按槽位配额与防合仓规则筛选。"""
+    """按 RS63 降序排序（同票优先级 A > B > C），并按槽位配额与防合仓规则筛选。
+
+    pre_truncate=False（P1-4）时仅过滤已满配额与已持仓标的，保留全部顺延替补候选，
+    交由开盘实盘校验时动态按槽位上限填满，杜绝高顺位被跳空/点差拒单后次优候选被提前丢弃。
+    """
     eng_rank = {"A": 0, "B": 1, "C": 2}
     ordered = sorted(
         candidates,
@@ -44,10 +49,13 @@ def rank_and_filter_candidates(
     total = len(open_list)
 
     selected: List[SignalCandidate] = []
+    seen_cands: set[str] = set()
     for cand in ordered:
         if total >= max_total_slots:
             break
         if anti_merge and cand.symbol in used_syms:
+            continue
+        if cand.symbol in seen_cands:
             continue
         if cand.engine == "A" and c_a >= cap_a:
             continue
@@ -57,14 +65,16 @@ def rank_and_filter_candidates(
             continue
 
         selected.append(cand)
-        used_syms.add(cand.symbol)
-        total += 1
-        if cand.engine == "A":
-            c_a += 1
-        elif cand.engine == "B":
-            c_b += 1
-        else:
-            c_c += 1
+        seen_cands.add(cand.symbol)
+        if pre_truncate:
+            used_syms.add(cand.symbol)
+            total += 1
+            if cand.engine == "A":
+                c_a += 1
+            elif cand.engine == "B":
+                c_b += 1
+            else:
+                c_c += 1
 
     return selected
 
@@ -196,3 +206,46 @@ def check_drawdown_breaker(
         return False, 0.0
     dd = max(0.0, (peak_equity - real_equity) / peak_equity)
     return dd >= max_dd_pct, dd
+
+
+def compute_dd_throttle_multipliers(
+    dd_pct: float,
+    throttle_cfg: Optional[Dict],
+    default_d1: float,
+    default_d2: float,
+    default_c1: float = 1.0,
+    default_c2: float = 1.0,
+    probation_active: bool = False,
+) -> Tuple[float, float, str]:
+    """H1 + P1-7: 渐进式动态回撤降档与熔断后重启试运行风控乘数。
+
+    返回 (risk_mult, core_max_mult, tier_label):
+      - 正常: dd < d1 -> (1.0, 1.0)
+      - 一级降档: d1 <= dd < d2 -> (m1=0.65, c1)
+      - 二级降档: dd >= d2 -> (m2=0.35, c2)
+      - 熔断后 /resume 试运行期: risk_mult 额外封顶 <= probation_risk_mult (0.50)
+    """
+    cfg = throttle_cfg if isinstance(throttle_cfg, dict) else {}
+    enabled = cfg.get("enabled", True) is not False
+    prob_m = float(cfg.get("probation_risk_mult", 0.50))
+
+    if not enabled:
+        risk_mult, core_cap, label = 1.0, 1.0, "降档已关闭(1.00x)"
+    else:
+        d1 = float(cfg.get("tier1_dd", default_d1))
+        d2 = float(cfg.get("tier2_dd", default_d2))
+        m1 = float(cfg.get("tier1_risk_mult", 0.65))
+        m2 = float(cfg.get("tier2_risk_mult", 0.35))
+        c1 = float(cfg.get("tier1_core_cap", default_c1))
+        c2 = float(cfg.get("tier2_core_cap", default_c2))
+        if dd_pct >= d2:
+            risk_mult, core_cap, label = m2, c2, f"二级降档({m2:.2f}x)"
+        elif dd_pct >= d1:
+            risk_mult, core_cap, label = m1, c1, f"一级降档({m1:.2f}x)"
+        else:
+            risk_mult, core_cap, label = 1.0, 1.0, "正常满档(1.00x)"
+
+    if probation_active:
+        risk_mult = min(risk_mult, prob_m)
+        label = f"{label}+重启试运行(<={prob_m:.2f}x)"
+    return risk_mult, core_cap, label

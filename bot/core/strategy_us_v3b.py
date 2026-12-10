@@ -194,21 +194,27 @@ class StrategyUsV3B(BaseStrategy):
             if pos and pos.status == "OPEN":
                 if pos.engine == "CORE":
                     continue
-                if pos.engine == "A" and pos.entry_date != sig_date and not math.isnan(atr14[i]):
+                if pos.engine == "A":
                     new_peak = max(pos.peak_fav, b.high)
-                    cand_sl = new_peak - self.dc_trail_atr * atr14[i]
-                    if cand_sl > pos.cur_sl:
-                        result.trailing_updates.append(
-                            TrailingUpdatePlan(
-                                symbol=cfg.symbol,
-                                cn_name=cfg.cn_name,
-                                old_sl=pos.cur_sl,
-                                new_sl=cand_sl,
-                                new_peak_fav=new_peak,
-                                locked_profit=cand_sl > pos.entry_price,
-                                sl_order_id=pos.sl_order_id,
+                    if pos.entry_date != sig_date and not math.isnan(atr14[i]):
+                        cand_sl = new_peak - self.dc_trail_atr * atr14[i]
+                        if cand_sl > pos.cur_sl:
+                            result.trailing_updates.append(
+                                TrailingUpdatePlan(
+                                    symbol=cfg.symbol,
+                                    cn_name=cfg.cn_name,
+                                    old_sl=pos.cur_sl,
+                                    new_sl=cand_sl,
+                                    new_peak_fav=new_peak,
+                                    locked_profit=cand_sl > pos.entry_price,
+                                    sl_order_id=pos.sl_order_id,
+                                )
                             )
-                        )
+                        elif new_peak > pos.peak_fav:
+                            # P1-2: 即使 cand_sl 尚未超过 cur_sl，也必须持久化有利极值防止 peak_fav 遗忘
+                            result.peak_updates[cfg.symbol] = new_peak
+                    elif new_peak > pos.peak_fav:
+                        result.peak_updates[cfg.symbol] = new_peak
                 elif pos.engine == "C":
                     # 与 10 年回测 1:1 对齐：入场当日收盘不提前评估平仓，从入场次日起计交易日
                     if pos.entry_date != sig_date:

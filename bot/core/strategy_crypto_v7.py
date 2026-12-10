@@ -48,6 +48,7 @@ class CryptoEvalResult:
     new_candidates: List[SignalCandidate] = field(default_factory=list)
     raw_signal_symbols: List[str] = field(default_factory=list)
     diagnostics: Dict[str, str] = field(default_factory=dict)
+    peak_updates: Dict[str, float] = field(default_factory=dict)
 
 
 def make_bar_4h(open_ms: int, close_ms: int, o: float, h: float, l: float, c: float, v: float) -> Bar4H:
@@ -420,6 +421,8 @@ class StrategyCryptoV7:
                                     sl_order_id=pos.sl_order_id,
                                 )
                             )
+                        elif new_peak > pos.peak_fav:
+                            res.peak_updates[sym] = new_peak
                     else:
                         new_peak = min(pos.peak_fav, bar.low)
                         cand_sl = new_peak + self.dc_trail_atr * atr
@@ -435,6 +438,8 @@ class StrategyCryptoV7:
                                     sl_order_id=pos.sl_order_id,
                                 )
                             )
+                        elif new_peak < pos.peak_fav:
+                            res.peak_updates[sym] = new_peak
                 continue
 
             # 2) 新开仓信号检测（周末禁止新开仓 + 冷却检查）
@@ -518,7 +523,8 @@ class StrategyCryptoV7:
         raw_cands.sort(key=lambda x: x[0], reverse=True)
         res.raw_signal_symbols = [c.symbol for _, c in raw_cands]
         rem_slots = max(0, self.max_slots - len(active_positions))
-        res.new_candidates = [c for _, c in raw_cands[:rem_slots]]
+        # P1-4: 保留完整已排序候选队列，由执行层在价差/止损距/算仓校验通过后按 rem_slots 动态填满
+        res.new_candidates = [c for _, c in raw_cands] if rem_slots > 0 else []
         return res
 
 
@@ -571,10 +577,13 @@ def compute_crypto_order_plan(
     actual_not = qty * entry_est
     actual_risk = qty * sd
     risk_ratio = actual_risk / max(1e-9, r_usd)
-    if risk_ratio < min_risk_ratio or risk_ratio > max_risk_ratio:
-        # 若是被单仓/总杠杆上限合理截断（risk_ratio < 1.0），仍允许开仓只要 >= 0.25
-        if risk_ratio > max_risk_ratio or risk_ratio < 0.25:
-            return OrderPlan(False, symbol, engine, reject_reason=f"精度畸变风险比越界({risk_ratio:.2f}x)", direction=d)
+    was_capped = target_not < raw_not - 1e-6
+    if risk_ratio > max_risk_ratio:
+        return OrderPlan(False, symbol, engine, reject_reason=f"精度畸变风险比超上限({risk_ratio:.2f}x > {max_risk_ratio:.2f}x)", direction=d)
+    if (not was_capped) and (risk_ratio < min_risk_ratio):
+        return OrderPlan(False, symbol, engine, reject_reason=f"小资金精度受限风险比不足({risk_ratio:.2f}x < {min_risk_ratio:.2f}x)", direction=d)
+    if was_capped and risk_ratio < 0.25:
+        return OrderPlan(False, symbol, engine, reject_reason=f"杠杆上限截断后风险比过低({risk_ratio:.2f}x < 0.25x)", direction=d)
 
     return OrderPlan(
         accepted=True,
@@ -585,7 +594,7 @@ def compute_crypto_order_plan(
         initial_sl=initial_sl,
         target_notional=actual_not,
         actual_risk_usd=actual_risk,
-        actual_risk_pct=(actual_risk / eff_eq) * 100.0,
+        actual_risk_pct=round(actual_risk / eff_eq, 6),
         direction=d,
     )
 

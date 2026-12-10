@@ -436,6 +436,35 @@ class MarketDataFetcher:
 
         if use_td:
             bars = self.fetch_twelvedata_daily(yahoo_ticker)
+            # P2-2: TwelveData 单日异动 >25%（疑似未复权拆股或脏数据）强制触发双源交叉核验
+            if len(bars) >= 2 and bars[-2].close > 0:
+                latest_td = bars[-1]
+                day_chg = abs(latest_td.close - bars[-2].close) / bars[-2].close
+                if day_chg > 0.25:
+                    sec_close: Optional[float] = None
+                    sec_date = ""
+                    sec_src = ""
+                    if stooq_ticker:
+                        st_td = self.fetch_stooq_latest_close(stooq_ticker)
+                        if st_td is not None:
+                            sec_date, sec_close = st_td
+                            sec_src = "Stooq"
+                    if sec_close is None:
+                        try:
+                            yb = self.fetch_yahoo_daily(yahoo_ticker)
+                            if yb:
+                                sec_date, sec_close = yb[-1].date_str, yb[-1].close
+                                sec_src = "Yahoo"
+                        except Exception:
+                            pass
+                    if sec_close is not None and sec_date == latest_td.date_str and latest_td.close > 0:
+                        diff_pct = abs(latest_td.close - sec_close) / latest_td.close
+                        if diff_pct > max(self.dual_source_max_diff_pct, 0.015):
+                            raise DataIntegrityError(
+                                f"{yahoo_ticker} TwelveData 疑似未复权拆股/脏数据({latest_td.date_str}): "
+                                f"TD={latest_td.close:.4f} vs {sec_src}={sec_close:.4f} (偏差 {diff_pct*100:.2f}%)"
+                            )
+                        return bars, f"TwelveData+双源异动复核通过({sec_src}偏差{diff_pct*100:.2f}%)"
             return bars, "TwelveData官方API通过"
 
         bars = self.fetch_yahoo_daily(yahoo_ticker)

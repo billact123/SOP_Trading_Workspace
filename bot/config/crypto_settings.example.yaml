@@ -22,8 +22,8 @@ capital:
   capital_cap_usdt: 0.0
   # paper 模拟盘初始虚拟资金（按 20,000U 总资金的 35% 加密子账号示例；可随时改为任意金额）
   paper_initial_equity: 7000.0
-  # 方案 B 进取档默认：0.0143（35% 加密垫子等效 50% 份额的 1.00% 风险）
-  # 若改用方案 B 稳健档改为 0.0107；若改用方案 A (50/50 零隐性杠杆) 改为 0.0100
+  # 方案 B 进取档默认：0.0143（H1a，配渐进降档后 10,000 次动态块抽样触 40% 熔断概率由 44.2% 降至 5.4%）
+  # 稳健替代档（H1b）：0.0115（配渐进降档触 40% 熔断概率降至 0.9%）；方案 A 50/50 可改为 0.0100
   risk_per_trade: 0.0143
   # 单仓名义上限占子账号净值比例（0.50 / 0.70 = 0.714；方案 A 可改为 0.50）
   max_single_notional_pct: 0.714
@@ -31,10 +31,16 @@ capital:
   max_total_leverage: 3.0
   account_leverage: 5
   margin_type: "CROSSED"
-  # 方案 B 进取档加密子账号独立回撤熔断线：40%（同时在触及 35% 时发 Telegram 预警提醒）
-  # 若改用方案 A (1.00%) 或方案 B 稳健档 (1.07%) 可收紧至 0.35
+  # 方案 B 进取档加密子账号独立回撤熔断线：40%（同时启用 H1 渐进式动态回撤降档，35% 发 Telegram 预警）
   max_dd_breaker_pct: 0.40
   dd_warn_pct: 0.35
+  dd_throttle:
+    enabled: true
+    tier1_dd: 0.18
+    tier2_dd: 0.28
+    tier1_risk_mult: 0.65
+    tier2_risk_mult: 0.35
+    probation_risk_mult: 0.50
   min_risk_ratio: 0.50
   max_risk_ratio: 1.35
 

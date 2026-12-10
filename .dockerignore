@@ -7,7 +7,9 @@
 !bot/.env.example
 bot/config/settings.yaml
 bot/config/crypto_settings.yaml
-bot/data/
+bot/data/*
+!bot/data/__init__.py
+!bot/data/*.py
 bot/data_crypto/
 bot/logs/
 bot/logs_crypto/

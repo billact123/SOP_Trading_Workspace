@@ -35,6 +35,12 @@ from dotenv import load_dotenv
 
 from bot.core.capital_ledger import apply_manual_capital_flow, format_monthly_capital_section, sync_capital_and_nav
 from bot.core.models import ContractSpec, PositionRecord
+from bot.core.portfolio import compute_dd_throttle_multipliers
+from bot.core.rebalance_monitor import (
+    evaluate_cross_account_rebalance,
+    format_rebalance_card,
+    try_read_latest_equity_from_db,
+)
 from bot.core.strategy_crypto_v7 import Bar4H, StrategyCryptoV7, compute_crypto_order_plan, make_bar_4h
 from bot.exchange.base import BrokerAdapter
 from bot.exchange.binance_futures import BinanceFuturesAdapter, SecurityViolation
@@ -205,9 +211,40 @@ class CryptoBotEngine:
             logger.warning("记录加密净值快照失败: %s", exc)
             return None
 
+    def _resolve_risk_throttle(self, nav_st) -> tuple[float, float, str]:
+        """H1a/H1b + P1-7: 按实时 NAV 回撤与重启试运行状态计算加密单笔风险乘数。"""
+        prob_active = self.db.get_state("resume_probation_active", "0") == "1"
+        if prob_active:
+            anchor = float(self.db.get_state("resume_probation_anchor_nav", "0") or 0.0)
+            if anchor > 0 and nav_st.nav >= anchor * 1.10:
+                self.db.set_state("resume_probation_active", "0")
+                prob_active = False
+                self.notifier.send_message(
+                    f"🎉 <b>[SOP_Crypto_v7 重启试运行期满]</b>\n"
+                    f"净值 NAV 已从 {anchor:.4f} 修复至 <b>{nav_st.nav:.4f}</b>（+10%），已自动恢复标准风险档位。"
+                )
+        t_cfg = (self.settings.get("capital") or {}).get("dd_throttle")
+        return compute_dd_throttle_multipliers(
+            dd_pct=float(nav_st.dd_pct),
+            throttle_cfg=t_cfg,
+            default_d1=0.18,
+            default_d2=0.28,
+            default_c1=1.0,
+            default_c2=1.0,
+            probation_active=prob_active,
+        )
+
+    def _query_recent_exit_fill(self, sym: str, since_ms: int, direction: int, expected_qty: float):
+        """P3-2: 兼容真适配器 expected_qty 多单聚合与单测 3 参 Mock Broker。"""
+        try:
+            return self.broker.get_recent_exit_fill(sym, since_ms, direction=direction, expected_qty=expected_qty)
+        except TypeError:
+            return self.broker.get_recent_exit_fill(sym, since_ms, direction=direction)
+
     def fetch_closed_4h_bars(self, limit: int = 1500) -> Dict[str, List[Bar4H]]:
-        """从币安永续拉取核心 6 币严格已收盘 UTC 4H K 线（默认 1500 根≈250 天充分预热 EMA200/RS63，零未来函数）。"""
-        now_ms = int(time.time() * 1000)
+        """从币安永续拉取核心 6 币严格已收盘 UTC 4H K 线（P3-3 纳入服务器时钟偏移防未闭合柱）。"""
+        offset_ms = int(getattr(self.broker, "_time_offset_ms", 0) or 0)
+        now_ms = int(time.time() * 1000) + offset_ms
         out: Dict[str, List[Bar4H]] = {}
         for sym in self.symbols:
             raw = self.broker.get_klines(sym, interval="4h", limit=limit)
@@ -333,8 +370,8 @@ class CryptoBotEngine:
 
             return {"checked": len(open_pos), "triggered": triggered}
 
-    def run_watchdog(self) -> Dict:
-        """每 15 分钟全天候巡检：双向持仓对账、孤儿仓补损、V6止盈补挂、连续2次确认平仓与真实成交价查询。"""
+    def run_watchdog(self, fast_verify_fills: bool = False) -> Dict:
+        """每 15 分钟全天候巡检：双向持仓对账、孤儿仓补损、V6止盈补挂、连续2次确认平仓（4H扫描前置遇实证成交0延迟核销）。"""
         with self._op_lock:
             local_pos = self.db.get_open_positions()
             try:
@@ -356,7 +393,7 @@ class CryptoBotEngine:
             orphan_syms: List[str] = []
             today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
-            # 1) 本地有仓但交易所已无仓（要求连续 2 次巡检且间隔 >= 60s 确认，防止瞬时 API 抖动误判）
+            # 1) 本地有仓但交易所已无仓（定期巡检保持 2-tick+60s 防抖；4H 扫描前置 fast_verify_fills=True 若查到实证平仓成交则 0 延迟立即核销）
             min_confirm_sec = float(self.settings.get("execution", {}).get("watchdog_missing_confirm_sec", 60.0))
             now_wall = time.time()
             for sym, pos in local_pos.items():
@@ -364,19 +401,6 @@ class CryptoBotEngine:
                     self._missing_pos_ticks.pop(sym, None)
                     self._missing_pos_first_ts.pop(sym, None)
                     continue
-                ticks = self._missing_pos_ticks.get(sym, 0) + 1
-                self._missing_pos_ticks[sym] = ticks
-                first_ts = self._missing_pos_first_ts.setdefault(sym, now_wall)
-                elapsed_s = now_wall - first_ts
-                if ticks < 2 or elapsed_s < min_confirm_sec:
-                    logger.warning(
-                        "加密看门狗发现 %s 交易所无仓 (ticks=%d, elapsed=%.1fs < %.0fs)，等待下轮确认",
-                        sym, ticks, elapsed_s, min_confirm_sec,
-                    )
-                    continue
-                self._missing_pos_ticks.pop(sym, None)
-                self._missing_pos_first_ts.pop(sym, None)
-                self.broker.cancel_all_orders(sym)
                 d_val = 1 if getattr(pos, "direction", 1) >= 0 else -1
                 since_ms = int((time.time() - 7200) * 1000)
                 if getattr(pos, "created_at", ""):
@@ -391,7 +415,25 @@ class CryptoBotEngine:
                         since_ms = max(int(dt_ent.timestamp() * 1000), int((time.time() - 7 * 86400) * 1000))
                     except Exception:
                         pass
-                real_fill = self.broker.get_recent_exit_fill(sym, since_ms, direction=d_val)
+                ticks = self._missing_pos_ticks.get(sym, 0) + 1
+                self._missing_pos_ticks[sym] = ticks
+                first_ts = self._missing_pos_first_ts.setdefault(sym, now_wall)
+                elapsed_s = now_wall - first_ts
+                real_fill = None
+                if ticks < 2 or elapsed_s < min_confirm_sec:
+                    if fast_verify_fills:
+                        real_fill = self._query_recent_exit_fill(sym, since_ms, d_val, pos.qty)
+                    if not (real_fill and float(real_fill.get("avg_price", 0.0)) > 0):
+                        logger.warning(
+                            "加密看门狗发现 %s 交易所无仓 (ticks=%d, elapsed=%.1fs < %.0fs)，等待下轮确认",
+                            sym, ticks, elapsed_s, min_confirm_sec,
+                        )
+                        continue
+                self._missing_pos_ticks.pop(sym, None)
+                self._missing_pos_first_ts.pop(sym, None)
+                self.broker.cancel_all_orders(sym)
+                if real_fill is None:
+                    real_fill = self._query_recent_exit_fill(sym, since_ms, d_val, pos.qty)
                 is_estimated = False
                 if real_fill and float(real_fill.get("avg_price", 0.0)) > 0:
                     exit_px = float(real_fill["avg_price"])
@@ -568,9 +610,12 @@ class CryptoBotEngine:
             if nav_st.tripped and self.db.get_state("breaker_latched", "0") != "1":
                 self.db.set_paused(True)
                 self.db.set_state("breaker_latched", "1")
+                rem_pos = self.db.get_open_positions()
+                rem_hint = f"\n⚠️ 当前仍存 {len(rem_pos)} 个永续持仓（发送 /flatten 可一键市价全平）" if rem_pos else ""
                 self.notifier.send_message(
                     f"🛑 <b>[SOP_Crypto_v7 回撤熔断已锁存]</b>\n"
-                    f"策略回撤 {nav_st.dd_pct*100:.2f}% 已触及 {self._max_dd_breaker_pct()*100:.0f}% 熔断线，已永久锁存暂停新开仓（需人工 /resume 二次确认解除）。"
+                    f"策略回撤 {nav_st.dd_pct*100:.2f}% 已触及 {self._max_dd_breaker_pct()*100:.0f}% 熔断线，已永久锁存暂停新开仓。{rem_hint}\n"
+                    f"需人工 /resume 二次确认解除（重启后自动进入 50% 风险试运行期）。"
                 )
             return {
                 "closed": closed_syms,
@@ -588,7 +633,7 @@ class CryptoBotEngine:
     def _run_4h_cycle_locked(self, dry_run: bool = False) -> Dict:
         if not dry_run:
             try:
-                self.run_watchdog()
+                self.run_watchdog(fast_verify_fills=True)
             except Exception as exc:
                 logger.error("4H 周期前置看门狗异常，继续执行策略扫描: %s", exc)
                 self.notifier.send_message(
@@ -635,6 +680,9 @@ class CryptoBotEngine:
                         direction=d,
                     )
                 except Exception as exc:
+                    if (d == 1 and t.new_peak_fav > pos.peak_fav) or (d == -1 and t.new_peak_fav < pos.peak_fav):
+                        pos.peak_fav = t.new_peak_fav
+                        self.db.update_open_position(pos)
                     logger.error("4H 追踪移损单标异常(%s)，继续处理其余标的: %s", t.symbol, exc)
                     self.notifier.send_message(
                         f"⚠️ <b>[SOP_Crypto_v7 移损异常] {t.symbol}</b>\n目标 SL={t.new_sl:.4f} 失败: {html.escape(str(exc)[:200])}"
@@ -646,6 +694,9 @@ class CryptoBotEngine:
                             pos, res, spec, today_str, t.new_sl, "4H追踪止损击穿平仓", side_tag="SL_CLOSE"
                         )
                     else:
+                        if (d == 1 and t.new_peak_fav > pos.peak_fav) or (d == -1 and t.new_peak_fav < pos.peak_fav):
+                            pos.peak_fav = t.new_peak_fav
+                            self.db.update_open_position(pos)
                         logger.warning("4H 追踪止损击穿平仓未成交(%s)，保持 OPEN 并保留原止损保护", t.symbol)
                         self.notifier.send_message(
                             f"⚠️ <b>[SOP_Crypto_v7 击穿平仓未成交] {t.symbol}</b>\n"
@@ -657,6 +708,17 @@ class CryptoBotEngine:
                     pos.sl_order_id = res.sl_order_id
                     self.db.update_open_position(pos)
                 moved_trails.append({"symbol": t.symbol, "old_sl": t.old_sl, "new_sl": t.new_sl, "msg": res.message})
+
+        # P1-2: 无条件持久化 DC40 有利极值 peak_fav（即使尚未推动 cur_sl）
+        if not dry_run:
+            for pk_sym, new_pk in getattr(ev, "peak_updates", {}).items():
+                pos = active_pos.get(pk_sym)
+                if not pos:
+                    continue
+                d_pk = 1 if getattr(pos, "direction", 1) >= 0 else -1
+                if (d_pk == 1 and new_pk > pos.peak_fav) or (d_pk == -1 and new_pk < pos.peak_fav):
+                    pos.peak_fav = new_pk
+                    self.db.update_open_position(pos)
 
         # 2) 检查暂停与基于基金净值（NAV）的动态回撤熔断（40%，免疫提现误熔断）
         acc = self.broker.get_account_snapshot()
@@ -683,8 +745,16 @@ class CryptoBotEngine:
             vols_24h = self.broker.get_24h_quote_volumes()
             cur_notional = acc.total_notional
             v6_tp_r = float(self.strategy_cfg.get("v6_tp_r", 1.15))
+            risk_mult, _, throttle_lbl = self._resolve_risk_throttle(nav_st)
+            eff_risk_per_trade = float(cap_cfg.get("risk_per_trade", 0.0143)) * risk_mult
+            rem_slots = max(0, self.strategy.max_slots - len(self.db.get_open_positions()))
+            semi_pushed = 0
 
             for cand in ev.new_candidates:
+                if (self.mode == "semi_auto" and semi_pushed >= rem_slots) or (
+                    self.mode != "semi_auto" and len(opened) >= rem_slots
+                ):
+                    break
                 try:
                     if hasattr(self.db, "expire_stale_pending_signals"):
                         timeout_min = int((self.settings.get("execution") or {}).get("semi_auto_timeout_minutes", 30))
@@ -707,6 +777,7 @@ class CryptoBotEngine:
                                     self.notifier.send_semi_auto_approval(
                                         int(p["id"]), cand.symbol, cand.cn_name, cand.engine, detail
                                     )
+                        semi_pushed += 1
                         skipped.append({"symbol": cand.symbol, "reason": "已推送半自动审批按钮"})
                         continue
 
@@ -736,7 +807,7 @@ class CryptoBotEngine:
                         atr14=cand.atr14,
                         current_total_notional=cur_notional,
                         spec=spec,
-                        risk_per_trade=float(cap_cfg.get("risk_per_trade", 0.0143)),
+                        risk_per_trade=eff_risk_per_trade,
                         max_single_notional_pct=float(cap_cfg.get("max_single_notional_pct", 0.714)),
                         max_total_leverage=float(cap_cfg.get("max_total_leverage", 3.0)),
                         min_risk_ratio=float(cap_cfg.get("min_risk_ratio", 0.50)),
@@ -994,6 +1065,8 @@ class CryptoBotEngine:
                 return f"⏭️ {sym} 盘口价差过大({spread*100:.3f}%)，已跳过"
 
             acc = self.broker.get_account_snapshot()
+            nav_st = self._sync_nav_status(notify_flows=False)
+            risk_mult, _, _ = self._resolve_risk_throttle(nav_st)
             cap_cfg = self.settings.get("capital", {})
             exe_cfg = self.settings.get("execution", {})
             entry_est = ask1 if direction == 1 else bid1
@@ -1003,7 +1076,7 @@ class CryptoBotEngine:
                 symbol=sym, engine=eng, direction=direction, entry_est=entry_est,
                 initial_sl=initial_sl, atr14=atr14, current_total_notional=acc.total_notional,
                 spec=spec,
-                risk_per_trade=float(cap_cfg.get("risk_per_trade", 0.0143)),
+                risk_per_trade=float(cap_cfg.get("risk_per_trade", 0.0143)) * risk_mult,
                 max_single_notional_pct=float(cap_cfg.get("max_single_notional_pct", 0.714)),
                 max_total_leverage=float(cap_cfg.get("max_total_leverage", 3.0)),
                 min_risk_ratio=float(cap_cfg.get("min_risk_ratio", 0.50)),
@@ -1057,6 +1130,21 @@ class CryptoBotEngine:
             self.db.update_pending_signal_status(sig_id, "FAILED", res.message)
             return f"❌ {sym} 下单失败: {res.message}"
 
+    def run_monthly_report(self, year_month: Optional[str] = None, force: bool = False) -> Dict:
+        """P3-1: 每月 1 日幂等推送上月加密归因战报（通过 last_monthly_report_ym 防重启重复推送）。"""
+        if year_month is None:
+            dt = datetime.now(timezone.utc)
+            py, pm = (dt.year - 1, 12) if dt.month == 1 else (dt.year, dt.month - 1)
+            ym = f"{py:04d}-{pm:02d}"
+        else:
+            ym = year_month
+        if (not force) and self.db.get_state("last_monthly_report_ym", "") == ym:
+            return {"year_month": ym, "skipped_duplicate": True}
+        msg = self.format_monthly_report(ym)
+        self.notifier.send_message(msg)
+        self.db.set_state("last_monthly_report_ym", ym)
+        return self.db.get_monthly_attribution(ym)
+
     def handle_telegram_update(self, upd: Dict) -> str:
         with self._op_lock:
             return self._handle_telegram_update_locked(upd)
@@ -1109,9 +1197,16 @@ class CryptoBotEngine:
                     self.db.save_nav_state_atomic(
                         shares=nav_st.shares, peak_nav=nav_st.nav, net_principal=nav_st.net_principal,
                         last_equity=nav_st.real_equity, peak_equity=nav_st.real_equity,
+                        extra_state={
+                            "resume_probation_active": "1",
+                            "resume_probation_anchor_nav": f"{nav_st.nav:.8f}",
+                        },
                     )
-                    self.notifier.answer_callback_query(cb_id, "已解除熔断并恢复")
-                    self.notifier.send_message(f"▶️ <b>[SOP_Crypto_v7] 已人工确认解除熔断并恢复新开仓</b>（峰值 NAV 已重锚至 {nav_st.nav:.4f}）。")
+                    self.notifier.answer_callback_query(cb_id, "已解除熔断并进入试运行期")
+                    self.notifier.send_message(
+                        f"▶️ <b>[SOP_Crypto_v7] 已人工确认解除熔断并恢复新开仓</b>（峰值 NAV 已重锚至 {nav_st.nav:.4f}）。\n"
+                        f"🛡️ 已自动启用 <b>50% 风险试运行期</b>，待净值自当前修复 +10% 后自动恢复满档。"
+                    )
                     return "RESUMED"
                 if action in ("FLATTEN_CONFIRM", "FLATTEN_CANCEL"):
                     raw_pf = self.db.get_state("pending_flatten_json", "")
@@ -1165,18 +1260,38 @@ class CryptoBotEngine:
         if cmd == "/status":
             acc = self.broker.get_account_snapshot()
             nav_st = self._sync_nav_status(notify_flows=False)
+            risk_mult, _, throttle_lbl = self._resolve_risk_throttle(nav_st)
             cap = float(self.settings.get("capital", {}).get("capital_cap_usdt", 0.0))
             cap_lbl = "全额自动复利" if cap <= 0 else f"封顶 {cap:.0f}U"
+            base_risk = float(self.settings["capital"].get("risk_per_trade", 0.0143))
             self.notifier.send_message(
                 f"🪙 <b>[SOP_Crypto_v7 系统状态]</b>\n"
                 f"模式: <b>{self.mode}</b> | 状态: <b>{'🛑 已暂停' if self.db.is_paused() else '🟢 运行中'}</b>\n"
                 f"子账号总资产: <b>{acc.total_margin_balance:.2f} USDT</b> | 定仓基数: {cap_lbl}\n"
                 f"单位净值 NAV: <b>{nav_st.nav:.4f}</b> (高点 {nav_st.peak_nav:.4f} | 真实回撤 {nav_st.dd_pct*100:.2f}% / 熔断 {self._max_dd_breaker_pct()*100:.0f}%)\n"
+                f"风控档位(H1): <b>{throttle_lbl}</b> (当前有效单笔风险 {base_risk*risk_mult*100:.2f}%)\n"
                 f"累计净投入本金: {nav_st.net_principal:.2f}U | 累计策略盈亏: <b>{nav_st.cum_strategy_pnl:+.2f}U</b>\n"
-                f"单笔风险: {float(self.settings['capital'].get('risk_per_trade', 0.0143))*100:.2f}% | 持仓: {len(self.db.get_open_positions())}/{self.strategy.max_slots} 槽\n"
-                f"最近 4H 扫描: {self.db.get_state('last_post_close_date', '未运行')}"
+                f"持仓: {len(self.db.get_open_positions())}/{self.strategy.max_slots} 槽 | 最近 4H 扫描: {self.db.get_state('last_post_close_date', '未运行')}"
             )
             return "STATUS"
+        if cmd == "/rebalance":
+            parts = text.split()
+            acc = self.broker.get_account_snapshot()
+            cr_eq = float(acc.total_margin_balance)
+            us_eq: Optional[float] = None
+            if len(parts) > 1:
+                try:
+                    us_eq = float(parts[1])
+                except Exception:
+                    us_eq = None
+            if us_eq is None:
+                us_eq = try_read_latest_equity_from_db(str(BOT_DIR / "data" / "sop_bot.db"))
+            if us_eq is None:
+                self.notifier.send_message("用法: <code>/rebalance 美股子账号净值U</code>（例如 <code>/rebalance 13000</code>）")
+                return "REBALANCE_HELP"
+            res_rb = evaluate_cross_account_rebalance(us_eq, cr_eq)
+            self.notifier.send_message(format_rebalance_card(res_rb))
+            return "REBALANCE"
         if cmd == "/positions":
             pos_map = self.db.get_open_positions()
             if not pos_map:
@@ -1429,9 +1544,7 @@ def main() -> None:
                 )
 
         def _guarded_monthly() -> None:
-            dt = datetime.now(timezone.utc)
-            py, pm = (dt.year - 1, 12) if dt.month == 1 else (dt.year, dt.month - 1)
-            engine.notifier.send_message(engine.format_monthly_report(f"{py:04d}-{pm:02d}"))
+            engine.run_monthly_report(force=False)
 
         touch_daemon_heartbeat()
         sched.add_job(touch_daemon_heartbeat, IntervalTrigger(seconds=30, timezone=timezone.utc), id="daemon_heartbeat", max_instances=1, misfire_grace_time=60, coalesce=True)

@@ -75,6 +75,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         self._time_offset_ms = 0
         self._spec_cache: Dict[str, ContractSpec] = {}
         self.last_flow_fetch_had_error: bool = False
+        self._last_simple_earn_cash: float = 0.0
 
         # 建立内部符号 (NVDAUSDT / BRKBUSDT) <-> 美股现货代码 (NVDA / BRK.B) 双向映射
         self._to_equity: Dict[str, str] = {}
@@ -330,6 +331,39 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             }
         return out
 
+    def _fetch_simple_earn_flexible_cash(self) -> float:
+        """P0-2: 读取同子账号内币安活期赚币 (Simple Earn Flexible) 稳定币余额并计入总净值（防申购活期误触 35% 熔断）。"""
+        if not self.api_key or not self.api_secret:
+            return 0.0
+        earn_total = 0.0
+        try:
+            for page in range(1, 6):
+                data = self._signed_request(
+                    "GET",
+                    "/sapi/v1/simple-earn/flexible/position",
+                    {"current": page, "size": 100},
+                )
+                rows = data.get("rows", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
+                if not isinstance(rows, list) or not rows:
+                    break
+                for r in rows:
+                    if not isinstance(r, dict):
+                        continue
+                    asset = str(r.get("asset", "")).upper()
+                    if asset in self.USD_CASH_ASSETS:
+                        earn_total += float(r.get("totalAmount", 0.0) or 0.0)
+                if len(rows) < 100:
+                    break
+            self._last_simple_earn_cash = earn_total
+            return earn_total
+        except Exception as exc:
+            if self._last_simple_earn_cash > 1.0:
+                raise RuntimeError(
+                    f"美股现货读取 Simple Earn 活期余额异常(前值={self._last_simple_earn_cash:.2f}U)，中止快照防误触熔断: {exc}"
+                )
+            logger.debug("读取 Simple Earn 活期持仓跳过: %s", exc)
+            return 0.0
+
     def get_account_snapshot(self) -> AccountSnapshot:
         rows = self._fetch_wallet_rows()
         free_cash = 0.0
@@ -363,6 +397,16 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 spot_idle_cash,
             )
 
+        # P0-2: 计入同子账号 Simple Earn 活期稳定币（仅计入总净值，不计入 Funding 可用下单余额）
+        earn_cash = self._fetch_simple_earn_flexible_cash()
+        if earn_cash > 0.0:
+            total_cash += earn_cash
+            if earn_cash > 5.0:
+                logger.info(
+                    "已计入 Simple Earn 活期稳定币 %.2fU 至账户总净值（下单仍仅扣 Funding 资金钱包）",
+                    earn_cash,
+                )
+
         # 计入 T+1 卖出未结算稳定币现金，防止刚平仓时净值虚跌误触发回撤熔断
         try:
             unsettled = self._signed_request("GET", "/sapi/v1/equity/unsettled-balance")
@@ -392,89 +436,121 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             open_positions_count=len(qty_by_sym),
         )
 
+    @staticmethod
+    def _iter_time_chunks(
+        since_ms: Optional[int],
+        now_ms: int,
+        chunk_days: int = 85,
+    ) -> List[Tuple[Optional[int], Optional[int]]]:
+        """P2-1: 超过 85 天的 SAPI 流水查询自动按 85 天切片，根治币安 90 天窗口报错死锁。"""
+        if since_ms is None:
+            return [(None, None)]
+        span_ms = chunk_days * 86400 * 1000
+        if now_ms - since_ms <= span_ms:
+            return [(since_ms, None)]
+        chunks: List[Tuple[Optional[int], Optional[int]]] = []
+        cur = int(since_ms)
+        while cur < now_ms:
+            nxt = min(now_ms, cur + span_ms)
+            chunks.append((cur, nxt))
+            cur = nxt + 1
+        return chunks
+
     def get_capital_flows(self, start_time_ms: Optional[int] = None) -> List[Dict]:
-        """拉取美股现货子账号官方划转与充提流水（自动忽略资金↔现货同账户互转）。"""
+        """拉取美股现货子账号官方划转与充提流水（自动忽略资金↔现货同账户互转，支持 >85 天切片防死锁）。"""
         self.last_flow_fetch_had_error = False
         if not self.api_key or not self.api_secret:
             return []
         usd_assets = set(self.USD_CASH_ASSETS)
         out: List[Dict] = []
+        seen_ids: set[str] = set()
         since = int(start_time_ms) if (start_time_ms and start_time_ms > 0) else None
+        now_ms = int(time.time() * 1000)
+
+        def _append_unique(item: Dict[str, Any]) -> None:
+            eid = str(item.get("external_id", ""))
+            if eid and eid not in seen_ids:
+                seen_ids.add(eid)
+                out.append(item)
 
         # 1) 主子账号划转历史（type=1 转入, type=2 转出）
         try:
-            params: Dict[str, Any] = {"limit": 500}
-            if since:
-                params["startTime"] = since
-            rows = self._signed_request("GET", "/sapi/v1/sub-account/transfer/subUserHistory", params)
-            if isinstance(rows, list):
-                for r in rows:
-                    if not isinstance(r, dict):
-                        continue
-                    asset = str(r.get("asset", "")).upper()
-                    if asset not in usd_assets:
-                        continue
-                    qty = float(r.get("qty", 0.0) or 0.0)
-                    if qty <= 0:
-                        continue
-                    t_type = int(r.get("type", 0) or 0)
-                    signed_amt = qty if t_type == 1 else (-qty if t_type == 2 else 0.0)
-                    if abs(signed_amt) <= 1e-8:
-                        continue
-                    tid = str(r.get("tranId") or f"{r.get('time', 0)}:{signed_amt}")
-                    out.append(
-                        {
-                            "external_id": f"SUB:{tid}",
-                            "ts_ms": int(r.get("time", 0) or 0),
-                            "amount_usdt": signed_amt,
-                            "asset": asset,
-                            "source": "BINANCE_SUB_TRANSFER",
-                            "note": "主子账号划转",
-                        }
-                    )
+            for c_start, c_end in self._iter_time_chunks(since, now_ms, chunk_days=85):
+                params: Dict[str, Any] = {"limit": 500}
+                if c_start is not None:
+                    params["startTime"] = c_start
+                if c_end is not None:
+                    params["endTime"] = c_end
+                rows = self._signed_request("GET", "/sapi/v1/sub-account/transfer/subUserHistory", params)
+                if isinstance(rows, list):
+                    for r in rows:
+                        if not isinstance(r, dict):
+                            continue
+                        asset = str(r.get("asset", "")).upper()
+                        if asset not in usd_assets:
+                            continue
+                        qty = float(r.get("qty", 0.0) or 0.0)
+                        if qty <= 0:
+                            continue
+                        t_type = int(r.get("type", 0) or 0)
+                        signed_amt = qty if t_type == 1 else (-qty if t_type == 2 else 0.0)
+                        if abs(signed_amt) <= 1e-8:
+                            continue
+                        tid = str(r.get("tranId") or f"{r.get('time', 0)}:{signed_amt}")
+                        _append_unique(
+                            {
+                                "external_id": f"SUB:{tid}",
+                                "ts_ms": int(r.get("time", 0) or 0),
+                                "amount_usdt": signed_amt,
+                                "asset": asset,
+                                "source": "BINANCE_SUB_TRANSFER",
+                                "note": "主子账号划转",
+                            }
+                        )
         except Exception as exc:
             self.last_flow_fetch_had_error = True
             logger.warning("读取子账号划转历史失败: %s", exc)
 
-        now_ms = int(time.time() * 1000)
-
         # 2) 链上充值记录（纳入 status=1 成功、status=6 已入账但待解锁）
         try:
-            params_d: Dict[str, Any] = {"limit": 500}
-            if since:
-                params_d["startTime"] = since
-            d_rows = self._signed_request("GET", "/sapi/v1/capital/deposit/hisrec", params_d)
-            if isinstance(d_rows, list):
-                for r in d_rows:
-                    if not isinstance(r, dict):
-                        continue
-                    if "status" in r and r.get("status") is not None:
-                        try:
-                            d_status = int(r["status"])
-                        except Exception:
+            for c_start, c_end in self._iter_time_chunks(since, now_ms, chunk_days=85):
+                params_d: Dict[str, Any] = {"limit": 500}
+                if c_start is not None:
+                    params_d["startTime"] = c_start
+                if c_end is not None:
+                    params_d["endTime"] = c_end
+                d_rows = self._signed_request("GET", "/sapi/v1/capital/deposit/hisrec", params_d)
+                if isinstance(d_rows, list):
+                    for r in d_rows:
+                        if not isinstance(r, dict):
                             continue
-                        if d_status not in (1, 6):
+                        if "status" in r and r.get("status") is not None:
+                            try:
+                                d_status = int(r["status"])
+                            except Exception:
+                                continue
+                            if d_status not in (1, 6):
+                                continue
+                        else:
+                            d_status = 1
+                        asset = str(r.get("coin", "")).upper()
+                        if asset not in usd_assets:
                             continue
-                    else:
-                        d_status = 1
-                    asset = str(r.get("coin", "")).upper()
-                    if asset not in usd_assets:
-                        continue
-                    amt = float(r.get("amount", 0.0) or 0.0)
-                    if amt <= 0:
-                        continue
-                    ts_ms = _parse_binance_ts_ms(r.get("insertTime"), now_ms)
-                    did = str(r.get("id") or r.get("txId") or f"{ts_ms}:{amt}")
-                    out.append(
-                        {
-                            "external_id": f"DEP:{did}",
-                            "ts_ms": ts_ms,
-                            "amount_usdt": amt,
-                            "asset": asset,
-                            "source": "BINANCE_DEPOSIT",
-                            "note": "充值已入账(待区块解锁)" if d_status == 6 else "充值入金",
-                        }
-                    )
+                        amt = float(r.get("amount", 0.0) or 0.0)
+                        if amt <= 0:
+                            continue
+                        ts_ms = _parse_binance_ts_ms(r.get("insertTime"), now_ms)
+                        did = str(r.get("id") or r.get("txId") or f"{ts_ms}:{amt}")
+                        _append_unique(
+                            {
+                                "external_id": f"DEP:{did}",
+                                "ts_ms": ts_ms,
+                                "amount_usdt": amt,
+                                "asset": asset,
+                                "source": "BINANCE_DEPOSIT",
+                                "note": "充值已入账(待区块解锁)" if d_status == 6 else "充值入金",
+                            }
+                        )
         except Exception as exc:
             self.last_flow_fetch_had_error = True
             logger.warning("读取充值历史失败: %s", exc)
@@ -482,51 +558,54 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         # 3) 链上提现记录（纳入在途 0/2/4 与完成 6；退回/取消/失败 1/3/5 仅对已入账的 WD:{id} 生成回冲，统一回看至少 30 天）
         try:
             w_since = min(since, now_ms - 30 * 86400 * 1000) if since else max(0, now_ms - 30 * 86400 * 1000)
-            params_w: Dict[str, Any] = {"limit": 500, "startTime": max(0, int(w_since))}
-            w_rows = self._signed_request("GET", "/sapi/v1/capital/withdraw/history", params_w)
-            if isinstance(w_rows, list):
-                for r in w_rows:
-                    if not isinstance(r, dict):
-                        continue
-                    if "status" in r and r.get("status") is not None:
-                        try:
-                            w_status = int(r["status"])
-                        except Exception:
+            for c_start, c_end in self._iter_time_chunks(max(0, int(w_since)), now_ms, chunk_days=85):
+                params_w: Dict[str, Any] = {"limit": 500, "startTime": int(c_start or 0)}
+                if c_end is not None:
+                    params_w["endTime"] = c_end
+                w_rows = self._signed_request("GET", "/sapi/v1/capital/withdraw/history", params_w)
+                if isinstance(w_rows, list):
+                    for r in w_rows:
+                        if not isinstance(r, dict):
                             continue
-                    else:
-                        w_status = 6
-                    asset = str(r.get("coin", "")).upper()
-                    if asset not in usd_assets:
-                        continue
-                    amt = float(r.get("amount", 0.0) or 0.0)
-                    if amt <= 0:
-                        continue
-                    apply_ms = _parse_binance_ts_ms(r.get("applyTime") or r.get("completeTime"), now_ms)
-                    comp_ms = _parse_binance_ts_ms(r.get("completeTime") or r.get("updateTime"), now_ms)
-                    wid = str(r.get("id") or r.get("txId") or f"{apply_ms}:{amt}")
-                    if w_status in (0, 2, 4, 6):
-                        out.append(
-                            {
-                                "external_id": f"WD:{wid}",
-                                "ts_ms": apply_ms,
-                                "amount_usdt": -amt,
-                                "asset": asset,
-                                "source": "BINANCE_WITHDRAW",
-                                "note": "提现出金" if w_status == 6 else f"提现在途(status={w_status})",
-                            }
-                        )
-                    elif w_status in (1, 3, 5):
-                        out.append(
-                            {
-                                "external_id": f"WD_REV:{wid}",
-                                "reverses_external_id": f"WD:{wid}",
-                                "ts_ms": comp_ms,
-                                "amount_usdt": amt,
-                                "asset": asset,
-                                "source": "BINANCE_WITHDRAW_REVERSAL",
-                                "note": f"提现退回回冲(status={w_status})",
-                            }
-                        )
+                        if "status" in r and r.get("status") is not None:
+                            try:
+                                w_status = int(r["status"])
+                            except Exception:
+                                continue
+                        else:
+                            w_status = 6
+                        asset = str(r.get("coin", "")).upper()
+                        if asset not in usd_assets:
+                            continue
+                        amt = float(r.get("amount", 0.0) or 0.0)
+                        if amt <= 0:
+                            continue
+                        apply_ms = _parse_binance_ts_ms(r.get("applyTime") or r.get("completeTime"), now_ms)
+                        comp_ms = _parse_binance_ts_ms(r.get("completeTime") or r.get("updateTime"), now_ms)
+                        wid = str(r.get("id") or r.get("txId") or f"{apply_ms}:{amt}")
+                        if w_status in (0, 2, 4, 6):
+                            _append_unique(
+                                {
+                                    "external_id": f"WD:{wid}",
+                                    "ts_ms": apply_ms,
+                                    "amount_usdt": -amt,
+                                    "asset": asset,
+                                    "source": "BINANCE_WITHDRAW",
+                                    "note": "提现出金" if w_status == 6 else f"提现在途(status={w_status})",
+                                }
+                            )
+                        elif w_status in (1, 3, 5):
+                            _append_unique(
+                                {
+                                    "external_id": f"WD_REV:{wid}",
+                                    "reverses_external_id": f"WD:{wid}",
+                                    "ts_ms": comp_ms,
+                                    "amount_usdt": amt,
+                                    "asset": asset,
+                                    "source": "BINANCE_WITHDRAW_REVERSAL",
+                                    "note": f"提现退回回冲(status={w_status})",
+                                }
+                            )
         except Exception as exc:
             self.last_flow_fetch_had_error = True
             logger.warning("读取提现历史失败: %s", exc)

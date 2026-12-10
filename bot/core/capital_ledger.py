@@ -20,6 +20,7 @@ from bot.core.portfolio import check_drawdown_breaker
 
 logger = logging.getLogger(__name__)
 _LEDGER_LOCK = threading.RLock()
+DORMANT_EQUITY_THRESHOLD = 10.0
 
 
 @dataclass
@@ -129,7 +130,19 @@ def sync_capital_and_nav(
         net_principal = float(st["net_principal"])
         prev_eq = float(st["last_equity"])
         last_sync_ms = int(st["last_sync_ms"])
-        last_nav = (prev_eq / shares) if (shares > 0 and prev_eq > 0) else 1.0
+        was_dormant = db.get_state("nav_dormant", "0") == "1"
+        stored_last_unit = float(db.get_state("nav_last_unit", "0") or 0.0)
+        if shares > 1e-4 and prev_eq > DORMANT_EQUITY_THRESHOLD:
+            last_nav = prev_eq / shares
+        elif stored_last_unit > 0:
+            last_nav = stored_last_unit
+        elif shares > 1e-4 and prev_eq > 0:
+            last_nav = prev_eq / shares
+        else:
+            last_nav = 1.0
+        open_local_cnt = len(db.get_open_positions()) if hasattr(db, "get_open_positions") else 0
+        open_cnt = max(int(getattr(acc, "open_positions_count", 0) or 0), open_local_cnt)
+        is_dormant = was_dormant
 
         new_flows: List[Dict[str, Any]] = []
         new_funding_count = 0
@@ -189,22 +202,72 @@ def sync_capital_and_nav(
                     continue
                 fresh_flows.append(f)
 
-            if fresh_flows and shares > 0:
+            # P0-1: 休眠/清零账户重新入金 -> 开启新资金纪元，重置 NAV=1.0 & peak_nav=1.0，杜绝重入金幽灵熔断
+            can_reactivate_epoch = (
+                (not just_initialized)
+                and cur_eq > DORMANT_EQUITY_THRESHOLD
+                and (
+                    was_dormant
+                    or (
+                        open_cnt == 0
+                        and prev_eq <= DORMANT_EQUITY_THRESHOLD
+                        and shares * last_nav <= DORMANT_EQUITY_THRESHOLD
+                        and nav_init_ms > 0
+                    )
+                )
+                and (was_dormant or any(float(f["amount_usdt"]) > 0 for f in fresh_flows))
+            )
+            if can_reactivate_epoch:
+                fresh_flows.sort(key=lambda x: int(x.get("ts_ms", now_ms)))
+                shares = cur_eq
+                peak_nav = 1.0
+                net_principal = cur_eq
+                last_nav = 1.0
+                is_dormant = False
+                for f in fresh_flows:
+                    amt = float(f["amount_usdt"])
+                    ts_ms = int(f.get("ts_ms") or now_ms)
+                    ts_iso, flow_date = _ms_to_iso(ts_ms)
+                    direction = "DEPOSIT" if amt > 0 else "WITHDRAW"
+                    unitized_flows_to_commit.append(
+                        {
+                            "ts_str": ts_iso,
+                            "flow_date": flow_date,
+                            "direction": direction,
+                            "amount_usdt": amt,
+                            "asset": str(f.get("asset", "USDT")),
+                            "source": str(f.get("source", "BINANCE_TRANSFER")),
+                            "external_id": str(f["external_id"]),
+                            "nav_before": 1.0,
+                            "shares_delta": amt,
+                            "equity_after": cur_eq,
+                            "note": "重入金新纪元建账",
+                        }
+                    )
+            elif fresh_flows and shares > 0:
                 fresh_flows.sort(key=lambda x: int(x.get("ts_ms", now_ms)))
                 batch_total = sum(float(f["amount_usdt"]) for f in fresh_flows)
+                has_withdrawal = any(float(f["amount_usdt"]) < 0 for f in fresh_flows)
                 eq_before_batch = cur_eq - batch_total
                 nav_before = (eq_before_batch / shares) if eq_before_batch > 1e-6 else last_nav
                 if nav_before <= 0:
                     nav_before = 1.0
 
                 running_eq = eq_before_batch
+                raw_shares_after = shares + (batch_total / nav_before)
+                enters_dormant = (
+                    has_withdrawal
+                    and open_cnt == 0
+                    and (cur_eq <= DORMANT_EQUITY_THRESHOLD or raw_shares_after <= 1e-4)
+                )
                 for f in fresh_flows:
                     amt = float(f["amount_usdt"])
                     ts_ms = int(f.get("ts_ms") or now_ms)
                     ts_iso, flow_date = _ms_to_iso(ts_ms)
                     direction = "DEPOSIT" if amt > 0 else "WITHDRAW"
                     shares_delta = amt / nav_before
-                    shares = max(1e-8, shares + shares_delta)
+                    if not enters_dormant:
+                        shares = max(1e-8, shares + shares_delta)
                     net_principal += amt
                     running_eq += amt
                     unitized_flows_to_commit.append(
@@ -218,10 +281,17 @@ def sync_capital_and_nav(
                             "external_id": str(f["external_id"]),
                             "nav_before": nav_before,
                             "shares_delta": shares_delta,
-                            "equity_after": running_eq,
+                            "equity_after": max(0.0, running_eq),
                             "note": str(f.get("note", "自动识别官方划转")),
                         }
                     )
+                if enters_dormant:
+                    is_dormant = True
+                    shares = (cur_eq / nav_before) if (cur_eq > 0 and nav_before > 0) else 0.0
+                    net_principal = max(0.0, cur_eq)
+                    last_nav = nav_before
+                else:
+                    is_dormant = False
 
             # 2) 同步币安真实资金费（FUNDING_FEE）
             for fd in raw_fund:
@@ -240,8 +310,8 @@ def sync_capital_and_nav(
                 ):
                     new_funding_count += 1
 
-            # 3) 空仓残差异常检测兜底（仅当无官方流水捕获、流水分片清洁且全空仓净值显著跳变时提醒）
-            if (not flow_sync_degraded) and (not fresh_flows) and (not manual_bindings) and (not just_initialized) and prev_eq > 0 and cur_eq > 0:
+            # 3) 空仓残差异常检测兜底（仅当无官方流水捕获、流水分片清洁且非休眠空仓净值显著跳变时提醒）
+            if (not is_dormant) and (not flow_sync_degraded) and (not fresh_flows) and (not manual_bindings) and (not just_initialized) and prev_eq > 0 and cur_eq > 0:
                 open_local = db.get_open_positions()
                 if acc.open_positions_count == 0 and len(open_local) == 0:
                     last_iso = _ms_to_iso(max(0, last_sync_ms))[0] if last_sync_ms > 0 else ""
@@ -278,26 +348,37 @@ def sync_capital_and_nav(
                                     f"若为手动充提/划转，请发送 <code>{act_hint}</code> 校准份额净值与月报。"
                                 )
 
-        open_cnt = int(getattr(acc, "open_positions_count", 0) or 0)
-        if shares > 0 and cur_eq > 0:
-            cur_nav = cur_eq / shares
-        elif shares > 0 and cur_eq <= 0 and open_cnt == 0:
-            # 空仓全额提现或余额清零时保留上一净值，防止 cur_nav 跳变 1.0 或误触发熔断
+        # P0-1: 休眠/尘埃空仓保护：严禁由 $0.05 尘埃除以极小份额造成 NAV 爆炸或误触发熔断
+        if is_dormant or (was_dormant and cur_eq <= DORMANT_EQUITY_THRESHOLD and open_cnt == 0):
+            is_dormant = True
             cur_nav = last_nav
+            tripped, dd = False, 0.0
+        elif shares > 0 and cur_eq > 0:
+            cur_nav = cur_eq / shares
+            if cur_nav > peak_nav and not flow_sync_degraded:
+                peak_nav = cur_nav
+            tripped, dd = check_drawdown_breaker(cur_nav, peak_nav, max_dd_breaker_pct)
+            if flow_sync_degraded:
+                tripped = False
+        elif shares > 0 and cur_eq <= 0 and open_cnt == 0:
+            # 空仓全额提现或余额清零时保留上一净值并转入休眠，防止 cur_nav 跳变或误触发熔断
+            is_dormant = True
+            cur_nav = last_nav
+            tripped, dd = False, 0.0
         elif shares > 0 and cur_eq <= 0:
             cur_nav = 0.0
+            tripped, dd = check_drawdown_breaker(cur_nav, peak_nav, max_dd_breaker_pct)
+            if flow_sync_degraded:
+                tripped = False
         else:
             cur_nav = 1.0
-        if cur_nav > peak_nav and not flow_sync_degraded:
-            peak_nav = cur_nav
-        tripped, dd = check_drawdown_breaker(cur_nav, peak_nav, max_dd_breaker_pct)
-        if flow_sync_degraded or (shares > 0 and cur_eq <= 0 and open_cnt == 0):
-            tripped = False
+            tripped, dd = False, 0.0
         eq_peak_adjusted = peak_nav * shares if shares > 0 else cur_eq
         eff_eq = min(cur_eq, capital_cap_usdt) if (capital_cap_usdt and capital_cap_usdt > 0) else cur_eq
 
         sync_ms_to_save: Optional[int] = None if flow_sync_degraded else now_ms
         all_flows_to_commit = baseline_flows_to_commit + unitized_flows_to_commit
+        nav_extra = {"nav_dormant": "1" if is_dormant else "0", "nav_last_unit": f"{cur_nav:.8f}"}
         if hasattr(db, "save_nav_state_atomic"):
             committed = db.save_nav_state_atomic(
                 shares=shares,
@@ -308,6 +389,7 @@ def sync_capital_and_nav(
                 peak_equity=eq_peak_adjusted,
                 flows_to_insert=all_flows_to_commit,
                 manual_bindings=manual_bindings,
+                extra_state=nav_extra,
             )
             for cf in committed:
                 if cf.get("note") == "BASELINE_PRE_INIT":
@@ -393,30 +475,45 @@ def apply_manual_capital_flow(
                 )
 
         was_init = db.get_state("nav_initialized", "") == "1"
+        was_dormant = db.get_state("nav_dormant", "0") == "1"
         acc_before = broker.get_account_snapshot()
         eq_cur = float(acc_before.total_margin_balance)
+        open_cnt = int(getattr(acc_before, "open_positions_count", 0) or 0)
+        is_dormant = False
 
         if mode == "paper":
             st = db.ensure_nav_initialized(eq_cur, now_ms=now_ms)
             shares = float(st["shares"])
             peak_nav = float(st["peak_nav"])
             net_principal = float(st["net_principal"])
-            if eq_cur + amt <= 0:
+            if eq_cur + amt < -1e-6:
                 raise ValueError(f"提现金额 {abs(amt):.2f}U 超过当前模拟净值 {eq_cur:.2f}U")
             eq_before = eq_cur
-            nav_before = (eq_before / shares) if (shares > 0 and eq_before > 0) else 1.0
+            nav_before = (eq_before / shares) if (shares > 1e-4 and eq_before > DORMANT_EQUITY_THRESHOLD) else float(db.get_state("nav_last_unit", "1.0") or 1.0)
             if hasattr(broker, "adjust_wallet_balance"):
                 broker.adjust_wallet_balance(amt)
             eq_after = float(broker.get_account_snapshot().total_margin_balance)
-            shares_delta = amt / nav_before if nav_before > 0 else amt
-            new_shares = max(1e-8, shares + shares_delta)
-            new_principal = net_principal + amt
+            if was_dormant and amt > 0 and eq_after > DORMANT_EQUITY_THRESHOLD:
+                nav_before = 1.0
+                shares_delta = eq_after
+                new_shares = eq_after
+                peak_nav = 1.0
+                new_principal = eq_after
+                is_dormant = False
+            elif amt < 0 and open_cnt == 0 and eq_after <= DORMANT_EQUITY_THRESHOLD:
+                shares_delta = amt / nav_before if nav_before > 0 else amt
+                new_shares = (eq_after / nav_before) if (eq_after > 0 and nav_before > 0) else 0.0
+                new_principal = max(0.0, eq_after)
+                is_dormant = True
+            else:
+                shares_delta = amt / nav_before if nav_before > 0 else amt
+                new_shares = max(1e-8, shares + shares_delta)
+                new_principal = net_principal + amt
         else:
             if not was_init:
                 if amt <= 0:
                     raise ValueError("账户尚未完成首次净值建账，请先运行一次巡检同步后再登记提现")
                 if eq_cur - amt <= 1e-8:
-                    # 全新账户首次入金即已体现在 eq_cur 中：直接以 eq_cur 建账（shares_delta=0 避免双倍份额）
                     st = db.ensure_nav_initialized(eq_cur, now_ms=now_ms)
                     nav_before = 1.0
                     eq_after = eq_cur
@@ -435,6 +532,14 @@ def apply_manual_capital_flow(
                     shares_delta = amt / nav_before if nav_before > 0 else amt
                     new_shares = max(1e-8, shares + shares_delta)
                     new_principal = net_principal + amt
+            elif was_dormant and amt > 0 and eq_cur > DORMANT_EQUITY_THRESHOLD:
+                nav_before = 1.0
+                eq_after = eq_cur
+                shares_delta = eq_cur
+                new_shares = eq_cur
+                peak_nav = 1.0
+                new_principal = eq_cur
+                is_dormant = False
             else:
                 st = db.ensure_nav_initialized(eq_cur, now_ms=now_ms)
                 shares = float(st["shares"])
@@ -443,14 +548,19 @@ def apply_manual_capital_flow(
                 eq_before = eq_cur - amt
                 if eq_before <= 0:
                     raise ValueError("扣除该笔金额后变动前净值 <= 0，请核实输入金额")
-                nav_before = (eq_before / shares) if shares > 0 else 1.0
+                nav_before = (eq_before / shares) if shares > 1e-4 else float(db.get_state("nav_last_unit", "1.0") or 1.0)
                 eq_after = eq_cur
                 shares_delta = amt / nav_before if nav_before > 0 else amt
-                new_shares = max(1e-8, shares + shares_delta)
-                new_principal = net_principal + amt
+                if amt < 0 and open_cnt == 0 and eq_after <= DORMANT_EQUITY_THRESHOLD:
+                    new_shares = (eq_after / nav_before) if (eq_after > 0 and nav_before > 0) else 0.0
+                    new_principal = max(0.0, eq_after)
+                    is_dormant = True
+                else:
+                    new_shares = max(1e-8, shares + shares_delta)
+                    new_principal = net_principal + amt
 
-        cur_nav = eq_after / new_shares if new_shares > 0 else 1.0
-        if cur_nav > peak_nav:
+        cur_nav = nav_before if is_dormant else (eq_after / new_shares if new_shares > 0 else 1.0)
+        if (not is_dormant) and cur_nav > peak_nav:
             peak_nav = cur_nav
 
         ts_iso, flow_date = _ms_to_iso(now_ms)
@@ -468,6 +578,7 @@ def apply_manual_capital_flow(
             "equity_after": eq_after,
             "note": note,
         }
+        manual_extra = {"nav_dormant": "1" if is_dormant else "0", "nav_last_unit": f"{cur_nav:.8f}"}
         if hasattr(db, "save_nav_state_atomic"):
             db.save_nav_state_atomic(
                 shares=new_shares,
@@ -477,6 +588,7 @@ def apply_manual_capital_flow(
                 last_sync_ms=now_ms,
                 peak_equity=peak_nav * new_shares,
                 flows_to_insert=[flow_row],
+                extra_state=manual_extra,
             )
         else:
             db.record_capital_flow(**flow_row)
