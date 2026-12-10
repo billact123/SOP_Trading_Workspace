@@ -43,10 +43,20 @@ from bot.core.portfolio import (
 from bot.core.rebalance_monitor import (
     evaluate_cross_account_rebalance,
     format_rebalance_card,
-    try_read_latest_equity_from_db,
+    read_latest_equity_from_db_with_status,
 )
 from bot.core.strategy_us_v3b import StrategyUsV3B, StrategyUsV4
-from bot.data.calendar_us import ET_TZ, is_nyse_rth_now, is_nyse_trading_day, is_us_equity_23x5_open, next_trading_day, now_bjt, now_et, set_clock_offset_ms
+from bot.data.calendar_us import (
+    ET_TZ,
+    is_nyse_rth_now,
+    is_nyse_trading_day,
+    is_us_equity_23x5_open,
+    is_us_settlement_blackout_now,
+    next_trading_day,
+    now_bjt,
+    now_et,
+    set_clock_offset_ms,
+)
 from bot.data.market_data import MarketDataFetcher
 from bot.exchange.base import BrokerAdapter
 from bot.exchange.binance_equity_probe import BinanceEquityProbe
@@ -148,6 +158,7 @@ class SopBotEngine:
         self.strategy = StrategyUsV4(scfg) if "strategy_us_v4" in settings else StrategyUsV3B(scfg)
         self._sl_breach_ticks: Dict[str, int] = {}
         self._missing_pos_ticks: Dict[str, int] = {}
+        self._recon_mismatch_streak: int = int(self.db.get_state("recon_mismatch_streak", "0") or 0)
         self._specs_cache: Dict[str, ContractSpec] = {}
         self._specs_cache_ts: float = 0.0
         self._sl_quote_fail_streak: int = 0
@@ -155,10 +166,11 @@ class SopBotEngine:
         self._op_lock = threading.RLock()
         self._post_close_lock = threading.RLock()
         try:
-            sat_cap = int(scfg.get("cap_a", 4)) + int(scfg.get("cap_b", 0)) + int(scfg.get("cap_c", 2))
+            default_cap_c = 0 if (scfg.get("enable_c") is False) else 2
+            sat_cap = int(scfg.get("cap_a", 4)) + int(scfg.get("cap_b", 0)) + int(scfg.get("cap_c", default_cap_c))
             self.db.set_state("max_slots", str(min(int(scfg.get("max_total_slots", 8)), max(1, sat_cap))))
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("初始化 max_slots 状态失败: %s", exc)
 
     def _estimate_leg_fee(self, notional: float) -> float:
         """P2-6: 估算单边交易手续费（币安普通美股现货 equity_spot 计入最低 $0.17 底费）。"""
@@ -218,6 +230,70 @@ class SopBotEngine:
             set_clock_offset_ms(off)
         except Exception:
             pass
+
+    def _check_probation_relatch(self, nav_st, today_str: str, dry_run: bool = False) -> bool:
+        """4.3: 重启试运行期内若 NAV 较重启锚点再跌 >= 15%，立即重新锁存熔断并重置 peak_nav=当前NAV。"""
+        if self.db.get_state("resume_probation_active", "0") != "1":
+            return False
+        if self.db.get_state("breaker_latched", "0") == "1":
+            return False
+        anchor = float(self.db.get_state("resume_probation_anchor_nav", "0") or 0.0)
+        if anchor <= 0 or nav_st.nav <= 0 or nav_st.nav > anchor * 0.85:
+            return False
+        if dry_run:
+            return True
+        now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.db.set_paused(True)
+        self.db.set_state("breaker_latched", "1")
+        self.db.set_state("breaker_latched_at_utc", now_utc)
+        self.db.set_state("breaker_core_done", "0")
+        self.db.save_nav_state_atomic(
+            shares=nav_st.shares,
+            peak_nav=nav_st.nav,
+            net_principal=nav_st.net_principal,
+            last_equity=nav_st.real_equity,
+            peak_equity=nav_st.real_equity,
+            extra_state={"resume_probation_active": "0"},
+        )
+        core_act = self._ensure_breaker_core_liquidated(today_str, dry_run=False)
+        tightened = self._tighten_satellites_on_breaker()
+        tight_txt = f"\n卫星止损收紧: {', '.join(tightened)}" if tightened else ""
+        self.notifier.send_message(
+            f"🛑 <b>[{self.strategy.name} 试运行期二次熔断已锁存]</b>\n"
+            f"试运行期净值从重启锚点 {anchor:.4f} 跌至 <b>{nav_st.nav:.4f}</b>（触及 -15% 红线），已立即重新锁存暂停新开仓。\n"
+            f"QQQ 核心仓联动: {html.escape(str(core_act))}{tight_txt}"
+        )
+        return True
+
+    def run_daily_rebalance_check(self, sibling_db_path: Optional[str] = None, force: bool = False) -> Dict:
+        """4.4/P2-2: 每日跨赛道 65/35 偏离度检查，兄弟库读取失败时明确告警（禁止静默）。"""
+        today_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        if (not force) and self.db.get_state("last_rebalance_check_utc_date", "") == today_utc:
+            return {"skipped_duplicate": True, "date": today_utc}
+        acc = self.broker.get_account_snapshot()
+        us_eq = float(acc.total_margin_balance)
+        sib_path = sibling_db_path or str(BOT_DIR / "data_crypto" / "sop_crypto.db")
+        cr_eq, err = read_latest_equity_from_db_with_status(sib_path)
+        self.db.set_state("last_rebalance_check_utc_date", today_utc)
+        if cr_eq is None:
+            self.db.set_state("rebalance_sibling_error", err or "unknown")
+            if force or self.db.get_state("last_rebalance_err_alert_date", "") != today_utc:
+                self.db.set_state("last_rebalance_err_alert_date", today_utc)
+                self.notifier.send_message(
+                    f"⚠️ <b>[{self.strategy.name} 跨赛道再平衡巡检异常]</b>\n"
+                    f"无法读取加密子账号账本净值：{html.escape(str(err))}\n"
+                    f"请检查容器只读挂载，或手动发送 <code>/rebalance 加密净值U</code> 核对。"
+                )
+            return {"error": err, "us_equity": us_eq}
+        self.db.set_state("rebalance_sibling_error", "")
+        res_rb = evaluate_cross_account_rebalance(us_eq, cr_eq)
+        if res_rb.get("needs_rebalance"):
+            self.db.set_state(
+                "last_rebalance_alert_json",
+                json.dumps({"ts_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), **res_rb}, ensure_ascii=False),
+            )
+            self.notifier.send_message(format_rebalance_card(res_rb))
+        return res_rb
 
     def _sync_nav_status(self, notify_flows: bool = True):
         cap = float(self.settings.get("capital", {}).get("capital_cap_usdt", 0.0))
@@ -479,6 +555,9 @@ class SopBotEngine:
         if diff > 0.0:
             if not allow_buy:
                 return {"action": "SKIP_BUY_HALTED", "regime": regime, "target_qqq_usd": round(target_qqq_val, 2)}
+            if (not dry_run) and self.mode != "paper" and is_us_settlement_blackout_now():
+                logger.warning("4.5: 美东 19:00-20:00 清算空窗禁止买入 QQQ 核心仓")
+                return {"action": "SKIP_SETTLEMENT_BLACKOUT", "symbol": core_sym}
             avail_cash = max(0.0, min(acc.available_balance, eff_eq - sat_val - cur_qqq_val))
             buy_usd = min(diff, avail_cash / 1.001)
             if buy_usd < spec.min_notional:
@@ -854,6 +933,33 @@ class SopBotEngine:
                         f"交易所持有数量={ex_info.get('qty')} 但本地数据库无记录，请立即登录币安核查！"
                     )
 
+            # 1.6) 4.6 live 模式持仓对账一致性防呆：连续 3 次发现不一致自动 /pause 新开仓并保留止损守护
+            qty_div_syms: List[str] = []
+            for sym, pos in self.db.get_open_positions().items():
+                if sym in ex_pos:
+                    ex_q = abs(float(ex_pos[sym].get("qty", 0.0)))
+                    if abs(ex_q - pos.qty) > 1e-4 and abs(ex_q - pos.qty) / max(pos.qty, 1e-8) > 0.05:
+                        qty_div_syms.append(sym)
+            mismatch_syms = sorted(set(orphan_syms) | set(self._missing_pos_ticks.keys()) | set(qty_div_syms))
+            if self.mode == "live":
+                if mismatch_syms:
+                    self._recon_mismatch_streak += 1
+                    self.db.set_state("recon_mismatch_streak", str(self._recon_mismatch_streak))
+                    logger.warning(
+                        "美股 live 对账不一致 (连续 %d/3 次): %s",
+                        self._recon_mismatch_streak, ",".join(mismatch_syms),
+                    )
+                    if self._recon_mismatch_streak >= 3 and not self.db.is_paused():
+                        self.db.set_paused(True)
+                        self.notifier.send_message(
+                            f"🚨 <b>[{self.strategy.name} 连续3次持仓对账不一致，已自动 /pause]</b>\n"
+                            f"异常标的: <code>{', '.join(mismatch_syms)}</code>\n"
+                            f"已自动暂停新开仓（已有持仓 15s 止损守护照常运行），请人工核对交易所持仓后发送 /resume 恢复。"
+                        )
+                elif self._recon_mismatch_streak > 0:
+                    self._recon_mismatch_streak = 0
+                    self.db.set_state("recon_mismatch_streak", "0")
+
             # 2) 本地与交易所均有仓，仅在支持原生止损的载体（如永续合约）上检查裸仓补挂
             specs = None
             if getattr(self.broker, "supports_native_stop_loss", True):
@@ -889,14 +995,25 @@ class SopBotEngine:
             try:
                 nav_st = self._sync_nav_status(notify_flows=True)
                 acc = self.broker.get_account_snapshot()
+                self.db.set_state("nav_snapshot_degraded", "0")
             except Exception as exc:
+                self.db.set_state("nav_snapshot_degraded", "1")
                 logger.error("美股看门狗读取账户净值/报价异常，跳过本次净值快照以防误触熔断: %s", exc)
+                now_ts = time.time()
+                last_alert_ts = float(self.db.get_state("last_nav_snap_err_alert_ts", "0") or 0.0)
+                if now_ts - last_alert_ts >= 3600.0:
+                    self.db.set_state("last_nav_snap_err_alert_ts", str(int(now_ts)))
+                    self.notifier.send_message(
+                        f"⚠️ <b>[{self.strategy.name} 净值快照降级]</b> 读取账户净值/报价异常，已跳过本轮净值更新：{html.escape(str(exc)[:180])}"
+                    )
                 return {"closed": closed_syms, "rescued": rescued_syms, "orphans": orphan_syms, "snapshot_error": str(exc)}
 
             self._record_equity_snapshot(acc=acc, nav_st=nav_st)
+            self._check_probation_relatch(nav_st, today_str, dry_run=False)
             if nav_st.tripped and self.db.get_state("breaker_latched", "0") != "1":
                 self.db.set_paused(True)
                 self.db.set_state("breaker_latched", "1")
+                self.db.set_state("breaker_latched_at_utc", datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
                 self.db.set_state("breaker_core_done", "0")
                 core_act = self._ensure_breaker_core_liquidated(today_str, dry_run=False)
                 tightened = self._tighten_satellites_on_breaker()
@@ -1049,13 +1166,14 @@ class SopBotEngine:
 
         # 3) 按 RS63 排序并按 8 槽配额筛选候选单（P1-4: paper/live 保留替补队列防跳空拒单漏槽）
         scfg = self.strategy_cfg
+        default_cap_c = 0 if (scfg.get("enable_c") is False) else 2
         ranked = rank_and_filter_candidates(
             eval_res.new_candidates,
             active_pos,
             max_total_slots=int(scfg.get("max_total_slots", 8)),
             cap_a=int(scfg.get("cap_a", 4)),
             cap_b=int(scfg.get("cap_b", 2)),
-            cap_c=int(scfg.get("cap_c", 2)),
+            cap_c=int(scfg.get("cap_c", default_cap_c)),
             anti_merge=bool(scfg.get("anti_merge", True)),
             pre_truncate=(self.mode == "semi_auto"),
         )
@@ -1099,8 +1217,9 @@ class SopBotEngine:
         if self._is_core_sweep_active():
             _, sh_f = self._get_core_shield_frac()
             en_b = bool(self.strategy_cfg.get("enable_b", True))
+            en_c = bool(self.strategy_cfg.get("enable_c", True))
             lines.append(
-                f"核卫底仓: {self._core_symbol()} 宏观目标系数 <b>{sh_f*100:.0f}%</b> | 引擎B: {'启用' if en_b else '已关闭'}"
+                f"核卫底仓: {self._core_symbol()} 宏观目标系数 <b>{sh_f*100:.0f}%</b> | 引擎B: {'启用' if en_b else '已关闭'} | 引擎C: {'启用' if en_c else '已关闭'}"
             )
         for c in ranked:
             lines.append(
@@ -1179,12 +1298,14 @@ class SopBotEngine:
         # 3) 检查暂停状态与基金净值（NAV）动态回撤熔断（降风险卖出永远放行，仅禁止买入与开新仓）
         acc = self.broker.get_account_snapshot()
         nav_st = self._sync_nav_status(notify_flows=not dry_run)
+        self._check_probation_relatch(nav_st, exec_date, dry_run=dry_run)
         breaker_pct = self._max_dd_breaker_pct()
         tripped, dd = nav_st.tripped, nav_st.dd_pct
         if self.db.is_paused() or tripped:
             if tripped and not dry_run and self.db.get_state("breaker_latched", "0") != "1":
                 self.db.set_paused(True)
                 self.db.set_state("breaker_latched", "1")
+                self.db.set_state("breaker_latched_at_utc", datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
                 self.db.set_state("breaker_core_done", "0")
             is_latched = tripped or (self.db.get_state("breaker_latched", "0") == "1")
             if self._is_core_sweep_active() and core_rebal_res is None:
@@ -1209,6 +1330,12 @@ class SopBotEngine:
         skipped = []
         core_sells_for_sat: List[Dict] = []
 
+        if pending and (not dry_run) and self.mode != "paper" and is_us_settlement_blackout_now():
+            logger.warning("4.5: 美东 19:00-20:00 清算维护空窗禁止开新仓，已跳过 %d 条待开仓信号", len(pending))
+            for row in pending:
+                skipped.append({"symbol": row["symbol"], "reason": "美东19:00-20:00清算空窗禁开新仓"})
+            pending = []
+
         if pending:
             syms = [p["symbol"] for p in pending]
             core_sym = self._core_symbol()
@@ -1222,7 +1349,8 @@ class SopBotEngine:
             max_tot_slots = int(scfg_open.get("max_total_slots", 8))
             cap_a = int(scfg_open.get("cap_a", 4))
             cap_b = int(scfg_open.get("cap_b", 2))
-            cap_c = int(scfg_open.get("cap_c", 2))
+            default_cap_c_open = 0 if (scfg_open.get("enable_c") is False) else 2
+            cap_c = int(scfg_open.get("cap_c", default_cap_c_open))
             anti_merge = bool(scfg_open.get("anti_merge", True))
             cur_open_map = self.db.get_open_positions()
             cur_sats = [p for p in cur_open_map.values() if p.engine != "CORE"]
@@ -1682,18 +1810,21 @@ class SopBotEngine:
                     self.db.set_state("breaker_latched", "0")
                     self.db.set_state("breaker_core_done", "0")
                     nav_st = self._sync_nav_status(notify_flows=False)
+                    reanchored_peak_nav = nav_st.nav / 0.90 if nav_st.nav > 0 else 1.0
+                    reanchored_peak_eq = (nav_st.real_equity / 0.90) if nav_st.real_equity > 0 else 0.0
                     self.db.save_nav_state_atomic(
-                        shares=nav_st.shares, peak_nav=nav_st.nav, net_principal=nav_st.net_principal,
-                        last_equity=nav_st.real_equity, peak_equity=nav_st.real_equity,
+                        shares=nav_st.shares, peak_nav=reanchored_peak_nav, net_principal=nav_st.net_principal,
+                        last_equity=nav_st.real_equity, peak_equity=reanchored_peak_eq,
                         extra_state={
                             "resume_probation_active": "1",
                             "resume_probation_anchor_nav": f"{nav_st.nav:.8f}",
+                            "resume_probation_started_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                         },
                     )
                     self.notifier.answer_callback_query(cb_id, "已解除熔断并进入试运行期")
                     self.notifier.send_message(
-                        f"▶️ <b>已人工确认解除熔断并恢复新开仓</b>（峰值 NAV 已重锚至 {nav_st.nav:.4f}）。\n"
-                        f"🛡️ 已自动启用 <b>50% 风险试运行期</b>，待净值自当前修复 +10% 后自动恢复满档。"
+                        f"▶️ <b>已人工确认解除熔断并恢复新开仓</b>（峰值 NAV 已按 NAV/0.90 锚定至 {reanchored_peak_nav:.4f}，保留 10% 风控缓冲）。\n"
+                        f"🛡️ 已自动启用 <b>50% 风险试运行期</b>，待净值自当前修复 +10% 后自动恢复满档；试运行期若再跌 -15% 将立即重新锁存。"
                     )
                     return "RESUMED"
                 if action in ("FLATTEN_CONFIRM", "FLATTEN_CANCEL"):
@@ -1733,6 +1864,16 @@ class SopBotEngine:
             if self.db.get_state("breaker_latched", "0") == "1":
                 tok = secrets.token_hex(4)
                 self.db.set_state("pending_resume_json", json.dumps({"token": tok, "expires_at": time.time() + 300.0}))
+                cooldown_warn = ""
+                latched_at = self.db.get_state("breaker_latched_at_utc", "")
+                if latched_at:
+                    try:
+                        dt_lat = datetime.strptime(latched_at[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
+                        elapsed_days = (datetime.now(timezone.utc) - dt_lat).total_seconds() / 86400.0
+                        if elapsed_days < 20.0:
+                            cooldown_warn = f"\n⏳ 熔断冷却提示：距触发仅过去 <b>{elapsed_days:.1f} 天</b>（规程建议至少冷却 20 天且无单日 -2.5% 跳变后再重启）。"
+                    except Exception as exc:
+                        logger.debug("解析 breaker_latched_at_utc 失败: %s", exc)
                 markup = {
                     "inline_keyboard": [[
                         {"text": "▶️ 确认解除熔断并重锚高点", "callback_data": f"RESUME_CONFIRM:{tok}"},
@@ -1740,7 +1881,9 @@ class SopBotEngine:
                     ]]
                 }
                 self.notifier.send_message(
-                    "⚠️ <b>[熔断锁存二次确认]</b>\n当前处于回撤熔断锁存状态，点击确认后将恢复新开仓并将峰值 NAV 重锚至当前净值（5 分钟内有效）。",
+                    "⚠️ <b>[熔断锁存二次确认]</b>\n"
+                    "当前处于回撤熔断锁存状态，点击确认后将恢复新开仓，峰值 NAV 将按 <code>当前NAV / 0.90</code> 重锚并开启 50% 风险试运行期"
+                    "（试运行期再跌 -15% 将立即重新锁存，5 分钟内有效）。" + cooldown_warn,
                     reply_markup=markup,
                 )
                 return "RESUME_PROMPTED"
@@ -1779,15 +1922,17 @@ class SopBotEngine:
             acc = self.broker.get_account_snapshot()
             us_eq = float(acc.total_margin_balance)
             cr_eq: Optional[float] = None
+            read_err: Optional[str] = None
             if len(parts) > 1:
                 try:
                     cr_eq = float(parts[1])
                 except Exception:
                     cr_eq = None
             if cr_eq is None:
-                cr_eq = try_read_latest_equity_from_db(str(BOT_DIR / "data_crypto" / "sop_crypto.db"))
+                cr_eq, read_err = read_latest_equity_from_db_with_status(str(BOT_DIR / "data_crypto" / "sop_crypto.db"))
             if cr_eq is None:
-                self.notifier.send_message("用法: <code>/rebalance 加密子账号净值U</code>（例如 <code>/rebalance 7000</code>）")
+                err_hint = f"\n⚠️ 自动读取兄弟账本失败：{html.escape(read_err)}" if read_err else ""
+                self.notifier.send_message(f"用法: <code>/rebalance 加密子账号净值U</code>（例如 <code>/rebalance 7000</code>）{err_hint}")
                 return "REBALANCE_HELP"
             res_rb = evaluate_cross_account_rebalance(us_eq, cr_eq)
             self.notifier.send_message(format_rebalance_card(res_rb))
@@ -1889,6 +2034,7 @@ class SopBotEngine:
                 "/positions — 查看当前持仓与止损/止盈挂单\n"
                 "/pending — 查看待开仓信号队列与审批状态\n"
                 "/monthly [YYYY-MM] — 查看月度本金/盈亏双维度归因\n"
+                "/rebalance [加密净值U] — 检查 65/35 跨赛道再平衡偏离度\n"
                 "/deposit <金额> / /withdraw <金额> — 手动登记出入金\n"
                 "/flows — 查看最近外部资金划转流水\n"
                 "/pause — 紧急暂停新开仓（不影响已有止损）\n"
@@ -2164,9 +2310,8 @@ def main() -> None:
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return
     if args.job == "check_rebalance":
-        us_eq = float(engine.broker.get_account_snapshot().total_margin_balance)
-        cr_eq = try_read_latest_equity_from_db(str(BOT_DIR / "data_crypto" / "sop_crypto.db")) or 0.0
-        res = evaluate_cross_account_rebalance(us_eq, cr_eq)
+        res = engine.run_daily_rebalance_check(force=True)
+        engine.notifier.flush()
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return
 

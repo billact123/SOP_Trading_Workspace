@@ -8,7 +8,7 @@ grp_mode = "1. 品类智能路由、核卫B1.5%、24H结算与防合仓"
 b15_core_mode  = input.bool(true, "B 1.5% 核卫模式 (关引擎B · QQQ转宏观核卫 · 现货跳空)", group=grp_mode, tooltip="对齐东京 VPS B 1.5% 核卫架构：开启后自动关闭引擎B、屏蔽 QQQ 卫星信号、看板直出 QQQ 宏观核卫目标仓位 (100%/50%/0%)，并按美股现货跳空口径结算；关闭可一键切回 12-06 原版 24H 合约三引擎口径。")
 route_mode     = input.string("智能分流 (正股突破A / 基金回踩B + 独立强牛C)", "运行模式", options=["智能分流 (正股突破A / 基金回踩B + 独立强牛C)", "仅引擎A · 趋势突破 (DC40+RS)", "仅引擎B · 顺势回踩 (2.5R)", "仅引擎C · 强牛超卖5天反抽 (RSI2≤3)"], group=grp_mode)
 use_24h_fill   = input.bool(true, "币安 24H 合约连续撮合结算 (按止损/止盈挂单价成交)", group=grp_mode, tooltip="开启：打穿止损/追踪/止盈线时按挂单价结算（贴合币安 24H 连续撮合）；关闭：恢复美股常规日线跳空最保守口径。")
-enable_eng_c   = input.bool(true, "智能模式下叠加「引擎C · 强牛极度超卖反抽 (RSI2≤3)」", group=grp_mode, tooltip="v4认证升级：门槛从 RSI2≤5 收紧至 ≤3，减少低质噪音单并显著降低回撤。")
+enable_eng_c   = input.bool(false, "智能模式下叠加「引擎C · 强牛极度超卖反抽 (RSI2≤3)」", group=grp_mode, tooltip="第5轮审计简化：引擎C在10年仅贡献1.2%盈利却占2个槽位，默认关闭与东京VPS B1.5% 100%对齐；如需参考可手动开启。")
 split_c_slot   = input.bool(false, "允许同票叠加引擎C短槽 (币安合约易合仓，建议关闭)", group=grp_mode)
 use_vol_shield = input.bool(true, "启用动态波动率护城河 (ATR14/收盘价 ≥ 2.5%)", group=grp_mode)
 use_vol_filter = input.bool(true, "引擎A 启用突破放量过滤 (量 ≥ 1.2×20日均量)", group=grp_mode, tooltip="v4认证升级：在美股官方正股日线图与机器人上强烈建议开启；若在币安合约图(*.P)看盘发现成交量口径差异，可手动关闭对照。")
@@ -43,6 +43,9 @@ show_sl_tp    = input.bool(true, "绘制主仓止损 / 追踪 / 止盈水平线"
 show_earn     = input.bool(true, "看板提示美股财报窗", group=grp_ui)
 show_table    = input.bool(true, "显示全中文指令看板", group=grp_ui)
 table_pos_in  = input.string("右下角", "看板位置", options=["右下角", "右上角", "左上角", "左下角"], group=grp_ui)
+lbl_size_opt  = input.string("中 (small)", "标签字号", options=["小 (tiny)", "中 (small)", "大 (normal)"], group=grp_ui)
+show_trade_line = input.bool(true, "显示开仓→平仓连线", group=grp_ui)
+lbl_sz        = lbl_size_opt == "大 (normal)" ? size.normal : (lbl_size_opt == "小 (tiny)" ? size.tiny : size.small)
 
 grp_alert = "5. 币安实盘预警推送"
 alert_trail_up = input.bool(true, "推送「引擎A 追踪止损/止盈上移」改单提醒", group=grp_alert)
@@ -79,7 +82,7 @@ bool eng_c_on = switch route_mode
     "仅引擎C · 强牛超卖5天反抽 (RSI2≤3)"          => (not is_inv_etf)
     => false
 
-string asset_tag = is_inv_etf ? "⚠️ 反向衰减基金·禁止交易" : is_gold ? "🟡 黄金避险锚 (仅观望参考)" : (b15_core_mode and is_qqq) ? "🏛️ QQQ 宏观核卫底仓 (卫星已屏蔽)" : (b15_core_mode and is_etf_pos) ? "美股指数基金 (核卫模式·仅强牛C)" : is_lev_etf ? "🔥 3倍正向基金 (强牛回踩B)" : is_1x_etf ? "美股指数基金 (强牛回踩B)" : "美股正股 (引擎A主攻)"
+string asset_tag = is_inv_etf ? "⚠️ 反向衰减基金·禁止交易" : is_gold ? "🟡 黄金避险锚 (仅观望参考)" : (b15_core_mode and is_qqq) ? "🏛️ QQQ 宏观核卫底仓 (卫星已屏蔽)" : (b15_core_mode and is_etf_pos) ? (enable_eng_c ? "美股指数基金 (核卫模式·仅强牛C)" : "美股指数基金 (核卫模式·卫星已关)") : is_lev_etf ? "🔥 3倍正向基金 (强牛回踩B)" : is_1x_etf ? "美股指数基金 (强牛回踩B)" : "美股正股 (引擎A主攻)"
 
 // ============================================================================
 // 3. 四态大盘宏观导航引擎（零未来函数 · 纯多头+深熊空仓）
@@ -177,17 +180,22 @@ bool   evt_b          = false
 bool   evt_c          = false
 bool   evt_cl         = false
 string evt_tag        = ""
+string evt_kind       = ""
+string evt_eng_cl     = ""
 bool   evt_win        = true
 float  evt_px         = na
 float  evt_r          = na
+float  evt_pct        = na
 int    evt_eb         = -1
 float  evt_ent        = na
 
 bool   evt_c_cl       = false
 string evt_ctag       = ""
+string evt_ckind      = ""
 bool   evt_cwin       = true
 float  evt_cpx        = na
 float  evt_cr         = na
+float  evt_cpct       = na
 int    evt_ceb        = -1
 float  evt_cent       = na
 
@@ -232,7 +240,10 @@ if barstate.isconfirmed
             evt_eb        := pos_eb
             evt_ent       := pos_entry
             evt_r         := not na(pos_init_sd) and pos_init_sd > 0 ? (open - pos_entry) / pos_init_sd : 0.0
+            evt_pct       := pos_entry > 0 ? (open - pos_entry) / pos_entry * 100.0 : 0.0
             evt_win       := open > pos_entry
+            evt_eng_cl    := "C"
+            evt_kind      := evt_win ? "TRAIL_WIN" : "SL"
             evt_tag       := pend_exit_rsn != "" ? pend_exit_rsn : (evt_win ? "✅ 均线落袋[C]" : "⏱️ 时间平仓[C]")
             has_pos       := false
             pend_exit     := false
@@ -240,14 +251,17 @@ if barstate.isconfirmed
         else if pos_eng == "A"
             if open <= pos_sl or low <= pos_sl
                 float exp = eff_24h_fill ? pos_sl : (open <= pos_sl ? open : pos_sl)
-                evt_cl  := true
-                evt_px  := exp
-                evt_eb  := pos_eb
-                evt_ent := pos_entry
-                evt_r   := not na(pos_init_sd) and pos_init_sd > 0 ? (exp - pos_entry) / pos_init_sd : 0.0
-                evt_win := exp > pos_entry
-                evt_tag := evt_win ? "✅ 追踪止盈[A]" : "❌ 突破止损[A]"
-                has_pos := false
+                evt_cl     := true
+                evt_px     := exp
+                evt_eb     := pos_eb
+                evt_ent    := pos_entry
+                evt_r      := not na(pos_init_sd) and pos_init_sd > 0 ? (exp - pos_entry) / pos_init_sd : 0.0
+                evt_pct    := pos_entry > 0 ? (exp - pos_entry) / pos_entry * 100.0 : 0.0
+                evt_win    := exp > pos_entry
+                evt_eng_cl := "A"
+                evt_kind   := evt_win ? "TRAIL_WIN" : "SL"
+                evt_tag    := evt_win ? "✅ 追踪止盈[A]" : "❌ 突破止损[A]"
+                has_pos    := false
             else if not na(atr14)
                 peak_fav := math.max(peak_fav, high)
                 float cnd = peak_fav - dc_trail_atr * atr14
@@ -259,35 +273,44 @@ if barstate.isconfirmed
         else if pos_eng == "B"
             if open <= pos_sl or low <= pos_sl
                 float exp = eff_24h_fill ? pos_sl : (open <= pos_sl ? open : pos_sl)
-                evt_cl  := true
-                evt_px  := exp
-                evt_eb  := pos_eb
-                evt_ent := pos_entry
-                evt_r   := not na(pos_init_sd) and pos_init_sd > 0 ? (exp - pos_entry) / pos_init_sd : -1.0
-                evt_win := false
-                evt_tag := "❌ 回踩止损[B]"
-                has_pos := false
+                evt_cl     := true
+                evt_px     := exp
+                evt_eb     := pos_eb
+                evt_ent    := pos_entry
+                evt_r      := not na(pos_init_sd) and pos_init_sd > 0 ? (exp - pos_entry) / pos_init_sd : -1.0
+                evt_pct    := pos_entry > 0 ? (exp - pos_entry) / pos_entry * 100.0 : 0.0
+                evt_win    := false
+                evt_eng_cl := "B"
+                evt_kind   := "SL"
+                evt_tag    := "❌ 回踩止损[B]"
+                has_pos    := false
             else if not na(pos_tp) and (open >= pos_tp or high >= pos_tp)
                 float exp = eff_24h_fill ? pos_tp : (open >= pos_tp ? open : pos_tp)
-                evt_cl  := true
-                evt_px  := exp
-                evt_eb  := pos_eb
-                evt_ent := pos_entry
-                evt_r   := not na(pos_init_sd) and pos_init_sd > 0 ? (exp - pos_entry) / pos_init_sd : pull_tp_r
-                evt_win := true
-                evt_tag := "🏆 固定止盈[B]"
-                has_pos := false
+                evt_cl     := true
+                evt_px     := exp
+                evt_eb     := pos_eb
+                evt_ent    := pos_entry
+                evt_r      := not na(pos_init_sd) and pos_init_sd > 0 ? (exp - pos_entry) / pos_init_sd : pull_tp_r
+                evt_pct    := pos_entry > 0 ? (exp - pos_entry) / pos_entry * 100.0 : 0.0
+                evt_win    := true
+                evt_eng_cl := "B"
+                evt_kind   := "TP"
+                evt_tag    := "🏆 固定止盈[B]"
+                has_pos    := false
         else if pos_eng == "C"
             if open <= pos_sl or low <= pos_sl
                 float exp = eff_24h_fill ? pos_sl : (open <= pos_sl ? open : pos_sl)
-                evt_cl  := true
-                evt_px  := exp
-                evt_eb  := pos_eb
-                evt_ent := pos_entry
-                evt_r   := not na(pos_init_sd) and pos_init_sd > 0 ? (exp - pos_entry) / pos_init_sd : -1.0
-                evt_win := false
-                evt_tag := "❌ 硬止损[C]"
-                has_pos := false
+                evt_cl     := true
+                evt_px     := exp
+                evt_eb     := pos_eb
+                evt_ent    := pos_entry
+                evt_r      := not na(pos_init_sd) and pos_init_sd > 0 ? (exp - pos_entry) / pos_init_sd : -1.0
+                evt_pct    := pos_entry > 0 ? (exp - pos_entry) / pos_entry * 100.0 : 0.0
+                evt_win    := false
+                evt_eng_cl := "C"
+                evt_kind   := "SL"
+                evt_tag    := "❌ 硬止损[C]"
+                has_pos    := false
             else if (close > sma5) or ((bar_index - pos_eb) >= c_max_hold)
                 pend_exit      := true
                 pend_exit_rsn  := (close > sma5) ? "✅ 均线落袋[C]" : "⏱️ 时间平仓[C]"
@@ -301,7 +324,9 @@ if barstate.isconfirmed
             evt_ceb         := c_eb
             evt_cent        := c_entry
             evt_cr          := not na(c_init_sd) and c_init_sd > 0 ? (open - c_entry) / c_init_sd : 0.0
+            evt_cpct        := c_entry > 0 ? (open - c_entry) / c_entry * 100.0 : 0.0
             evt_cwin        := open > c_entry
+            evt_ckind       := evt_cwin ? "TRAIL_WIN" : "SL"
             evt_ctag        := c_pend_exit_rsn != "" ? c_pend_exit_rsn : (evt_cwin ? "✅ 均线落袋[C]" : "⏱️ 时间平仓[C]")
             has_c_pos       := false
             c_pend_exit     := false
@@ -313,7 +338,9 @@ if barstate.isconfirmed
             evt_ceb   := c_eb
             evt_cent  := c_entry
             evt_cr    := not na(c_init_sd) and c_init_sd > 0 ? (exp - c_entry) / c_init_sd : -1.0
+            evt_cpct  := c_entry > 0 ? (exp - c_entry) / c_entry * 100.0 : 0.0
             evt_cwin  := false
+            evt_ckind := "SL"
             evt_ctag  := "❌ 硬止损[C]"
             has_c_pos := false
         else if (close > sma5) or ((bar_index - c_eb) >= c_max_hold)
@@ -381,37 +408,57 @@ string atr_str = str.tostring(atr_pct, "0.0") + "%"
 string alert_msg = ""
 
 if evt_a
-    float esl = close - dc_sl_atr * atr14
-    string txt = "⚡ 趋势突破[A·v4]\n参考 " + str.tostring(close, format.mintick) + " | 止损 " + str.tostring(esl, format.mintick) + "\n止盈 3.5×ATR移动追踪\nRS超额 " + rs_str + " | 波动 " + atr_str
-    label.new(bar_index, low, txt, yloc=yloc.belowbar, style=label.style_label_up, color=color.new(#00897b, 5), textcolor=color.white, size=size.small)
-    alert_msg := "[SOP美股v4] " + syminfo.ticker + " (1D) ⚡ 引擎A放量突破做多 | RS超额=" + rs_str + " | ATR%=" + atr_str + " | 收盘=" + str.tostring(close, format.mintick) + " | 止损=" + str.tostring(esl, format.mintick)
+    float esl    = close - dc_sl_atr * atr14
+    float sl_pct = close > 0 ? (close - esl) / close * 100.0 : 0.0
+    string txt   = "🔵 趋势突破[A·v4]\n止损 " + str.tostring(esl, format.mintick) + " (-" + str.tostring(sl_pct, "0.00") + "%)\n追踪止盈 3.5×ATR | RS " + rs_str
+    label.new(bar_index, low - 0.6 * atr14, txt, style=label.style_label_up, color=#0284c7, textcolor=color.white, size=lbl_sz)
+    alert_msg := "[SOP美股v4] " + syminfo.ticker + " (1D) ⚡ 引擎A放量突破做多 | RS超额=" + rs_str + " | ATR%=" + atr_str + " | 收盘=" + str.tostring(close, format.mintick) + " | 止损=" + str.tostring(esl, format.mintick) + " (-" + str.tostring(sl_pct, "0.00") + "%)"
 
 if evt_b
-    float rb  = 2.0 * atr14
-    float esl = close - rb
-    float etp = close + pull_tp_r * rb
-    string txt = "🟢 顺势回踩[B·v4]\n参考 " + str.tostring(close, format.mintick) + " | 止损 " + str.tostring(esl, format.mintick) + "\n固定止盈(2.5R) " + str.tostring(etp, format.mintick) + "\nRS超额 " + rs_str + " | 波动 " + atr_str
-    label.new(bar_index, low, txt, yloc=yloc.belowbar, style=label.style_label_up, color=color.new(#1e88e5, 5), textcolor=color.white, size=size.small)
-    alert_msg := "[SOP美股v4] " + syminfo.ticker + " (1D) 🟢 引擎B回踩做多 | RS超额=" + rs_str + " | ATR%=" + atr_str + " | 收盘=" + str.tostring(close, format.mintick) + " | 止损=" + str.tostring(esl, format.mintick) + " | 止盈=" + str.tostring(etp, format.mintick)
+    float rb     = 2.0 * atr14
+    float esl    = close - rb
+    float etp    = close + pull_tp_r * rb
+    float sl_pct = close > 0 ? (close - esl) / close * 100.0 : 0.0
+    float tp_pct = close > 0 ? (etp - close) / close * 100.0 : 0.0
+    string txt   = "🟢 顺势回踩[B·v4]\n止损 " + str.tostring(esl, format.mintick) + " (-" + str.tostring(sl_pct, "0.00") + "%)\n止盈 " + str.tostring(etp, format.mintick) + " (+" + str.tostring(tp_pct, "0.00") + "%)"
+    label.new(bar_index, low - 0.6 * atr14, txt, style=label.style_label_up, color=#16a34a, textcolor=color.white, size=lbl_sz)
+    alert_msg := "[SOP美股v4] " + syminfo.ticker + " (1D) 🟢 引擎B回踩做多 | RS超额=" + rs_str + " | ATR%=" + atr_str + " | 收盘=" + str.tostring(close, format.mintick) + " | 止损=" + str.tostring(esl, format.mintick) + " (-" + str.tostring(sl_pct, "0.00") + "%) | 止盈=" + str.tostring(etp, format.mintick) + " (+" + str.tostring(tp_pct, "0.00") + "%)"
 
 if evt_c
-    float esl = close - c_sl_atr * atr14
-    string txt = "💎 强牛低吸[C·v4]\n参考 " + str.tostring(close, format.mintick) + " | 止损 " + str.tostring(esl, format.mintick) + "\n止盈 站上SMA5(现" + str.tostring(sma5, format.mintick) + ")\nRS超额 " + rs_str + " | 波动 " + atr_str
-    label.new(bar_index, low, txt, yloc=yloc.belowbar, style=label.style_label_up, color=color.new(#8e24aa, 5), textcolor=color.white, size=size.small)
-    string c_msg = "[SOP美股v4] " + syminfo.ticker + " (1D) 💎 引擎C强牛超卖低吸(RSI2≤3) | RS超额=" + rs_str + " | ATR%=" + atr_str + " | 收盘=" + str.tostring(close, format.mintick) + " | 硬止损=" + str.tostring(esl, format.mintick)
+    float esl    = close - c_sl_atr * atr14
+    float sl_pct = close > 0 ? (close - esl) / close * 100.0 : 0.0
+    string txt   = "💎 强牛低吸[C·v4]\n止损 " + str.tostring(esl, format.mintick) + " (-" + str.tostring(sl_pct, "0.00") + "%)\n止盈 站上SMA5(" + str.tostring(sma5, format.mintick) + ")"
+    label.new(bar_index, low - 0.6 * atr14, txt, style=label.style_label_up, color=#8e24aa, textcolor=color.white, size=lbl_sz)
+    string c_msg = "[SOP美股v4] " + syminfo.ticker + " (1D) 💎 引擎C强牛超卖低吸(RSI2≤3) | RS超额=" + rs_str + " | ATR%=" + atr_str + " | 收盘=" + str.tostring(close, format.mintick) + " | 硬止损=" + str.tostring(esl, format.mintick) + " (-" + str.tostring(sl_pct, "0.00") + "%)"
     alert_msg := alert_msg == "" ? c_msg : (alert_msg + " || " + c_msg)
 
 if evt_cl and not na(evt_px)
-    string r_txt = (evt_r >= 0 ? "+" : "") + str.tostring(evt_r, "0.0") + "R"
-    string cl_txt = evt_tag + "\n" + str.tostring(evt_ent, format.mintick) + " → " + str.tostring(evt_px, format.mintick) + " (" + r_txt + ")"
-    label.new(bar_index, evt_px, cl_txt, yloc=yloc.price, style=label.style_label_down, color=evt_win ? color.new(#2e7d32, 8) : color.new(#c62828, 8), textcolor=color.white, size=size.tiny)
-    if show_sl_tp and evt_eb >= 0 and not na(evt_ent)
-        line.new(evt_eb, evt_ent, bar_index, evt_px, color=evt_win ? color.new(#00e676, 35) : color.new(#ef5350, 35), style=line.style_dotted, width=1)
+    string pct_txt    = (evt_pct >= 0 ? "+" : "") + str.tostring(evt_pct, "0.00") + "%"
+    string ent_s      = not na(evt_ent) ? (str.tostring(evt_ent, format.mintick) + " → ") : ""
+    string exit_title = evt_kind == "TP" ? ("🏆 [" + evt_eng_cl + "] 止盈 " + pct_txt) : (evt_kind == "TRAIL_WIN" ? ("🎯 [" + evt_eng_cl + "] 追踪止盈 " + pct_txt) : ("🛑 [" + evt_eng_cl + "] 止损 " + pct_txt))
+    color  exit_col   = evt_kind == "TP" ? #059669 : (evt_kind == "TRAIL_WIN" ? #0d9488 : #e11d48)
+    bool   is_above   = evt_win
+    bool   has_below  = evt_a or evt_b or evt_c
+    float  y_off      = is_above ? (0.50 * atr14) : (has_below ? 1.55 * atr14 : 0.50 * atr14)
+    float  exit_y     = is_above ? (high + y_off) : (low - y_off)
+    string exit_st    = is_above ? label.style_label_down : label.style_label_up
+    label.new(bar_index, exit_y, exit_title + "\n" + ent_s + str.tostring(evt_px, format.mintick), style=exit_st, color=exit_col, textcolor=color.white, size=lbl_sz)
+    if show_trade_line and evt_eb >= 0 and not na(evt_ent)
+        line.new(evt_eb, evt_ent, bar_index, evt_px, color=evt_win ? color.new(#10b981, 20) : color.new(#f43f5e, 20), style=line.style_dotted, width=2)
 
 if evt_c_cl and not na(evt_cpx)
-    string cr_txt = (evt_cr >= 0 ? "+" : "") + str.tostring(evt_cr, "0.0") + "R"
-    string ccl_txt = evt_ctag + "\n" + str.tostring(evt_cent, format.mintick) + " → " + str.tostring(evt_cpx, format.mintick) + " (" + cr_txt + ")"
-    label.new(bar_index, evt_cpx, ccl_txt, yloc=yloc.price, style=label.style_label_down, color=evt_cwin ? color.new(#6a1b9a, 8) : color.new(#c62828, 8), textcolor=color.white, size=size.tiny)
+    string cpct_txt   = (evt_cpct >= 0 ? "+" : "") + str.tostring(evt_cpct, "0.00") + "%"
+    string cent_s     = not na(evt_cent) ? (str.tostring(evt_cent, format.mintick) + " → ") : ""
+    string c_title    = evt_ckind == "TRAIL_WIN" ? ("🎯 [C] 追踪止盈 " + cpct_txt) : ("🛑 [C] 止损 " + cpct_txt)
+    color  c_col      = evt_ckind == "TRAIL_WIN" ? #0d9488 : #e11d48
+    bool   c_above    = evt_cwin
+    bool   has_below  = evt_a or evt_b or evt_c
+    float  cy_off     = c_above ? (0.50 * atr14) : (has_below ? 1.55 * atr14 : 0.50 * atr14)
+    float  cexit_y    = c_above ? (high + cy_off) : (low - cy_off)
+    string cexit_st   = c_above ? label.style_label_down : label.style_label_up
+    label.new(bar_index, cexit_y, c_title + "\n" + cent_s + str.tostring(evt_cpx, format.mintick), style=cexit_st, color=c_col, textcolor=color.white, size=lbl_sz)
+    if show_trade_line and evt_ceb >= 0 and not na(evt_cent)
+        line.new(evt_ceb, evt_cent, bar_index, evt_cpx, color=evt_cwin ? color.new(#10b981, 20) : color.new(#f43f5e, 20), style=line.style_dotted, width=2)
 
 if alert_trail_up and evt_a_up and not na(evt_a_newsl)
     string tr_msg = "[SOP美股v4] " + syminfo.ticker + " (1D) ⬆️ 引擎A追踪止损上移 | 新挂单价=" + str.tostring(evt_a_newsl, format.mintick) + (evt_a_locked ? " (已锁利)" : " (保护抬升)")
@@ -471,6 +518,7 @@ if show_table and barstate.islast
     table.cell(tb, 0, 7, "当前持仓", text_color=c_sub, text_halign=text.align_left, text_size=size.small)
     table.cell(tb, 1, 7, m_pos != "" ? m_pos : "空仓等待日线收盘信号", text_color=has_pos ? c_ok : c_sub, text_halign=text.align_right, text_size=size.small)
 
-    string w_txt = earn_w ? "⚠️ 临近财报窗·防跳空" : b15_core_mode ? ("核卫QQQ=" + qqq_core_pct + " · A4/B0/C2") : ("护栏: sd≥" + str.tostring(min_sd_atr, "0.1") + "ATR · A4/B2/C2")
+    string slot_lbl = b15_core_mode ? (enable_eng_c ? "A4/B0/C2" : "A4/B0/C0") : (enable_eng_c ? "A4/B2/C2" : "A4/B2/C0")
+    string w_txt = earn_w ? "⚠️ 临近财报窗·防跳空" : b15_core_mode ? ("核卫QQQ=" + qqq_core_pct + " · " + slot_lbl) : ("护栏: sd≥" + str.tostring(min_sd_atr, "0.1") + "ATR · " + slot_lbl)
     table.cell(tb, 0, 8, "护栏与槽位", text_color=c_sub, text_halign=text.align_left, text_size=size.small)
     table.cell(tb, 1, 8, w_txt, text_color=earn_w ? c_warn : c_ok, text_halign=text.align_right, text_size=size.small)

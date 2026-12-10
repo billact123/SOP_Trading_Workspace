@@ -311,14 +311,17 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             if qty > 1e-8:
                 qty_by_sym[internal] = qty_by_sym.get(internal, 0.0) + qty
 
+        self.last_position_quote_degraded = False
         out: Dict[str, Dict] = {}
         for sym, qty in qty_by_sym.items():
             if qty <= 1e-7:
                 continue
             try:
                 px = self.get_last_price(sym)
-            except Exception:
+            except Exception as exc:
                 px = 0.0
+                self.last_position_quote_degraded = True
+                logger.warning("获取美股现货持仓最新价失败(%s)，市值估值已降级为0: %s", sym, exc)
             if px > 0 and qty * px < 0.50:
                 # 忽略 8~9 位碎股精度残尘（如 3e-9 股），防止看门狗误判为活跃持仓
                 continue
@@ -527,7 +530,9 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                         if "status" in r and r.get("status") is not None:
                             try:
                                 d_status = int(r["status"])
-                            except Exception:
+                            except Exception as exc:
+                                self.last_flow_fetch_had_error = True
+                                logger.warning("解析充值记录状态异常(%s): %s", r.get("status"), exc)
                                 continue
                             if d_status not in (1, 6):
                                 continue
@@ -570,7 +575,9 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                         if "status" in r and r.get("status") is not None:
                             try:
                                 w_status = int(r["status"])
-                            except Exception:
+                            except Exception as exc:
+                                self.last_flow_fetch_had_error = True
+                                logger.warning("解析提现记录状态异常(%s): %s", r.get("status"), exc)
                                 continue
                         else:
                             w_status = 6

@@ -39,7 +39,7 @@ from bot.core.portfolio import compute_dd_throttle_multipliers
 from bot.core.rebalance_monitor import (
     evaluate_cross_account_rebalance,
     format_rebalance_card,
-    try_read_latest_equity_from_db,
+    read_latest_equity_from_db_with_status,
 )
 from bot.core.strategy_crypto_v7 import Bar4H, StrategyCryptoV7, compute_crypto_order_plan, make_bar_4h
 from bot.exchange.base import BrokerAdapter
@@ -122,10 +122,70 @@ class CryptoBotEngine:
         self._op_lock = threading.RLock()
         self._missing_pos_ticks: Dict[str, int] = {}
         self._missing_pos_first_ts: Dict[str, float] = {}
+        self._recon_mismatch_streak: int = int(self.db.get_state("recon_mismatch_streak", "0") or 0)
         try:
             self.db.set_state("max_slots", str(self.strategy.max_slots))
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("初始化加密 max_slots 状态失败: %s", exc)
+
+    def _check_probation_relatch(self, nav_st, dry_run: bool = False) -> bool:
+        """4.3: 重启试运行期内若 NAV 较重启锚点再跌 >= 15%，立即重新锁存熔断并重置 peak_nav=当前NAV。"""
+        if self.db.get_state("resume_probation_active", "0") != "1":
+            return False
+        if self.db.get_state("breaker_latched", "0") == "1":
+            return False
+        anchor = float(self.db.get_state("resume_probation_anchor_nav", "0") or 0.0)
+        if anchor <= 0 or nav_st.nav <= 0 or nav_st.nav > anchor * 0.85:
+            return False
+        if dry_run:
+            return True
+        now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.db.set_paused(True)
+        self.db.set_state("breaker_latched", "1")
+        self.db.set_state("breaker_latched_at_utc", now_utc)
+        self.db.save_nav_state_atomic(
+            shares=nav_st.shares,
+            peak_nav=nav_st.nav,
+            net_principal=nav_st.net_principal,
+            last_equity=nav_st.real_equity,
+            peak_equity=nav_st.real_equity,
+            extra_state={"resume_probation_active": "0"},
+        )
+        self.notifier.send_message(
+            f"🛑 <b>[SOP_Crypto_v7 试运行期二次熔断已锁存]</b>\n"
+            f"试运行期净值从重启锚点 {anchor:.4f} 跌至 <b>{nav_st.nav:.4f}</b>（触及 -15% 红线），已立即重新锁存暂停新开仓。"
+        )
+        return True
+
+    def run_daily_rebalance_check(self, sibling_db_path: Optional[str] = None, force: bool = False) -> Dict:
+        """4.4/P2-2: 每日 UTC 00:05 跨赛道 65/35 偏离度检查，兄弟库读取失败时明确告警。"""
+        today_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        if (not force) and self.db.get_state("last_rebalance_check_utc_date", "") == today_utc:
+            return {"skipped_duplicate": True, "date": today_utc}
+        acc = self.broker.get_account_snapshot()
+        cr_eq = float(acc.total_margin_balance)
+        sib_path = sibling_db_path or str(BOT_DIR / "data" / "sop_bot.db")
+        us_eq, err = read_latest_equity_from_db_with_status(sib_path)
+        self.db.set_state("last_rebalance_check_utc_date", today_utc)
+        if us_eq is None:
+            self.db.set_state("rebalance_sibling_error", err or "unknown")
+            if force or self.db.get_state("last_rebalance_err_alert_date", "") != today_utc:
+                self.db.set_state("last_rebalance_err_alert_date", today_utc)
+                self.notifier.send_message(
+                    f"⚠️ <b>[SOP_Crypto_v7 跨赛道再平衡巡检异常]</b>\n"
+                    f"无法读取美股子账号账本净值：{html.escape(str(err))}\n"
+                    f"请检查容器只读挂载，或手动发送 <code>/rebalance 美股净值U</code> 核对。"
+                )
+            return {"error": err, "crypto_equity": cr_eq}
+        self.db.set_state("rebalance_sibling_error", "")
+        res_rb = evaluate_cross_account_rebalance(us_eq, cr_eq)
+        if res_rb.get("needs_rebalance"):
+            self.db.set_state(
+                "last_rebalance_alert_json",
+                json.dumps({"ts_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), **res_rb}, ensure_ascii=False),
+            )
+            self.notifier.send_message(format_rebalance_card(res_rb))
+        return res_rb
 
     def _sync_nav_status(self, notify_flows: bool = True):
         cap = float(self.settings.get("capital", {}).get("capital_cap_usdt", 0.0))
@@ -604,12 +664,56 @@ class CryptoBotEngine:
                 timeout_min = int((self.settings.get("execution") or {}).get("semi_auto_timeout_minutes", 30))
                 self.db.expire_stale_pending_signals(timeout_min)
 
+            # 4.6 live 模式持仓对账一致性防呆：连续 3 次发现不一致自动 /pause 新开仓并保留止损守护
+            qty_div_syms: List[str] = []
+            for sym, pos in self.db.get_open_positions().items():
+                if sym in ex_pos:
+                    ex_q = abs(float(ex_pos[sym].get("qty", 0.0)))
+                    if abs(ex_q - pos.qty) > 1e-4 and abs(ex_q - pos.qty) / max(pos.qty, 1e-8) > 0.05:
+                        qty_div_syms.append(sym)
+            mismatch_syms = sorted(set(orphan_syms) | set(self._missing_pos_ticks.keys()) | set(qty_div_syms))
+            if self.mode == "live":
+                if mismatch_syms:
+                    self._recon_mismatch_streak += 1
+                    self.db.set_state("recon_mismatch_streak", str(self._recon_mismatch_streak))
+                    logger.warning(
+                        "加密 live 对账不一致 (连续 %d/3 次): %s",
+                        self._recon_mismatch_streak, ",".join(mismatch_syms),
+                    )
+                    if self._recon_mismatch_streak >= 3 and not self.db.is_paused():
+                        self.db.set_paused(True)
+                        self.notifier.send_message(
+                            f"🚨 <b>[SOP_Crypto_v7 连续3次持仓对账不一致，已自动 /pause]</b>\n"
+                            f"异常标的: <code>{', '.join(mismatch_syms)}</code>\n"
+                            f"已自动暂停新开仓（已有持仓原生止损照常保护），请人工核对后发送 /resume 恢复。"
+                        )
+                elif self._recon_mismatch_streak > 0:
+                    self._recon_mismatch_streak = 0
+                    self.db.set_state("recon_mismatch_streak", "0")
+
             nav_st = self._record_equity_snapshot()
             if nav_st is None:
-                nav_st = self._sync_nav_status(notify_flows=False)
+                try:
+                    nav_st = self._sync_nav_status(notify_flows=False)
+                    self.db.set_state("nav_snapshot_degraded", "0")
+                except Exception as exc:
+                    self.db.set_state("nav_snapshot_degraded", "1")
+                    logger.error("加密看门狗读取账户净值异常，跳过本次净值更新: %s", exc)
+                    now_ts = time.time()
+                    last_alert_ts = float(self.db.get_state("last_nav_snap_err_alert_ts", "0") or 0.0)
+                    if now_ts - last_alert_ts >= 3600.0:
+                        self.db.set_state("last_nav_snap_err_alert_ts", str(int(now_ts)))
+                        self.notifier.send_message(
+                            f"⚠️ <b>[SOP_Crypto_v7 净值快照降级]</b> 读取账户净值异常，已跳过本轮净值更新：{html.escape(str(exc)[:180])}"
+                        )
+                    return {"closed": closed_syms, "rescued": rescued_syms, "orphans": orphan_syms, "snapshot_error": str(exc)}
+            else:
+                self.db.set_state("nav_snapshot_degraded", "0")
+            self._check_probation_relatch(nav_st, dry_run=False)
             if nav_st.tripped and self.db.get_state("breaker_latched", "0") != "1":
                 self.db.set_paused(True)
                 self.db.set_state("breaker_latched", "1")
+                self.db.set_state("breaker_latched_at_utc", datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
                 rem_pos = self.db.get_open_positions()
                 rem_hint = f"\n⚠️ 当前仍存 {len(rem_pos)} 个永续持仓（发送 /flatten 可一键市价全平）" if rem_pos else ""
                 self.notifier.send_message(
@@ -723,6 +827,7 @@ class CryptoBotEngine:
         # 2) 检查暂停与基于基金净值（NAV）的动态回撤熔断（40%，免疫提现误熔断）
         acc = self.broker.get_account_snapshot()
         nav_st = self._sync_nav_status(notify_flows=not dry_run)
+        self._check_probation_relatch(nav_st, dry_run=dry_run)
         tripped, dd = nav_st.tripped, nav_st.dd_pct
         halted_reason = ""
         if self.db.is_paused():
@@ -731,6 +836,7 @@ class CryptoBotEngine:
             if not dry_run:
                 self.db.set_paused(True)
                 self.db.set_state("breaker_latched", "1")
+                self.db.set_state("breaker_latched_at_utc", datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
             halted_reason = f"加密子账号策略回撤 {dd*100:.2f}% (NAV {nav_st.nav:.4f}) 触发 {self._max_dd_breaker_pct()*100:.0f}% 熔断并已锁存"
 
         opened: List[Dict] = []
@@ -1194,18 +1300,21 @@ class CryptoBotEngine:
                     self.db.set_paused(False)
                     self.db.set_state("breaker_latched", "0")
                     nav_st = self._sync_nav_status(notify_flows=False)
+                    reanchored_peak_nav = nav_st.nav / 0.90 if nav_st.nav > 0 else 1.0
+                    reanchored_peak_eq = (nav_st.real_equity / 0.90) if nav_st.real_equity > 0 else 0.0
                     self.db.save_nav_state_atomic(
-                        shares=nav_st.shares, peak_nav=nav_st.nav, net_principal=nav_st.net_principal,
-                        last_equity=nav_st.real_equity, peak_equity=nav_st.real_equity,
+                        shares=nav_st.shares, peak_nav=reanchored_peak_nav, net_principal=nav_st.net_principal,
+                        last_equity=nav_st.real_equity, peak_equity=reanchored_peak_eq,
                         extra_state={
                             "resume_probation_active": "1",
                             "resume_probation_anchor_nav": f"{nav_st.nav:.8f}",
+                            "resume_probation_started_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                         },
                     )
                     self.notifier.answer_callback_query(cb_id, "已解除熔断并进入试运行期")
                     self.notifier.send_message(
-                        f"▶️ <b>[SOP_Crypto_v7] 已人工确认解除熔断并恢复新开仓</b>（峰值 NAV 已重锚至 {nav_st.nav:.4f}）。\n"
-                        f"🛡️ 已自动启用 <b>50% 风险试运行期</b>，待净值自当前修复 +10% 后自动恢复满档。"
+                        f"▶️ <b>[SOP_Crypto_v7] 已人工确认解除熔断并恢复新开仓</b>（峰值 NAV 已按 NAV/0.90 锚定至 {reanchored_peak_nav:.4f}，保留 10% 风控缓冲）。\n"
+                        f"🛡️ 已自动启用 <b>50% 风险试运行期</b>，待净值自当前修复 +10% 后自动恢复满档；试运行期若再跌 -15% 将立即重新锁存。"
                     )
                     return "RESUMED"
                 if action in ("FLATTEN_CONFIRM", "FLATTEN_CANCEL"):
@@ -1243,6 +1352,16 @@ class CryptoBotEngine:
             if self.db.get_state("breaker_latched", "0") == "1":
                 tok = secrets.token_hex(4)
                 self.db.set_state("pending_resume_json", json.dumps({"token": tok, "expires_at": time.time() + 300.0}))
+                cooldown_warn = ""
+                latched_at = self.db.get_state("breaker_latched_at_utc", "")
+                if latched_at:
+                    try:
+                        dt_lat = datetime.strptime(latched_at[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
+                        elapsed_days = (datetime.now(timezone.utc) - dt_lat).total_seconds() / 86400.0
+                        if elapsed_days < 20.0:
+                            cooldown_warn = f"\n⏳ 熔断冷却提示：距触发仅过去 <b>{elapsed_days:.1f} 天</b>（规程建议至少冷却 20 天且无单日 -2.5% 跳变后再重启）。"
+                    except Exception as exc:
+                        logger.debug("解析 breaker_latched_at_utc 失败: %s", exc)
                 markup = {
                     "inline_keyboard": [[
                         {"text": "▶️ 确认解除熔断并重锚高点", "callback_data": f"RESUME_CONFIRM:{tok}"},
@@ -1250,7 +1369,9 @@ class CryptoBotEngine:
                     ]]
                 }
                 self.notifier.send_message(
-                    "⚠️ <b>[SOP_Crypto_v7 熔断锁存二次确认]</b>\n当前处于回撤熔断锁存状态，点击确认后将恢复新开仓并将峰值 NAV 重锚至当前净值（5 分钟内有效）。",
+                    "⚠️ <b>[SOP_Crypto_v7 熔断锁存二次确认]</b>\n"
+                    "当前处于回撤熔断锁存状态，点击确认后将恢复新开仓，峰值 NAV 将按 <code>当前NAV / 0.90</code> 重锚并开启 50% 风险试运行期"
+                    "（试运行期再跌 -15% 将立即重新锁存，5 分钟内有效）。" + cooldown_warn,
                     reply_markup=markup,
                 )
                 return "RESUME_PROMPTED"
@@ -1279,15 +1400,17 @@ class CryptoBotEngine:
             acc = self.broker.get_account_snapshot()
             cr_eq = float(acc.total_margin_balance)
             us_eq: Optional[float] = None
+            read_err: Optional[str] = None
             if len(parts) > 1:
                 try:
                     us_eq = float(parts[1])
                 except Exception:
                     us_eq = None
             if us_eq is None:
-                us_eq = try_read_latest_equity_from_db(str(BOT_DIR / "data" / "sop_bot.db"))
+                us_eq, read_err = read_latest_equity_from_db_with_status(str(BOT_DIR / "data" / "sop_bot.db"))
             if us_eq is None:
-                self.notifier.send_message("用法: <code>/rebalance 美股子账号净值U</code>（例如 <code>/rebalance 13000</code>）")
+                err_hint = f"\n⚠️ 自动读取兄弟账本失败：{html.escape(read_err)}" if read_err else ""
+                self.notifier.send_message(f"用法: <code>/rebalance 美股子账号净值U</code>（例如 <code>/rebalance 13000</code>）{err_hint}")
                 return "REBALANCE_HELP"
             res_rb = evaluate_cross_account_rebalance(us_eq, cr_eq)
             self.notifier.send_message(format_rebalance_card(res_rb))
@@ -1488,7 +1611,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="SOP_Crypto_v7 币安 U 本位永续 4H 多空全自动交易机器人")
     parser.add_argument("--settings", type=str, default=None)
     parser.add_argument("--mode", type=str, choices=["paper", "semi_auto", "live"], default=None)
-    parser.add_argument("--job", type=str, choices=["scan_4h", "watchdog", "monthly_report", "inspect_crypto"], default=None)
+    parser.add_argument("--job", type=str, choices=["scan_4h", "watchdog", "monthly_report", "inspect_crypto", "check_rebalance"], default=None)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--daemon", action="store_true")
     parser.add_argument("--reset-ledger", action="store_true", help="切换 mode/venue 时显式备份并重置运行期账本")
@@ -1527,6 +1650,11 @@ def main() -> None:
         engine.notifier.flush()
         print(msg)
         return
+    if args.job == "check_rebalance":
+        res = engine.run_daily_rebalance_check(force=True)
+        engine.notifier.flush()
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return
 
     if args.daemon:
         engine.db.start_wal_keepalive()
@@ -1546,9 +1674,16 @@ def main() -> None:
         def _guarded_monthly() -> None:
             engine.run_monthly_report(force=False)
 
+        def _guarded_rebalance() -> None:
+            try:
+                engine.run_daily_rebalance_check(force=False)
+            except Exception as exc:
+                logger.warning("每日跨赛道再平衡巡检异常: %s", exc)
+
         touch_daemon_heartbeat()
         sched.add_job(touch_daemon_heartbeat, IntervalTrigger(seconds=30, timezone=timezone.utc), id="daemon_heartbeat", max_instances=1, misfire_grace_time=60, coalesce=True)
         sched.add_job(_guarded_4h, CronTrigger(hour="0,4,8,12,16,20", minute=0, second=15, timezone=timezone.utc), id="scan_4h", max_instances=1, misfire_grace_time=600, coalesce=True)
+        sched.add_job(_guarded_rebalance, CronTrigger(hour=0, minute=5, timezone=timezone.utc), id="daily_rebalance_check", max_instances=1, misfire_grace_time=600, coalesce=True)
         sched.add_job(engine.run_watchdog, IntervalTrigger(minutes=15, timezone=timezone.utc), id="watchdog", max_instances=1, misfire_grace_time=600, coalesce=True)
         if bool(settings.get("execution", {}).get("telegram_poll_enabled", True)):
             sched.add_job(engine.process_telegram_updates, IntervalTrigger(seconds=5, timezone=timezone.utc), id="tg_poll", max_instances=1, misfire_grace_time=60, coalesce=True)

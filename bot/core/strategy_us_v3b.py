@@ -83,8 +83,9 @@ class StrategyUsV3B(BaseStrategy):
         self.min_sd_atr: float = float(c.get("min_sd_atr", 0.0))
         self.reg1_min_rs: float = float(c.get("reg1_min_rs", -999.0))
         self.a_vol_mult: float = float(c.get("a_vol_mult", 0.0))
-        # 核卫架构 B 1.5% 升级开关（默认 enable_b=True / core_symbol="" 保持原版回测 100% 兼容）
+        # 核卫架构 B 1.5% 升级开关（默认 enable_b=True / enable_c=True / core_symbol="" 保持原版回测 100% 兼容）
         self.enable_b: bool = bool(c.get("enable_b", True))
+        self.enable_c: bool = bool(c.get("enable_c", True))
         self.core_symbol: str = str(c.get("core_symbol", "")).strip().upper()
 
     @property
@@ -265,7 +266,7 @@ class StrategyUsV3B(BaseStrategy):
             is_etf = cfg.category == "etf_pos"
             eng_a_on = not is_etf
             eng_b_on = self.enable_b and is_etf
-            eng_c_on = True
+            eng_c_on = self.enable_c
 
             reg1_ok = (reg != 1) or (self.reg1_min_rs < -100.0) or (rs_val >= self.reg1_min_rs)
             vol_brk_ok = (
@@ -386,7 +387,7 @@ class StrategyUsV3B(BaseStrategy):
         is_etf = cat == "etf_pos"
         eng_a_on = not is_etf
         eng_b_on = self.enable_b and is_etf
-        eng_c_on = True
+        eng_c_on = self.enable_c
 
         has_pos = False
         pos_eng = ""

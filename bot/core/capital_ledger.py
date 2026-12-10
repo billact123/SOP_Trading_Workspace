@@ -317,6 +317,7 @@ def sync_capital_and_nav(
                     last_iso = _ms_to_iso(max(0, last_sync_ms))[0] if last_sync_ms > 0 else ""
                     recent_realized = 0.0
                     recent_funding = 0.0
+                    residual_query_ok = True
                     try:
                         with db._connect() as conn:
                             if last_iso:
@@ -330,23 +331,25 @@ def sync_capital_and_nav(
                                 ).fetchone()
                                 recent_realized = float(row_t["s"] if row_t else 0.0)
                                 recent_funding = float(row_f["s"] if row_f else 0.0)
-                    except Exception:
-                        pass
-                    residual = (cur_eq - prev_eq) - recent_realized - recent_funding
-                    thr = max(50.0, 0.02 * prev_eq)
-                    if abs(residual) > thr:
-                        today_str = datetime.now(tz=timezone.utc).strftime("%Y-%m-%d")
-                        if db.get_state("last_residual_alert_date", "") != today_str:
-                            db.set_state("last_residual_alert_date", today_str)
-                            residual_alerted = True
-                            if notifier is not None:
-                                act_hint = f"/deposit {abs(residual):.2f}" if residual > 0 else f"/withdraw {abs(residual):.2f}"
-                                residual_msg = (
-                                    f"⚠️ <b>[{strategy_label} 未知资金变动提醒]</b>\n"
-                                    f"当前空仓状态下，净值出现 <b>{residual:+.2f}U</b> 未被官方划转流水捕获的变动\n"
-                                    f"（前次 {prev_eq:.2f}U → 当前 {cur_eq:.2f}U）。\n"
-                                    f"若为手动充提/划转，请发送 <code>{act_hint}</code> 校准份额净值与月报。"
-                                )
+                    except Exception as exc:
+                        residual_query_ok = False
+                        logger.warning("空仓残差计算查询历史成交/资金费失败，跳过本轮残差告警: %s", exc)
+                    if residual_query_ok:
+                        residual = (cur_eq - prev_eq) - recent_realized - recent_funding
+                        thr = max(50.0, 0.02 * prev_eq)
+                        if abs(residual) > thr:
+                            today_str = datetime.now(tz=timezone.utc).strftime("%Y-%m-%d")
+                            if db.get_state("last_residual_alert_date", "") != today_str:
+                                db.set_state("last_residual_alert_date", today_str)
+                                residual_alerted = True
+                                if notifier is not None:
+                                    act_hint = f"/deposit {abs(residual):.2f}" if residual > 0 else f"/withdraw {abs(residual):.2f}"
+                                    residual_msg = (
+                                        f"⚠️ <b>[{strategy_label} 未知资金变动提醒]</b>\n"
+                                        f"当前空仓状态下，净值出现 <b>{residual:+.2f}U</b> 未被官方划转流水捕获的变动\n"
+                                        f"（前次 {prev_eq:.2f}U → 当前 {cur_eq:.2f}U）。\n"
+                                        f"若为手动充提/划转，请发送 <code>{act_hint}</code> 校准份额净值与月报。"
+                                    )
 
         # P0-1: 休眠/尘埃空仓保护：严禁由 $0.05 尘埃除以极小份额造成 NAV 爆炸或误触发熔断
         if is_dormant or (was_dormant and cur_eq <= DORMANT_EQUITY_THRESHOLD and open_cnt == 0):

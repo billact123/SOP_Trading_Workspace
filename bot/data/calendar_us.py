@@ -166,3 +166,10 @@ def is_us_equity_23x5_open(dt_et: Optional[datetime] = None) -> bool:
         return False
     session_date = cur.date() + timedelta(days=1) if t >= dtime(20, 0) else cur.date()
     return is_nyse_trading_day(session_date)
+
+
+def is_us_settlement_blackout_now(dt_et: Optional[datetime] = None) -> bool:
+    """4.5: 判断美东时间是否处于每日 19:00-20:00 ET 清算维护空窗（仅允许平仓止损，禁止新开仓）。"""
+    cur = dt_et or now_et()
+    t = cur.time().replace(tzinfo=None)
+    return dtime(19, 0) <= t < dtime(20, 0)

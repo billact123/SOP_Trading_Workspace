@@ -15,6 +15,7 @@ services:
     volumes:
       - ../config/crypto_settings.yaml:/app/bot/config/crypto_settings.yaml:ro
       - ../data_crypto:/app/bot/data_crypto
+      - ../data:/app/bot/data:ro
       - ../logs_crypto:/app/bot/logs_crypto
     healthcheck:
       test: ["CMD", "python", "-c", "import os, sys, time; p='/tmp/sop_daemon_heartbeat'; sys.exit(0 if os.path.exists(p) and (time.time() - os.path.getmtime(p)) < 180 else 1)"]

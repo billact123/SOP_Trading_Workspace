@@ -45,8 +45,9 @@ capital:
   max_risk_ratio: 1.35
 
 strategy_us_v4:
-  # SOP_US_v4 核卫卫星参数（B 1.5% 档：关闭引擎 B，保留引擎 A/C 卫星，闲钱扫入 QQQ）
+  # SOP_US_v4 核卫卫星参数（B 1.5% 档：关闭引擎 B/C，仅保留引擎 A 卫星，闲钱扫入 QQQ）
   enable_b: false
+  enable_c: false
   min_atr_pct: 2.5
   min_sd_atr: 0.5
   reg1_min_rs: 0.15
@@ -64,7 +65,7 @@ strategy_us_v4:
   max_total_slots: 8
   cap_a: 4
   cap_b: 0
-  cap_c: 2
+  cap_c: 0
   anti_merge: true
 
 core_sweep:
