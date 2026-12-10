@@ -1,0 +1,577 @@
+{
+  "us": {
+    "US_V0_NO_H1": {
+      "label": "美股无H1基线",
+      "m10": {
+        "cagr_pct": 32.98,
+        "maxdd_pct": 25.68,
+        "calmar": 1.28,
+        "sharpe": 1.36,
+        "maxuw_months": 18.6,
+        "trades": 339,
+        "throttle_days_t1": 0,
+        "throttle_days_t2": 0
+      },
+      "m27": {
+        "cagr_pct": 17.63,
+        "maxdd_pct": 31.09,
+        "calmar": 0.57,
+        "sharpe": 0.89,
+        "maxuw_months": 43.1,
+        "trades": 822,
+        "throttle_days_t1": 0,
+        "throttle_days_t2": 0
+      },
+      "m00_16": {
+        "cagr_pct": 11.18,
+        "maxdd_pct": 31.09,
+        "calmar": 0.36,
+        "sharpe": 0.66,
+        "maxuw_months": 43.1,
+        "trades": 439,
+        "throttle_days_t1": 0,
+        "throttle_days_t2": 0
+      },
+      "boot10_static": {
+        "med_cagr": 32.44,
+        "p50_dd": 25.42,
+        "p95_dd": 40.07,
+        "p99_dd": 48.19,
+        "p_ge_35": 12.8,
+        "p_ge_40": 5.1
+      },
+      "boot27_static": {
+        "med_cagr": 17.18,
+        "p50_dd": 25.58,
+        "p95_dd": 40.54,
+        "p99_dd": 49.41,
+        "p_ge_35": 14.4,
+        "p_ge_40": 5.8
+      }
+    },
+    "US_H1_PROD_15_22": {
+      "label": "美股现网H1(15/22+QQQ降档)",
+      "m10": {
+        "cagr_pct": 31.76,
+        "maxdd_pct": 24.66,
+        "calmar": 1.29,
+        "sharpe": 1.35,
+        "maxuw_months": 18.9,
+        "trades": 340,
+        "throttle_days_t1": 568,
+        "throttle_days_t2": 15
+      },
+      "m27": {
+        "cagr_pct": 16.16,
+        "maxdd_pct": 29.5,
+        "calmar": 0.55,
+        "sharpe": 0.87,
+        "maxuw_months": 48.0,
+        "trades": 831,
+        "throttle_days_t1": 1099,
+        "throttle_days_t2": 1203
+      },
+      "m00_16": {
+        "cagr_pct": 9.7,
+        "maxdd_pct": 29.5,
+        "calmar": 0.33,
+        "sharpe": 0.62,
+        "maxuw_months": 48.0,
+        "trades": 446,
+        "throttle_days_t1": 658,
+        "throttle_days_t2": 1183
+      },
+      "boot10_static": {
+        "med_cagr": 31.16,
+        "p50_dd": 24.81,
+        "p95_dd": 38.95,
+        "p99_dd": 46.07,
+        "p_ge_35": 11.5,
+        "p_ge_40": 4.0
+      },
+      "boot27_static": {
+        "med_cagr": 15.88,
+        "p50_dd": 24.54,
+        "p95_dd": 39.19,
+        "p99_dd": 48.22,
+        "p_ge_35": 11.5,
+        "p_ge_40": 4.2
+      }
+    },
+    "US_H1_SAT_ONLY_15_22": {
+      "label": "美股H1仅降卫星(15/22,QQQ不降)",
+      "m10": {
+        "cagr_pct": 31.87,
+        "maxdd_pct": 24.59,
+        "calmar": 1.3,
+        "sharpe": 1.35,
+        "maxuw_months": 18.7,
+        "trades": 340,
+        "throttle_days_t1": 554,
+        "throttle_days_t2": 15
+      },
+      "m27": {
+        "cagr_pct": 16.76,
+        "maxdd_pct": 30.35,
+        "calmar": 0.55,
+        "sharpe": 0.88,
+        "maxuw_months": 43.1,
+        "trades": 831,
+        "throttle_days_t1": 1286,
+        "throttle_days_t2": 949
+      },
+      "m00_16": {
+        "cagr_pct": 10.62,
+        "maxdd_pct": 30.35,
+        "calmar": 0.35,
+        "sharpe": 0.65,
+        "maxuw_months": 43.1,
+        "trades": 446,
+        "throttle_days_t1": 859,
+        "throttle_days_t2": 925
+      },
+      "boot10_static": {
+        "med_cagr": 31.33,
+        "p50_dd": 25.09,
+        "p95_dd": 39.19,
+        "p99_dd": 47.01,
+        "p_ge_35": 11.7,
+        "p_ge_40": 4.2
+      },
+      "boot27_static": {
+        "med_cagr": 16.45,
+        "p50_dd": 24.98,
+        "p95_dd": 39.67,
+        "p99_dd": 48.11,
+        "p_ge_35": 12.4,
+        "p_ge_40": 4.8
+      }
+    },
+    "US_H1_RELAX_18_25": {
+      "label": "美股宽松H1(18/25+QQQ 80/60)",
+      "m10": {
+        "cagr_pct": 32.59,
+        "maxdd_pct": 25.7,
+        "calmar": 1.27,
+        "sharpe": 1.36,
+        "maxuw_months": 19.2,
+        "trades": 340,
+        "throttle_days_t1": 314,
+        "throttle_days_t2": 0
+      },
+      "m27": {
+        "cagr_pct": 17.08,
+        "maxdd_pct": 30.92,
+        "calmar": 0.55,
+        "sharpe": 0.89,
+        "maxuw_months": 45.1,
+        "trades": 827,
+        "throttle_days_t1": 927,
+        "throttle_days_t2": 787
+      },
+      "m00_16": {
+        "cagr_pct": 10.31,
+        "maxdd_pct": 30.92,
+        "calmar": 0.33,
+        "sharpe": 0.64,
+        "maxuw_months": 45.1,
+        "trades": 444,
+        "throttle_days_t1": 736,
+        "throttle_days_t2": 786
+      },
+      "boot10_static": {
+        "med_cagr": 32.0,
+        "p50_dd": 25.19,
+        "p95_dd": 39.48,
+        "p99_dd": 47.8,
+        "p_ge_35": 12.1,
+        "p_ge_40": 4.6
+      },
+      "boot27_static": {
+        "med_cagr": 16.79,
+        "p50_dd": 24.94,
+        "p95_dd": 40.12,
+        "p99_dd": 48.36,
+        "p_ge_35": 12.6,
+        "p_ge_40": 5.1
+      }
+    },
+    "US_R5_12_20": {
+      "label": "第五轮测试版(12/20仅卫星)",
+      "m10": {
+        "cagr_pct": 28.79,
+        "maxdd_pct": 24.8,
+        "calmar": 1.16,
+        "sharpe": 1.28,
+        "maxuw_months": 19.2,
+        "trades": 340,
+        "throttle_days_t1": 784,
+        "throttle_days_t2": 74
+      },
+      "m27": {
+        "cagr_pct": 16.42,
+        "maxdd_pct": 30.51,
+        "calmar": 0.54,
+        "sharpe": 0.87,
+        "maxuw_months": 45.0,
+        "trades": 830,
+        "throttle_days_t1": 1659,
+        "throttle_days_t2": 1238
+      },
+      "m00_16": {
+        "cagr_pct": 10.56,
+        "maxdd_pct": 30.51,
+        "calmar": 0.35,
+        "sharpe": 0.66,
+        "maxuw_months": 45.0,
+        "trades": 445,
+        "throttle_days_t1": 909,
+        "throttle_days_t2": 1188
+      },
+      "boot10_static": {
+        "med_cagr": 28.2,
+        "p50_dd": 24.83,
+        "p95_dd": 39.45,
+        "p99_dd": 47.33,
+        "p_ge_35": 11.6,
+        "p_ge_40": 4.3
+      },
+      "boot27_static": {
+        "med_cagr": 16.17,
+        "p50_dd": 24.63,
+        "p95_dd": 39.14,
+        "p99_dd": 47.85,
+        "p_ge_35": 11.8,
+        "p_ge_40": 4.2
+      }
+    },
+    "US_V0_2X_STRESS": {
+      "label": "美股无H1(2倍费+20bp滑)",
+      "m10": {
+        "cagr_pct": 23.99,
+        "maxdd_pct": 28.55,
+        "calmar": 0.84,
+        "sharpe": 1.06,
+        "maxuw_months": 19.5,
+        "trades": 339,
+        "throttle_days_t1": 0,
+        "throttle_days_t2": 0
+      },
+      "m27": {
+        "cagr_pct": 10.53,
+        "maxdd_pct": 37.75,
+        "calmar": 0.28,
+        "sharpe": 0.59,
+        "maxuw_months": 56.5,
+        "trades": 824,
+        "throttle_days_t1": 0,
+        "throttle_days_t2": 0
+      },
+      "m00_16": {
+        "cagr_pct": 5.08,
+        "maxdd_pct": 37.75,
+        "calmar": 0.13,
+        "sharpe": 0.36,
+        "maxuw_months": 56.5,
+        "trades": 439,
+        "throttle_days_t1": 0,
+        "throttle_days_t2": 0
+      },
+      "boot10_static": {
+        "med_cagr": 23.53,
+        "p50_dd": 28.77,
+        "p95_dd": 46.12,
+        "p99_dd": 53.34,
+        "p_ge_35": 23.8,
+        "p_ge_40": 13.6
+      },
+      "boot27_static": {
+        "med_cagr": 10.07,
+        "p50_dd": 29.58,
+        "p95_dd": 47.66,
+        "p99_dd": 57.64,
+        "p_ge_35": 30.8,
+        "p_ge_40": 17.2
+      }
+    },
+    "US_H1_PROD_2X_STRESS": {
+      "label": "美股现网H1(2倍费+20bp滑)",
+      "m10": {
+        "cagr_pct": 21.38,
+        "maxdd_pct": 26.7,
+        "calmar": 0.8,
+        "sharpe": 1.0,
+        "maxuw_months": 25.8,
+        "trades": 340,
+        "throttle_days_t1": 675,
+        "throttle_days_t2": 71
+      },
+      "m27": {
+        "cagr_pct": 8.81,
+        "maxdd_pct": 32.94,
+        "calmar": 0.27,
+        "sharpe": 0.55,
+        "maxuw_months": 130.3,
+        "trades": 834,
+        "throttle_days_t1": 1727,
+        "throttle_days_t2": 1891
+      },
+      "m00_16": {
+        "cagr_pct": 3.45,
+        "maxdd_pct": 32.94,
+        "calmar": 0.1,
+        "sharpe": 0.3,
+        "maxuw_months": 130.3,
+        "trades": 448,
+        "throttle_days_t1": 1146,
+        "throttle_days_t2": 1844
+      },
+      "boot10_static": {
+        "med_cagr": 21.02,
+        "p50_dd": 27.61,
+        "p95_dd": 44.11,
+        "p99_dd": 53.22,
+        "p_ge_35": 20.2,
+        "p_ge_40": 10.5
+      },
+      "boot27_static": {
+        "med_cagr": 8.56,
+        "p50_dd": 27.5,
+        "p95_dd": 44.84,
+        "p99_dd": 54.82,
+        "p_ge_35": 22.9,
+        "p_ge_40": 10.8
+      }
+    }
+  },
+  "us_dyn_boot": {
+    "NO_H1_27Y": {
+      "med_cagr": 17.18,
+      "p50_dd": 25.58,
+      "p95_dd": 40.54,
+      "p99_dd": 49.41,
+      "p_ge_35": 14.4,
+      "p_ge_40": 5.8
+    },
+    "H1_PROD_15_22_27Y": {
+      "med_cagr": 14.93,
+      "p50_dd": 23.91,
+      "p95_dd": 31.26,
+      "p99_dd": 35.39,
+      "p_ge_35": 1.3,
+      "p_ge_40": 0.1
+    },
+    "H1_RELAX_18_25_27Y": {
+      "med_cagr": 15.92,
+      "p50_dd": 24.66,
+      "p95_dd": 33.63,
+      "p99_dd": 38.24,
+      "p_ge_35": 2.7,
+      "p_ge_40": 0.5
+    }
+  },
+  "crypto": {
+    "CR_143_NO_H1_20bp": {
+      "label": "加密 1.43% 无H1 (20bp滑点)",
+      "hist": {
+        "cagr_pct": 49.05,
+        "maxdd_pct": 32.17,
+        "calmar": 1.52,
+        "maxuw_months": 16.7,
+        "trades": 862,
+        "wr_pct": 42.2,
+        "t1_bars": 0,
+        "t2_bars": 0
+      },
+      "boot_static": {
+        "med_cagr": 46.85,
+        "p50_dd": 37.59,
+        "p95_dd": 54.87,
+        "p99_dd": 63.54,
+        "p_ge_35": 63.0,
+        "p_ge_40": 38.6
+      }
+    },
+    "CR_H1A_PROD_143_20bp": {
+      "label": "加密 1.43% 现网H1a (18/28, 20bp)",
+      "hist": {
+        "cagr_pct": 41.88,
+        "maxdd_pct": 27.74,
+        "calmar": 1.51,
+        "maxuw_months": 16.7,
+        "trades": 862,
+        "wr_pct": 42.2,
+        "t1_bars": 3842,
+        "t2_bars": 0
+      },
+      "boot_static": {
+        "med_cagr": 39.97,
+        "p50_dd": 35.32,
+        "p95_dd": 52.57,
+        "p99_dd": 60.98,
+        "p_ge_35": 51.5,
+        "p_ge_40": 29.1
+      }
+    },
+    "CR_115_NO_H1_20bp": {
+      "label": "加密 1.15% 无H1 (20bp滑点)",
+      "hist": {
+        "cagr_pct": 41.11,
+        "maxdd_pct": 26.77,
+        "calmar": 1.54,
+        "maxuw_months": 14.7,
+        "trades": 862,
+        "wr_pct": 42.2,
+        "t1_bars": 0,
+        "t2_bars": 0
+      },
+      "boot_static": {
+        "med_cagr": 39.69,
+        "p50_dd": 31.62,
+        "p95_dd": 47.09,
+        "p99_dd": 55.21,
+        "p_ge_35": 32.9,
+        "p_ge_40": 15.6
+      }
+    },
+    "CR_H1B_115_20bp": {
+      "label": "加密 1.15% H1b (18/28, 20bp)",
+      "hist": {
+        "cagr_pct": 34.2,
+        "maxdd_pct": 24.27,
+        "calmar": 1.41,
+        "maxuw_months": 16.7,
+        "trades": 862,
+        "wr_pct": 42.2,
+        "t1_bars": 2652,
+        "t2_bars": 0
+      },
+      "boot_static": {
+        "med_cagr": 32.59,
+        "p50_dd": 30.79,
+        "p95_dd": 46.16,
+        "p99_dd": 54.37,
+        "p_ge_35": 27.6,
+        "p_ge_40": 14.3
+      }
+    },
+    "CR_143_NO_H1_40bp": {
+      "label": "加密 1.43% 无H1 (40bp压力)",
+      "hist": {
+        "cagr_pct": 37.45,
+        "maxdd_pct": 37.12,
+        "calmar": 1.01,
+        "maxuw_months": 17.9,
+        "trades": 862,
+        "wr_pct": 41.8,
+        "t1_bars": 0,
+        "t2_bars": 0
+      },
+      "boot_static": {
+        "med_cagr": 35.34,
+        "p50_dd": 41.53,
+        "p95_dd": 60.21,
+        "p99_dd": 69.94,
+        "p_ge_35": 78.7,
+        "p_ge_40": 57.4
+      }
+    },
+    "CR_H1A_PROD_143_40bp": {
+      "label": "加密 1.43% 现网H1a (40bp压力)",
+      "hist": {
+        "cagr_pct": 27.13,
+        "maxdd_pct": 31.46,
+        "calmar": 0.86,
+        "maxuw_months": 20.1,
+        "trades": 862,
+        "wr_pct": 41.8,
+        "t1_bars": 4709,
+        "t2_bars": 819
+      },
+      "boot_static": {
+        "med_cagr": 25.33,
+        "p50_dd": 37.78,
+        "p95_dd": 56.22,
+        "p99_dd": 66.92,
+        "p_ge_35": 63.0,
+        "p_ge_40": 40.9
+      }
+    },
+    "CR_115_NO_H1_40bp": {
+      "label": "加密 1.15% 无H1 (40bp压力)",
+      "hist": {
+        "cagr_pct": 32.05,
+        "maxdd_pct": 29.52,
+        "calmar": 1.09,
+        "maxuw_months": 17.7,
+        "trades": 862,
+        "wr_pct": 41.8,
+        "t1_bars": 0,
+        "t2_bars": 0
+      },
+      "boot_static": {
+        "med_cagr": 30.63,
+        "p50_dd": 35.06,
+        "p95_dd": 52.31,
+        "p99_dd": 60.81,
+        "p_ge_35": 50.4,
+        "p_ge_40": 28.4
+      }
+    },
+    "CR_H1B_115_40bp": {
+      "label": "加密 1.15% H1b (40bp压力)",
+      "hist": {
+        "cagr_pct": 25.99,
+        "maxdd_pct": 26.59,
+        "calmar": 0.98,
+        "maxuw_months": 17.9,
+        "trades": 862,
+        "wr_pct": 41.8,
+        "t1_bars": 3554,
+        "t2_bars": 0
+      },
+      "boot_static": {
+        "med_cagr": 24.54,
+        "p50_dd": 33.11,
+        "p95_dd": 50.11,
+        "p99_dd": 58.9,
+        "p_ge_35": 40.7,
+        "p_ge_40": 22.6
+      }
+    }
+  },
+  "crypto_dyn_boot": {
+    "CR_143_NO_H1_DYN": {
+      "med_cagr": 46.85,
+      "p50_dd": 37.59,
+      "p95_dd": 54.87,
+      "p99_dd": 63.54,
+      "p_ge_35": 63.0,
+      "p_ge_40": 38.6
+    },
+    "CR_143_H1A_DYN": {
+      "med_cagr": 37.85,
+      "p50_dd": 31.9,
+      "p95_dd": 39.02,
+      "p99_dd": 43.04,
+      "p_ge_35": 21.3,
+      "p_ge_40": 3.4
+    },
+    "CR_115_NO_H1_DYN": {
+      "med_cagr": 39.69,
+      "p50_dd": 31.62,
+      "p95_dd": 47.09,
+      "p99_dd": 55.21,
+      "p_ge_35": 32.9,
+      "p_ge_40": 15.6
+    },
+    "CR_115_H1B_DYN": {
+      "med_cagr": 34.68,
+      "p50_dd": 28.57,
+      "p95_dd": 35.41,
+      "p99_dd": 39.01,
+      "p_ge_35": 5.9,
+      "p_ge_40": 0.6
+    }
+  }
+}

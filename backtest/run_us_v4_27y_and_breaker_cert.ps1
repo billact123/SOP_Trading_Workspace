@@ -70,6 +70,7 @@ public class UsV427yAndBreakerEngine
         public double MinAtrPct = 2.5;
         public double DcTrailAtr = 3.5;
         public double FeeSide = 0.0005;
+        public double SlipSide = 0.0;
         public bool QqqOnly = false;
         // Breaker & QQQ linkage
         public double BreakerDdPct = 0.0;        // 0 = no breaker, 0.35, 0.40
@@ -289,7 +290,7 @@ public class UsV427yAndBreakerEngine
             {
                 UsSym us = bySym[pos.Symbol];
                 int si; if (!us.ByDate.TryGetValue(ds, out si)) continue;
-                double exPx = us.Bars[si].Open;
+                double exPx = us.Bars[si].Open * (1.0 - cfg.SlipSide);
                 cash += pos.Qty * exPx * (1.0 - cfg.FeeSide);
                 active.Remove(pos.Symbol);
                 trades++;
@@ -299,7 +300,7 @@ public class UsV427yAndBreakerEngine
             double shFrac = (prevReg == 2) ? 1.0 : ((prevReg == 1) ? 0.5 : 0.0);
             if (cfg.CoreEnabled && shFrac <= 0.0 && coreQty > 0.0)
             {
-                cash += coreQty * qb.Open * (1.0 - cfg.FeeSide);
+                cash += coreQty * qb.Open * (1.0 - cfg.SlipSide) * (1.0 - cfg.FeeSide);
                 coreQty = 0.0;
                 coreRebals++;
             }
@@ -349,7 +350,7 @@ public class UsV427yAndBreakerEngine
                     if (c.Eng == "C" && cntC >= capC) continue;
                     UsSym us = bySym[c.Symbol]; int si;
                     if (!us.ByDate.TryGetValue(ds, out si)) continue;
-                    double entPx = us.Bars[si].Open;
+                    double entPx = us.Bars[si].Open * (1.0 + cfg.SlipSide);
                     double sd = entPx - c.InitialSl;
                     if (sd <= 0.0 || sd < 0.5 * c.Atr14 || sd > 5.0 * c.Atr14) continue;
 
@@ -362,10 +363,11 @@ public class UsV427yAndBreakerEngine
                     if (cash < needCash && cfg.CoreEnabled && coreQty > 0.0)
                     {
                         double deficit = needCash - cash;
-                        double sellQ = Math.Min(coreQty, deficit / (qb.Open * (1.0 - cfg.FeeSide)));
+                        double qSellPx = qb.Open * (1.0 - cfg.SlipSide);
+                        double sellQ = Math.Min(coreQty, deficit / (qSellPx * (1.0 - cfg.FeeSide)));
                         if (sellQ > 0.0)
                         {
-                            cash += sellQ * qb.Open * (1.0 - cfg.FeeSide);
+                            cash += sellQ * qSellPx * (1.0 - cfg.FeeSide);
                             coreQty -= sellQ;
                             if (coreQty < 1e-8) coreQty = 0.0;
                             coreRebals++;
@@ -414,7 +416,7 @@ public class UsV427yAndBreakerEngine
                         double buyUsd = Math.Min(diff, cash / (1.0 + cfg.FeeSide));
                         if (buyUsd >= 50.0)
                         {
-                            coreQty += buyUsd / qb.Open;
+                            coreQty += buyUsd / (qb.Open * (1.0 + cfg.SlipSide));
                             cash -= buyUsd * (1.0 + cfg.FeeSide);
                             coreRebals++;
                         }
@@ -425,7 +427,7 @@ public class UsV427yAndBreakerEngine
                         double sellQ = Math.Min(coreQty, sellUsd / qb.Open);
                         if (sellQ > 0.0)
                         {
-                            cash += sellQ * qb.Open * (1.0 - cfg.FeeSide);
+                            cash += sellQ * qb.Open * (1.0 - cfg.SlipSide) * (1.0 - cfg.FeeSide);
                             coreQty -= sellQ;
                             if (coreQty < 1e-8) coreQty = 0.0;
                             coreRebals++;
@@ -446,7 +448,7 @@ public class UsV427yAndBreakerEngine
                 bool hitTp = pos.TpPrice > 0.0 && b.High >= pos.TpPrice;
                 if (hitSl || hitTp)
                 {
-                    double exPx = hitSl ? Math.Min(b.Open, pos.CurSl) : Math.Max(b.Open, pos.TpPrice);
+                    double exPx = (hitSl ? Math.Min(b.Open, pos.CurSl) : Math.Max(b.Open, pos.TpPrice)) * (1.0 - cfg.SlipSide);
                     cash += pos.Qty * exPx * (1.0 - cfg.FeeSide);
                     closedToday.Add(pos.Symbol);
                     trades++;
@@ -491,7 +493,7 @@ public class UsV427yAndBreakerEngine
                     double sellQ = coreQty * (1.0 - keepFrac);
                     if (sellQ > 0.0)
                     {
-                        cash += sellQ * qb.Close * (1.0 - cfg.FeeSide);
+                        cash += sellQ * qb.Close * (1.0 - cfg.SlipSide) * (1.0 - cfg.FeeSide);
                         coreQty -= sellQ;
                         if (coreQty < 1e-8) coreQty = 0.0;
                         coreRebals++;
@@ -528,7 +530,7 @@ public class UsV427yAndBreakerEngine
 
                 if (breakerLatched) continue;
                 if (cfg.CoreEnabled && us.Symbol == "QQQUSDT") continue;
-                if (si < 200 || double.IsNaN(us.Ema200[si]) || double.IsNaN(us.Atr14[si]) || us.Atr14[si] <= 0.0
+                if (si < 200 || double.IsNaN(us.Ema100[si]) || double.IsNaN(us.Ema200[si]) || double.IsNaN(us.Atr14[si]) || us.Atr14[si] <= 0.0
                     || double.IsNaN(us.Hh40[si]) || double.IsNaN(us.Rsi2[si]) || double.IsNaN(us.Sma5[si])) continue;
                 if (double.IsNaN(us.AtrPct[si]) || us.AtrPct[si] < cfg.MinAtrPct) continue;
                 int ls; if (lastSigDate.TryGetValue(us.Symbol, out ls) && (di - ls < 3)) continue;
@@ -542,7 +544,7 @@ public class UsV427yAndBreakerEngine
                 bool reg1Ok = (reg != 1) || (rsVal >= 0.15);
                 bool volOk = !double.IsNaN(us.VolSma20[si]) && us.VolSma20[si] > 0 && b.Volume >= 1.2 * us.VolSma20[si];
 
-                bool sigA = (!isEtf) && (reg >= 1) && reg1Ok && volOk && b.Close > us.Ema200[si] && rsOk && b.Close > us.Hh40[si];
+                bool sigA = (!isEtf) && (reg >= 1) && reg1Ok && volOk && b.Close > us.Ema100[si] && b.Close > b.Open && rsOk && b.Close > us.Hh40[si];
                 bool sigB = cfg.EnableB && isEtf && (reg == 2) && b.Close > us.Ema100[si] && us.Ema50[si] > us.Ema100[si]
                     && rsOk && b.Low <= us.Ema20[si] && b.Close > us.Ema20[si] && b.Close > b.Open && !double.IsNaN(us.Rsi7[si]) && us.Rsi7[si] < 40.0;
                 bool sigC = (reg == 2) && b.Close > us.Ema200[si] && us.Rsi2[si] <= 3.0;
@@ -810,7 +812,8 @@ public class UsV427yAndBreakerEngine
             new SimCfg { Id="V4_ORIG_10", Label="原版V4 1.0%(开B/无核卫)", RiskPct=0.010, EnableB=true, CoreEnabled=false },
             new SimCfg { Id="V4_ORIG_15", Label="原版V4 1.5%(开B/无核卫)", RiskPct=0.015, EnableB=true, CoreEnabled=false },
             new SimCfg { Id="B_10", Label="核卫 B 1.0%(关B+QQQ)", RiskPct=0.010, EnableB=false, CoreEnabled=true },
-            new SimCfg { Id="B_15", Label="核卫 B 1.5%(现网配置)", RiskPct=0.015, EnableB=false, CoreEnabled=true }
+            new SimCfg { Id="B_15", Label="核卫 B 1.5%(现网配置)", RiskPct=0.015, EnableB=false, CoreEnabled=true },
+            new SimCfg { Id="B_15_STRESS_2X", Label="核卫 B 1.5%(2倍费+20bp滑)", RiskPct=0.015, EnableB=false, CoreEnabled=true, FeeSide=0.0010, SlipSide=0.0020 }
         };
         foreach (var c in benchCfgs)
         {

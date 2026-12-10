@@ -54,7 +54,8 @@ class BacktestTrade:
     rs63_at_sig: float
     atr_pct_at_sig: float
 
-    def net_r(self, annual_funding: float = 0.08) -> float:
+    def net_r(self, annual_funding: float = 0.0) -> float:
+        """计算净 R（默认 0.0 匹配现网 equity_spot 0% 隔夜资金费；旧永续合约对账需显式传 0.08）。"""
         fund_r = (annual_funding * (self.hold_days / 365.0) * self.entry_price) / self.risk_dist
         return self.gross_r - self.fee_r - fund_r
 
@@ -651,7 +652,7 @@ class StrategyUsV3B(BaseStrategy):
     @staticmethod
     def simulate_portfolio(
         all_trades: List[BacktestTrade],
-        funding: float = 0.08,
+        funding: float = 0.0,
         max_total_slots: int = 8,
         cap_a: int = 4,
         cap_b: int = 2,
