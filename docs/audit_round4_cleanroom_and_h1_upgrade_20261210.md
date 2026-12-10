@@ -29,29 +29,49 @@
 > **首次升级注意（`P2-3` Compose 隔离过渡）**：本轮起两份 compose 文件已分别声明独立项目名 `name: sop-us-v4` 与 `name: sop-crypto-v7`。首次升级需先移除旧默认 `deploy` 项目下的同名容器（宿主机 `bot/data` 与 `bot/data_crypto` 挂载数据 100% 无损保留），再重建拉起四容器。
 
 ```bash
-set -euo pipefail
-cd ~/SOP_Trading_Workspace
+(
+  set -euo pipefail
+  cd ~/SOP_Trading_Workspace
 
-# 1) 升级前双线 SQLite 在线热备
-TS=$(date +%Y%m%d_%H%M%S)
-mkdir -p bot/data/backups bot/data_crypto/backups
-[ -f bot/data/sop_bot.db ] && sqlite3 bot/data/sop_bot.db ".backup 'bot/data/backups/sop_bot_pre_r4_${TS}.db'"
-[ -f bot/data_crypto/sop_crypto.db ] && sqlite3 bot/data_crypto/sop_crypto.db ".backup 'bot/data_crypto/backups/sop_crypto_pre_r4_${TS}.db'"
+  # 1) 用 sudo 执行双线 SQLite 在线热备（兼容 10001:10001 目录属主）
+  TS=$(date +%Y%m%d_%H%M%S)
+  sudo mkdir -p bot/data/backups bot/data_crypto/backups
+  if [ -f bot/data/sop_bot.db ]; then
+    sudo sqlite3 bot/data/sop_bot.db ".backup 'bot/data/backups/sop_bot_pre_r4_${TS}.db'"
+  fi
+  if [ -f bot/data_crypto/sop_crypto.db ]; then
+    sudo sqlite3 bot/data_crypto/sop_crypto.db ".backup 'bot/data_crypto/backups/sop_crypto_pre_r4_${TS}.db'"
+  fi
 
-# 2) 拉取最新代码并校准非 root 10001:10001 目录属主
-git pull origin main
-sudo chown -R 10001:10001 bot/data bot/logs bot/data_crypto bot/logs_crypto
+  # 2) 临时放行 bot/data 源码属主以便 git pull 更新 calendar_us.py / market_data.py，拉完恢复 10001:10001
+  sudo chown "$(id -u):$(id -g)" bot/data bot/data/*.py
+  git pull origin main
+  sudo chown -R 10001:10001 bot/data bot/logs bot/data_crypto bot/logs_crypto
 
-# 3) 移除旧默认项目同名容器，按独立项目名重建并拉起四容器
-cd bot/deploy
-sudo docker rm -f sop-us-v4-bot sop-us-v4-web sop-crypto-v7-bot sop-crypto-v7-web 2>/dev/null || true
-sudo docker compose -f docker-compose.yml up -d --build
-sudo docker compose --env-file ../.env.crypto -f docker-compose.crypto.yml up -d --build
+  # 3) 移除旧默认项目同名容器，按独立项目名重建并拉起四容器
+  cd bot/deploy
+  sudo docker rm -f sop-us-v4-bot sop-us-v4-web sop-crypto-v7-bot sop-crypto-v7-web 2>/dev/null || true
+  sudo docker compose -f docker-compose.yml up -d --build
+  sudo docker compose --env-file ../.env.crypto -f docker-compose.crypto.yml up -d --build
 
-# 4) 验收：容器健康状态、双看板 /health 与容器内第四轮单测
-sleep 35
-sudo docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
-curl -fsS http://127.0.0.1:8080/health && echo ""
-curl -fsS http://127.0.0.1:8081/health && echo ""
-sudo docker exec sop-us-v4-bot python -m pytest -o cache_dir=/tmp/pytest_cache bot/tests/test_audit_round4_cleanroom_and_h1.py -v
+  # 4) 验收：容器健康状态、双看板 /health 与容器内第四轮单测
+  sleep 35
+  sudo docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
+  curl -fsS http://127.0.0.1:8080/health && echo ""
+  curl -fsS http://127.0.0.1:8081/health && echo ""
+  sudo docker exec sop-us-v4-bot python -m pytest -o cache_dir=/tmp/pytest_cache -p no:cacheprovider bot/tests/test_audit_round4_cleanroom_and_h1.py -v
+)
 ```
+
+---
+
+## 4. 东京 VPS 线上升级与四容器验收记录（2026-12-10）
+
+| 线上验收项 | 实测结果 | 状态 |
+| :--- | :--- | :---: |
+| **双线 SQLite 热备** | 通过 `sudo sqlite3` 完成升级前双线在线热备，落盘至 `bot/data/backups/sop_bot_pre_r4_*.db` 与 `bot/data_crypto/backups/sop_crypto_pre_r4_*.db` | ✅ 已落盘 |
+| **远端版本与权限对齐** | `a21e45f..2e84ba7` Fast-forward（24 个文件 `+1623/-273`），拉取完成后已恢复 `bot/data`、`bot/logs`、`bot/data_crypto`、`bot/logs_crypto` 为非 root `10001:10001` | ✅ 已对齐 |
+| **Compose 独立项目隔离** | 已移除旧默认 `deploy` 项目同名容器并按独立项目名构建 `sop-us-v4`（网络 `sop-us-v4_default`）与 `sop-crypto-v7`（网络 `sop-crypto-v7_default`） | ✅ 已隔离 |
+| **美股线双容器** | `sop-us-v4-bot` `Up 37 seconds (healthy)`<br>`sop-us-v4-web` `Up 37 seconds (healthy)`（仅绑 `127.0.0.1:8080`，`/health` 返回 `{"ok":true,"readonly":true,"db":"ok"}`） | ✅ 正常 |
+| **加密线双容器** | `sop-crypto-v7-bot` `Up 35 seconds (healthy)`<br>`sop-crypto-v7-web` `Up 35 seconds (healthy)`（仅绑 `127.0.0.1:8081`，`/health` 返回 `{"ok":true,"readonly":true,"db":"ok"}`） | ✅ 正常 |
+| **生产容器内第四轮单测** | `sudo docker exec sop-us-v4-bot python -m pytest -o cache_dir=/tmp/pytest_cache -p no:cacheprovider bot/tests/test_audit_round4_cleanroom_and_h1.py -v` → **`8 passed in 1.05s`** | ✅ 通过 |
