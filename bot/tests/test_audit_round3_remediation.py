@@ -247,8 +247,11 @@ def test_r3_p1_4_sl_guard_isolation_and_wallet_delta_no_double_sell(tmp_path: Pa
     assert len(place_calls) == 1  # 严禁发第二笔重复卖单
 
 
-def test_r3_p1_5_and_6_cold_start_macro_guard_and_core_cash_freeing_clamp(tmp_path: Path):
+def test_r3_p1_5_and_6_cold_start_macro_guard_and_core_cash_freeing_clamp(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     """R3-P1-5 & R3-P1-6: 空 last_macro_json 禁买 QQQ；卫星腾挪小额资金不低于 minNotional 且支持卖后 maxAfford 重截断。"""
+    monkeypatch.setattr("bot.runner.is_us_settlement_blackout_now", lambda: False)
     db = StateDB(str(tmp_path / "core_guard.db"))
     uni = [
         SymbolConfig("QQQUSDT", "QQQ", "qqq.us", "纳指100ETF", "etf_pos"),
