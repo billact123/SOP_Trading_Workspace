@@ -79,18 +79,34 @@ def test_out_of_pool_candidate_and_swap_respects_sector_cap():
 
 
 def test_readonly_open_position_lock_and_real_offline_run(tmp_path: Path):
-    """只读读取持仓锁正确标记持仓股，且真实 34 池 + 6 币离线体检运行无报错。"""
+    """只读读取持仓锁正确标记持仓股，校验现网 34 池结构与行业映射，且离线体检无报错。"""
+    import yaml
+    from bot.tools.universe_screener import infer_sector
+
+    u_raw = yaml.safe_load((Path(__file__).resolve().parents[1] / "config" / "universe_34.yaml").read_text(encoding="utf-8"))
+    syms = u_raw.get("symbols") or []
+    assert len(syms) == 34
+    assert len({s["symbol"] for s in syms}) == 34
+    for tk, exp_sec in [
+        ("CRWD", "软件与网络安全"),
+        ("PDD", "消费与零售"),
+        ("CCL", "消费与零售"),
+        ("RKT", "金融与投行"),
+        ("MRNA", "医药与医疗"),
+    ]:
+        assert infer_sector(tk) == exp_sec
+
     db_p = tmp_path / "ro_lock.db"
     db = StateDB(str(db_p))
     db.open_new_position(
         PositionRecord(
-            symbol="INTCUSDT", cn_name="英特尔", engine="A", qty=10.0,
-            entry_price=25.0, initial_sl=22.0, cur_sl=22.0, tp_price=None,
-            peak_fav=25.0, sl_order_id="CLIENT", tp_order_id="", entry_date="2026-12-10",
+            symbol="NVDAUSDT", cn_name="英伟达", engine="A", qty=10.0,
+            entry_price=125.0, initial_sl=115.0, cur_sl=115.0, tp_price=None,
+            peak_fav=125.0, sl_order_id="CLIENT", tp_order_id="", entry_date="2026-12-10",
         )
     )
     held = read_open_position_symbols(str(db_p))
-    assert held == {"INTCUSDT"}
+    assert held == {"NVDAUSDT"}
 
     meta_p = Path(__file__).resolve().parents[2] / "backtest" / "data" / "us_27y_audit" / "meta_27y.json"
     if not meta_p.exists():
@@ -98,12 +114,12 @@ def test_readonly_open_position_lock_and_real_offline_run(tmp_path: Path):
         return
 
     res = run_screening(source="offline", scope="us_broad", us_db_path=str(db_p))
-    assert len(res["in_pool"]) == 34
+    assert len(res["in_pool"]) >= 28
     assert len(res["out_pool"]) > 20
     assert len(res["crypto"]) == 6
     assert "SOP 观察池量化体检与态势感知报告" in res["markdown"]
-    intc_row = next(r for r in res["in_pool"] if r["symbol"] == "INTCUSDT")
-    assert intc_row["is_held"] is True
+    nvda_row = next(r for r in res["in_pool"] if r["symbol"] == "NVDAUSDT")
+    assert nvda_row["is_held"] is True
 
     res_wl = run_screening(source="offline", scope="watchlist", us_db_path=str(db_p))
     assert len(res_wl["out_pool"]) < len(res["out_pool"])

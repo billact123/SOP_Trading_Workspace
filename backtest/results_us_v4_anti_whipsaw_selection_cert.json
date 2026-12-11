@@ -1,0 +1,1470 @@
+{
+  "part1_persistence": {
+    "oos_2001_2016": {
+      "atr_med126": {
+        "n_obs": 294,
+        "ic_avg_r": 0.2595,
+        "ic_wr": 0.1747,
+        "ic_whip": 0.2146,
+        "buckets": {
+          "低1/3": {
+            "samples": 98,
+            "trades": 139,
+            "wr_pct": 33.1,
+            "avg_r": -0.194,
+            "pf": 0.69,
+            "whip_rate_pct": 20.4
+          },
+          "中1/3": {
+            "samples": 98,
+            "trades": 179,
+            "wr_pct": 33.5,
+            "avg_r": 0.097,
+            "pf": 1.17,
+            "whip_rate_pct": 27.7
+          },
+          "高1/3": {
+            "samples": 98,
+            "trades": 212,
+            "wr_pct": 40.1,
+            "avg_r": 0.307,
+            "pf": 1.63,
+            "whip_rate_pct": 36.2
+          }
+        }
+      },
+      "smooth63": {
+        "n_obs": 294,
+        "ic_avg_r": -0.02,
+        "ic_wr": 0.0439,
+        "ic_whip": -0.1044,
+        "buckets": {
+          "低1/3": {
+            "samples": 98,
+            "trades": 179,
+            "wr_pct": 35.8,
+            "avg_r": 0.066,
+            "pf": 1.12,
+            "whip_rate_pct": 32.2
+          },
+          "中1/3": {
+            "samples": 98,
+            "trades": 165,
+            "wr_pct": 35.2,
+            "avg_r": 0.132,
+            "pf": 1.26,
+            "whip_rate_pct": 30.8
+          },
+          "高1/3": {
+            "samples": 98,
+            "trades": 186,
+            "wr_pct": 37.1,
+            "avg_r": 0.117,
+            "pf": 1.2,
+            "whip_rate_pct": 23.9
+          }
+        }
+      },
+      "smooth126": {
+        "n_obs": 294,
+        "ic_avg_r": -0.1218,
+        "ic_wr": -0.0475,
+        "ic_whip": -0.1224,
+        "buckets": {
+          "低1/3": {
+            "samples": 98,
+            "trades": 190,
+            "wr_pct": 35.8,
+            "avg_r": 0.101,
+            "pf": 1.19,
+            "whip_rate_pct": 36.9
+          },
+          "中1/3": {
+            "samples": 98,
+            "trades": 164,
+            "wr_pct": 36.6,
+            "avg_r": 0.189,
+            "pf": 1.34,
+            "whip_rate_pct": 24.0
+          },
+          "高1/3": {
+            "samples": 98,
+            "trades": 176,
+            "wr_pct": 35.8,
+            "avg_r": 0.03,
+            "pf": 1.05,
+            "whip_rate_pct": 24.8
+          }
+        }
+      },
+      "bk_follow_2y": {
+        "n_obs": 226,
+        "ic_avg_r": -0.0402,
+        "ic_wr": -0.0734,
+        "ic_whip": -0.0063,
+        "buckets": {
+          "低1/3": {
+            "samples": 75,
+            "trades": 134,
+            "wr_pct": 38.1,
+            "avg_r": 0.112,
+            "pf": 1.22,
+            "whip_rate_pct": 36.1
+          },
+          "中1/3": {
+            "samples": 75,
+            "trades": 136,
+            "wr_pct": 40.4,
+            "avg_r": 0.244,
+            "pf": 1.47,
+            "whip_rate_pct": 29.6
+          },
+          "高1/3": {
+            "samples": 76,
+            "trades": 159,
+            "wr_pct": 37.7,
+            "avg_r": 0.245,
+            "pf": 1.47,
+            "whip_rate_pct": 27.3
+          }
+        }
+      },
+      "bk_mfe15_2y": {
+        "n_obs": 227,
+        "ic_avg_r": -0.0261,
+        "ic_wr": -0.1207,
+        "ic_whip": 0.031,
+        "buckets": {
+          "低1/3": {
+            "samples": 75,
+            "trades": 129,
+            "wr_pct": 45.7,
+            "avg_r": 0.423,
+            "pf": 2.02,
+            "whip_rate_pct": 40.0
+          },
+          "中1/3": {
+            "samples": 76,
+            "trades": 134,
+            "wr_pct": 33.6,
+            "avg_r": -0.115,
+            "pf": 0.82,
+            "whip_rate_pct": 22.5
+          },
+          "高1/3": {
+            "samples": 76,
+            "trades": 168,
+            "wr_pct": 37.5,
+            "avg_r": 0.286,
+            "pf": 1.56,
+            "whip_rate_pct": 31.4
+          }
+        }
+      }
+    },
+    "recent_2017_2026": {
+      "atr_med126": {
+        "n_obs": 366,
+        "ic_avg_r": 0.126,
+        "ic_wr": 0.0568,
+        "ic_whip": 0.0801,
+        "buckets": {
+          "低1/3": {
+            "samples": 122,
+            "trades": 178,
+            "wr_pct": 38.2,
+            "avg_r": 0.085,
+            "pf": 1.16,
+            "whip_rate_pct": 26.4
+          },
+          "中1/3": {
+            "samples": 122,
+            "trades": 280,
+            "wr_pct": 38.2,
+            "avg_r": 0.38,
+            "pf": 1.76,
+            "whip_rate_pct": 38.2
+          },
+          "高1/3": {
+            "samples": 122,
+            "trades": 296,
+            "wr_pct": 40.5,
+            "avg_r": 0.41,
+            "pf": 1.76,
+            "whip_rate_pct": 33.0
+          }
+        }
+      },
+      "smooth63": {
+        "n_obs": 366,
+        "ic_avg_r": 0.0839,
+        "ic_wr": 0.075,
+        "ic_whip": 0.0495,
+        "buckets": {
+          "低1/3": {
+            "samples": 122,
+            "trades": 246,
+            "wr_pct": 38.2,
+            "avg_r": 0.227,
+            "pf": 1.42,
+            "whip_rate_pct": 29.6
+          },
+          "中1/3": {
+            "samples": 122,
+            "trades": 263,
+            "wr_pct": 36.1,
+            "avg_r": 0.258,
+            "pf": 1.47,
+            "whip_rate_pct": 33.9
+          },
+          "高1/3": {
+            "samples": 122,
+            "trades": 245,
+            "wr_pct": 43.3,
+            "avg_r": 0.486,
+            "pf": 1.99,
+            "whip_rate_pct": 36.7
+          }
+        }
+      },
+      "smooth126": {
+        "n_obs": 366,
+        "ic_avg_r": 0.0804,
+        "ic_wr": 0.0368,
+        "ic_whip": 0.0241,
+        "buckets": {
+          "低1/3": {
+            "samples": 122,
+            "trades": 260,
+            "wr_pct": 36.5,
+            "avg_r": 0.092,
+            "pf": 1.17,
+            "whip_rate_pct": 30.3
+          },
+          "中1/3": {
+            "samples": 122,
+            "trades": 236,
+            "wr_pct": 44.1,
+            "avg_r": 0.532,
+            "pf": 2.09,
+            "whip_rate_pct": 34.8
+          },
+          "高1/3": {
+            "samples": 122,
+            "trades": 258,
+            "wr_pct": 37.2,
+            "avg_r": 0.361,
+            "pf": 1.67,
+            "whip_rate_pct": 35.2
+          }
+        }
+      },
+      "bk_follow_2y": {
+        "n_obs": 261,
+        "ic_avg_r": -0.0334,
+        "ic_wr": -0.0559,
+        "ic_whip": 0.096,
+        "buckets": {
+          "低1/3": {
+            "samples": 87,
+            "trades": 190,
+            "wr_pct": 40.0,
+            "avg_r": 0.387,
+            "pf": 1.74,
+            "whip_rate_pct": 30.7
+          },
+          "中1/3": {
+            "samples": 87,
+            "trades": 195,
+            "wr_pct": 44.6,
+            "avg_r": 0.406,
+            "pf": 1.82,
+            "whip_rate_pct": 35.2
+          },
+          "高1/3": {
+            "samples": 87,
+            "trades": 195,
+            "wr_pct": 34.9,
+            "avg_r": 0.332,
+            "pf": 1.59,
+            "whip_rate_pct": 36.2
+          }
+        }
+      },
+      "bk_mfe15_2y": {
+        "n_obs": 262,
+        "ic_avg_r": -0.0143,
+        "ic_wr": -0.024,
+        "ic_whip": 0.1617,
+        "buckets": {
+          "低1/3": {
+            "samples": 87,
+            "trades": 160,
+            "wr_pct": 40.6,
+            "avg_r": 0.564,
+            "pf": 2.08,
+            "whip_rate_pct": 28.4
+          },
+          "中1/3": {
+            "samples": 87,
+            "trades": 210,
+            "wr_pct": 41.4,
+            "avg_r": 0.327,
+            "pf": 1.65,
+            "whip_rate_pct": 35.8
+          },
+          "高1/3": {
+            "samples": 88,
+            "trades": 216,
+            "wr_pct": 37.5,
+            "avg_r": 0.319,
+            "pf": 1.59,
+            "whip_rate_pct": 37.0
+          }
+        }
+      }
+    },
+    "full_2001_2026": {
+      "atr_med126": {
+        "n_obs": 660,
+        "ic_avg_r": 0.1731,
+        "ic_wr": 0.1022,
+        "ic_whip": 0.1267,
+        "buckets": {
+          "低1/3": {
+            "samples": 220,
+            "trades": 317,
+            "wr_pct": 36.6,
+            "avg_r": 0.032,
+            "pf": 1.06,
+            "whip_rate_pct": 22.9
+          },
+          "中1/3": {
+            "samples": 220,
+            "trades": 462,
+            "wr_pct": 36.6,
+            "avg_r": 0.226,
+            "pf": 1.42,
+            "whip_rate_pct": 35.2
+          },
+          "高1/3": {
+            "samples": 220,
+            "trades": 505,
+            "wr_pct": 39.8,
+            "avg_r": 0.364,
+            "pf": 1.69,
+            "whip_rate_pct": 33.6
+          }
+        }
+      },
+      "smooth63": {
+        "n_obs": 660,
+        "ic_avg_r": 0.0432,
+        "ic_wr": 0.0632,
+        "ic_whip": -0.0112,
+        "buckets": {
+          "低1/3": {
+            "samples": 220,
+            "trades": 423,
+            "wr_pct": 36.2,
+            "avg_r": 0.133,
+            "pf": 1.24,
+            "whip_rate_pct": 31.5
+          },
+          "中1/3": {
+            "samples": 220,
+            "trades": 435,
+            "wr_pct": 36.3,
+            "avg_r": 0.195,
+            "pf": 1.37,
+            "whip_rate_pct": 31.4
+          },
+          "高1/3": {
+            "samples": 220,
+            "trades": 426,
+            "wr_pct": 41.1,
+            "avg_r": 0.369,
+            "pf": 1.7,
+            "whip_rate_pct": 31.5
+          }
+        }
+      },
+      "smooth126": {
+        "n_obs": 660,
+        "ic_avg_r": -0.0115,
+        "ic_wr": 0.0002,
+        "ic_whip": -0.0417,
+        "buckets": {
+          "低1/3": {
+            "samples": 220,
+            "trades": 450,
+            "wr_pct": 36.2,
+            "avg_r": 0.093,
+            "pf": 1.17,
+            "whip_rate_pct": 33.1
+          },
+          "中1/3": {
+            "samples": 220,
+            "trades": 400,
+            "wr_pct": 41.0,
+            "avg_r": 0.395,
+            "pf": 1.77,
+            "whip_rate_pct": 30.1
+          },
+          "高1/3": {
+            "samples": 220,
+            "trades": 434,
+            "wr_pct": 36.6,
+            "avg_r": 0.227,
+            "pf": 1.41,
+            "whip_rate_pct": 30.9
+          }
+        }
+      },
+      "bk_follow_2y": {
+        "n_obs": 487,
+        "ic_avg_r": -0.0327,
+        "ic_wr": -0.0608,
+        "ic_whip": 0.0616,
+        "buckets": {
+          "低1/3": {
+            "samples": 162,
+            "trades": 313,
+            "wr_pct": 40.6,
+            "avg_r": 0.305,
+            "pf": 1.61,
+            "whip_rate_pct": 31.2
+          },
+          "中1/3": {
+            "samples": 162,
+            "trades": 330,
+            "wr_pct": 40.6,
+            "avg_r": 0.315,
+            "pf": 1.59,
+            "whip_rate_pct": 34.2
+          },
+          "高1/3": {
+            "samples": 163,
+            "trades": 366,
+            "wr_pct": 37.2,
+            "avg_r": 0.287,
+            "pf": 1.54,
+            "whip_rate_pct": 32.6
+          }
+        }
+      },
+      "bk_mfe15_2y": {
+        "n_obs": 489,
+        "ic_avg_r": -0.0052,
+        "ic_wr": -0.0626,
+        "ic_whip": 0.124,
+        "buckets": {
+          "低1/3": {
+            "samples": 163,
+            "trades": 291,
+            "wr_pct": 41.6,
+            "avg_r": 0.4,
+            "pf": 1.79,
+            "whip_rate_pct": 32.9
+          },
+          "中1/3": {
+            "samples": 163,
+            "trades": 332,
+            "wr_pct": 37.0,
+            "avg_r": 0.174,
+            "pf": 1.32,
+            "whip_rate_pct": 32.5
+          },
+          "高1/3": {
+            "samples": 163,
+            "trades": 394,
+            "wr_pct": 39.6,
+            "avg_r": 0.358,
+            "pf": 1.69,
+            "whip_rate_pct": 32.8
+          }
+        }
+      }
+    }
+  },
+  "part2_ablation": {
+    "main34_10y_core": [
+      {
+        "code": "V0_BASE",
+        "label": "现网基线 (ATR≥2.5%)",
+        "ret_pct": 1246.2,
+        "cagr_pct": 30.0,
+        "maxdd_pct": 23.14,
+        "calmar": 1.3,
+        "sharpe": 1.31,
+        "trades": 206,
+        "wr_pct": 44.2,
+        "pf": 2.62,
+        "max_loss_streak": 10,
+        "same_sym_whipsaw_90d": 26,
+        "whip_rate_pct": 32.2,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F1_ATR30",
+        "label": "提高波动门槛 (ATR≥3.0%)",
+        "ret_pct": 636.3,
+        "cagr_pct": 22.3,
+        "maxdd_pct": 22.36,
+        "calmar": 1.0,
+        "sharpe": 1.08,
+        "trades": 160,
+        "wr_pct": 41.9,
+        "pf": 2.08,
+        "max_loss_streak": 10,
+        "same_sym_whipsaw_90d": 19,
+        "whip_rate_pct": 32.3,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F2_ATR30_70",
+        "label": "中高弹性区间 (3.0%≤ATR≤7.0%)",
+        "ret_pct": 639.0,
+        "cagr_pct": 22.4,
+        "maxdd_pct": 22.07,
+        "calmar": 1.01,
+        "sharpe": 1.08,
+        "trades": 159,
+        "wr_pct": 42.1,
+        "pf": 2.13,
+        "max_loss_streak": 9,
+        "same_sym_whipsaw_90d": 19,
+        "whip_rate_pct": 32.6,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F3_SM63_25",
+        "label": "过滤极锯齿 (ER63+R²≥25)",
+        "ret_pct": 812.8,
+        "cagr_pct": 25.0,
+        "maxdd_pct": 23.36,
+        "calmar": 1.07,
+        "sharpe": 1.16,
+        "trades": 190,
+        "wr_pct": 43.2,
+        "pf": 2.18,
+        "max_loss_streak": 12,
+        "same_sym_whipsaw_90d": 18,
+        "whip_rate_pct": 37.0,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F4_SM63_40",
+        "label": "较强平滑过滤 (ER63+R²≥40)",
+        "ret_pct": 652.1,
+        "cagr_pct": 22.6,
+        "maxdd_pct": 23.28,
+        "calmar": 0.97,
+        "sharpe": 1.09,
+        "trades": 168,
+        "wr_pct": 43.5,
+        "pf": 2.04,
+        "max_loss_streak": 9,
+        "same_sym_whipsaw_90d": 16,
+        "whip_rate_pct": 35.8,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F5_SM126_25",
+        "label": "半年平滑过滤 (ER126+R²≥25)",
+        "ret_pct": 626.6,
+        "cagr_pct": 22.2,
+        "maxdd_pct": 24.28,
+        "calmar": 0.91,
+        "sharpe": 1.07,
+        "trades": 163,
+        "wr_pct": 41.1,
+        "pf": 2.01,
+        "max_loss_streak": 10,
+        "same_sym_whipsaw_90d": 19,
+        "whip_rate_pct": 31.2,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F6_BK_FOLLOW40",
+        "label": "近2年突破延续率≥40%",
+        "ret_pct": 842.3,
+        "cagr_pct": 25.4,
+        "maxdd_pct": 22.43,
+        "calmar": 1.13,
+        "sharpe": 1.17,
+        "trades": 196,
+        "wr_pct": 40.8,
+        "pf": 2.18,
+        "max_loss_streak": 10,
+        "same_sym_whipsaw_90d": 27,
+        "whip_rate_pct": 32.8,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F7_BK_MFE25",
+        "label": "近2年突破15日推进≥2.5ATR",
+        "ret_pct": 464.3,
+        "cagr_pct": 19.1,
+        "maxdd_pct": 20.79,
+        "calmar": 0.92,
+        "sharpe": 0.98,
+        "trades": 159,
+        "wr_pct": 39.6,
+        "pf": 1.72,
+        "max_loss_streak": 10,
+        "same_sym_whipsaw_90d": 25,
+        "whip_rate_pct": 32.3,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F8_COMBO",
+        "label": "组合 (ATR≥3.0% + 平滑≥25)",
+        "ret_pct": 519.1,
+        "cagr_pct": 20.2,
+        "maxdd_pct": 23.36,
+        "calmar": 0.87,
+        "sharpe": 1.02,
+        "trades": 134,
+        "wr_pct": 41.0,
+        "pf": 1.97,
+        "max_loss_streak": 6,
+        "same_sym_whipsaw_90d": 15,
+        "whip_rate_pct": 30.4,
+        "lookahead_violations": 0
+      }
+    ],
+    "main34_10y_sat_only": [
+      {
+        "code": "V0_BASE",
+        "label": "现网基线 (ATR≥2.5%)",
+        "ret_pct": 918.9,
+        "cagr_pct": 26.4,
+        "maxdd_pct": 18.59,
+        "calmar": 1.42,
+        "sharpe": 1.37,
+        "trades": 206,
+        "wr_pct": 44.2,
+        "pf": 2.75,
+        "max_loss_streak": 10,
+        "same_sym_whipsaw_90d": 26,
+        "whip_rate_pct": 32.2,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F1_ATR30",
+        "label": "提高波动门槛 (ATR≥3.0%)",
+        "ret_pct": 303.8,
+        "cagr_pct": 15.1,
+        "maxdd_pct": 18.21,
+        "calmar": 0.83,
+        "sharpe": 0.98,
+        "trades": 160,
+        "wr_pct": 41.9,
+        "pf": 2.19,
+        "max_loss_streak": 10,
+        "same_sym_whipsaw_90d": 19,
+        "whip_rate_pct": 32.3,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F2_ATR30_70",
+        "label": "中高弹性区间 (3.0%≤ATR≤7.0%)",
+        "ret_pct": 308.0,
+        "cagr_pct": 15.3,
+        "maxdd_pct": 17.36,
+        "calmar": 0.88,
+        "sharpe": 0.99,
+        "trades": 159,
+        "wr_pct": 42.1,
+        "pf": 2.22,
+        "max_loss_streak": 9,
+        "same_sym_whipsaw_90d": 19,
+        "whip_rate_pct": 32.6,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F3_SM63_25",
+        "label": "过滤极锯齿 (ER63+R²≥25)",
+        "ret_pct": 526.0,
+        "cagr_pct": 20.3,
+        "maxdd_pct": 20.01,
+        "calmar": 1.02,
+        "sharpe": 1.14,
+        "trades": 190,
+        "wr_pct": 43.2,
+        "pf": 2.46,
+        "max_loss_streak": 12,
+        "same_sym_whipsaw_90d": 18,
+        "whip_rate_pct": 37.0,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F4_SM63_40",
+        "label": "较强平滑过滤 (ER63+R²≥40)",
+        "ret_pct": 336.6,
+        "cagr_pct": 16.0,
+        "maxdd_pct": 18.74,
+        "calmar": 0.86,
+        "sharpe": 1.0,
+        "trades": 168,
+        "wr_pct": 43.5,
+        "pf": 2.16,
+        "max_loss_streak": 9,
+        "same_sym_whipsaw_90d": 16,
+        "whip_rate_pct": 35.8,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F5_SM126_25",
+        "label": "半年平滑过滤 (ER126+R²≥25)",
+        "ret_pct": 309.0,
+        "cagr_pct": 15.3,
+        "maxdd_pct": 18.46,
+        "calmar": 0.83,
+        "sharpe": 0.98,
+        "trades": 163,
+        "wr_pct": 41.1,
+        "pf": 2.09,
+        "max_loss_streak": 10,
+        "same_sym_whipsaw_90d": 19,
+        "whip_rate_pct": 31.2,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F6_BK_FOLLOW40",
+        "label": "近2年突破延续率≥40%",
+        "ret_pct": 504.5,
+        "cagr_pct": 19.9,
+        "maxdd_pct": 17.68,
+        "calmar": 1.13,
+        "sharpe": 1.13,
+        "trades": 196,
+        "wr_pct": 40.8,
+        "pf": 2.29,
+        "max_loss_streak": 10,
+        "same_sym_whipsaw_90d": 27,
+        "whip_rate_pct": 32.8,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F7_BK_MFE25",
+        "label": "近2年突破15日推进≥2.5ATR",
+        "ret_pct": 261.6,
+        "cagr_pct": 13.9,
+        "maxdd_pct": 19.48,
+        "calmar": 0.71,
+        "sharpe": 0.96,
+        "trades": 159,
+        "wr_pct": 39.6,
+        "pf": 1.9,
+        "max_loss_streak": 10,
+        "same_sym_whipsaw_90d": 25,
+        "whip_rate_pct": 32.3,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F8_COMBO",
+        "label": "组合 (ATR≥3.0% + 平滑≥25)",
+        "ret_pct": 195.3,
+        "cagr_pct": 11.6,
+        "maxdd_pct": 20.01,
+        "calmar": 0.58,
+        "sharpe": 0.82,
+        "trades": 134,
+        "wr_pct": 41.0,
+        "pf": 2.18,
+        "max_loss_streak": 6,
+        "same_sym_whipsaw_90d": 15,
+        "whip_rate_pct": 30.4,
+        "lookahead_violations": 0
+      }
+    ],
+    "main34_27y_core": [
+      {
+        "code": "V0_BASE",
+        "label": "现网基线 (ATR≥2.5%)",
+        "ret_pct": 5750.0,
+        "cagr_pct": 16.3,
+        "maxdd_pct": 29.63,
+        "calmar": 0.55,
+        "sharpe": 0.91,
+        "trades": 459,
+        "wr_pct": 43.4,
+        "pf": 2.55,
+        "max_loss_streak": 10,
+        "same_sym_whipsaw_90d": 58,
+        "whip_rate_pct": 33.1,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F1_ATR30",
+        "label": "提高波动门槛 (ATR≥3.0%)",
+        "ret_pct": 2720.6,
+        "cagr_pct": 13.2,
+        "maxdd_pct": 29.64,
+        "calmar": 0.45,
+        "sharpe": 0.78,
+        "trades": 352,
+        "wr_pct": 44.0,
+        "pf": 2.06,
+        "max_loss_streak": 10,
+        "same_sym_whipsaw_90d": 41,
+        "whip_rate_pct": 32.5,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F2_ATR30_70",
+        "label": "中高弹性区间 (3.0%≤ATR≤7.0%)",
+        "ret_pct": 2266.3,
+        "cagr_pct": 12.5,
+        "maxdd_pct": 30.43,
+        "calmar": 0.41,
+        "sharpe": 0.76,
+        "trades": 349,
+        "wr_pct": 43.8,
+        "pf": 2.1,
+        "max_loss_streak": 10,
+        "same_sym_whipsaw_90d": 41,
+        "whip_rate_pct": 32.7,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F3_SM63_25",
+        "label": "过滤极锯齿 (ER63+R²≥25)",
+        "ret_pct": 2985.0,
+        "cagr_pct": 13.6,
+        "maxdd_pct": 29.98,
+        "calmar": 0.45,
+        "sharpe": 0.79,
+        "trades": 405,
+        "wr_pct": 44.0,
+        "pf": 2.11,
+        "max_loss_streak": 12,
+        "same_sym_whipsaw_90d": 40,
+        "whip_rate_pct": 36.6,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F4_SM63_40",
+        "label": "较强平滑过滤 (ER63+R²≥40)",
+        "ret_pct": 1957.1,
+        "cagr_pct": 11.9,
+        "maxdd_pct": 30.79,
+        "calmar": 0.39,
+        "sharpe": 0.73,
+        "trades": 356,
+        "wr_pct": 43.3,
+        "pf": 1.97,
+        "max_loss_streak": 9,
+        "same_sym_whipsaw_90d": 43,
+        "whip_rate_pct": 36.1,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F5_SM126_25",
+        "label": "半年平滑过滤 (ER126+R²≥25)",
+        "ret_pct": 2066.6,
+        "cagr_pct": 12.1,
+        "maxdd_pct": 26.42,
+        "calmar": 0.46,
+        "sharpe": 0.73,
+        "trades": 338,
+        "wr_pct": 42.6,
+        "pf": 1.95,
+        "max_loss_streak": 10,
+        "same_sym_whipsaw_90d": 42,
+        "whip_rate_pct": 34.5,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F6_BK_FOLLOW40",
+        "label": "近2年突破延续率≥40%",
+        "ret_pct": 3411.9,
+        "cagr_pct": 14.2,
+        "maxdd_pct": 30.62,
+        "calmar": 0.46,
+        "sharpe": 0.83,
+        "trades": 427,
+        "wr_pct": 41.0,
+        "pf": 2.12,
+        "max_loss_streak": 10,
+        "same_sym_whipsaw_90d": 54,
+        "whip_rate_pct": 31.3,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F7_BK_MFE25",
+        "label": "近2年突破15日推进≥2.5ATR",
+        "ret_pct": 936.3,
+        "cagr_pct": 9.1,
+        "maxdd_pct": 31.68,
+        "calmar": 0.29,
+        "sharpe": 0.63,
+        "trades": 303,
+        "wr_pct": 38.9,
+        "pf": 1.68,
+        "max_loss_streak": 13,
+        "same_sym_whipsaw_90d": 40,
+        "whip_rate_pct": 31.4,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F8_COMBO",
+        "label": "组合 (ATR≥3.0% + 平滑≥25)",
+        "ret_pct": 1626.3,
+        "cagr_pct": 11.2,
+        "maxdd_pct": 29.94,
+        "calmar": 0.37,
+        "sharpe": 0.7,
+        "trades": 295,
+        "wr_pct": 45.1,
+        "pf": 1.94,
+        "max_loss_streak": 7,
+        "same_sym_whipsaw_90d": 30,
+        "whip_rate_pct": 32.1,
+        "lookahead_violations": 0
+      }
+    ],
+    "main34_oos_00_16": [
+      {
+        "code": "V0_BASE",
+        "label": "现网基线 (ATR≥2.5%)",
+        "ret_pct": 337.8,
+        "cagr_pct": 9.1,
+        "maxdd_pct": 29.63,
+        "calmar": 0.31,
+        "sharpe": 0.62,
+        "trades": 251,
+        "wr_pct": 42.6,
+        "pf": 1.79,
+        "max_loss_streak": 9,
+        "same_sym_whipsaw_90d": 30,
+        "whip_rate_pct": 33.3,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F1_ATR30",
+        "label": "提高波动门槛 (ATR≥3.0%)",
+        "ret_pct": 290.6,
+        "cagr_pct": 8.4,
+        "maxdd_pct": 29.64,
+        "calmar": 0.28,
+        "sharpe": 0.58,
+        "trades": 190,
+        "wr_pct": 45.8,
+        "pf": 1.88,
+        "max_loss_streak": 10,
+        "same_sym_whipsaw_90d": 20,
+        "whip_rate_pct": 32.0,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F2_ATR30_70",
+        "label": "中高弹性区间 (3.0%≤ATR≤7.0%)",
+        "ret_pct": 226.5,
+        "cagr_pct": 7.2,
+        "maxdd_pct": 30.43,
+        "calmar": 0.24,
+        "sharpe": 0.53,
+        "trades": 188,
+        "wr_pct": 45.2,
+        "pf": 1.84,
+        "max_loss_streak": 10,
+        "same_sym_whipsaw_90d": 20,
+        "whip_rate_pct": 32.0,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F3_SM63_25",
+        "label": "过滤极锯齿 (ER63+R²≥25)",
+        "ret_pct": 243.9,
+        "cagr_pct": 7.5,
+        "maxdd_pct": 29.98,
+        "calmar": 0.25,
+        "sharpe": 0.54,
+        "trades": 213,
+        "wr_pct": 44.6,
+        "pf": 1.62,
+        "max_loss_streak": 9,
+        "same_sym_whipsaw_90d": 20,
+        "whip_rate_pct": 35.6,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F4_SM63_40",
+        "label": "较强平滑过滤 (ER63+R²≥40)",
+        "ret_pct": 178.3,
+        "cagr_pct": 6.2,
+        "maxdd_pct": 30.79,
+        "calmar": 0.2,
+        "sharpe": 0.48,
+        "trades": 186,
+        "wr_pct": 43.0,
+        "pf": 1.52,
+        "max_loss_streak": 7,
+        "same_sym_whipsaw_90d": 26,
+        "whip_rate_pct": 35.8,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F5_SM126_25",
+        "label": "半年平滑过滤 (ER126+R²≥25)",
+        "ret_pct": 204.1,
+        "cagr_pct": 6.8,
+        "maxdd_pct": 26.42,
+        "calmar": 0.26,
+        "sharpe": 0.49,
+        "trades": 173,
+        "wr_pct": 43.9,
+        "pf": 1.56,
+        "max_loss_streak": 8,
+        "same_sym_whipsaw_90d": 21,
+        "whip_rate_pct": 37.1,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F6_BK_FOLLOW40",
+        "label": "近2年突破延续率≥40%",
+        "ret_pct": 275.5,
+        "cagr_pct": 8.1,
+        "maxdd_pct": 30.62,
+        "calmar": 0.26,
+        "sharpe": 0.57,
+        "trades": 229,
+        "wr_pct": 41.0,
+        "pf": 1.65,
+        "max_loss_streak": 9,
+        "same_sym_whipsaw_90d": 27,
+        "whip_rate_pct": 29.6,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F7_BK_MFE25",
+        "label": "近2年突破15日推进≥2.5ATR",
+        "ret_pct": 82.2,
+        "cagr_pct": 3.6,
+        "maxdd_pct": 31.68,
+        "calmar": 0.11,
+        "sharpe": 0.34,
+        "trades": 144,
+        "wr_pct": 38.2,
+        "pf": 1.34,
+        "max_loss_streak": 13,
+        "same_sym_whipsaw_90d": 15,
+        "whip_rate_pct": 30.3,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F8_COMBO",
+        "label": "组合 (ATR≥3.0% + 平滑≥25)",
+        "ret_pct": 183.7,
+        "cagr_pct": 6.3,
+        "maxdd_pct": 29.94,
+        "calmar": 0.21,
+        "sharpe": 0.48,
+        "trades": 159,
+        "wr_pct": 48.4,
+        "pf": 1.79,
+        "max_loss_streak": 7,
+        "same_sym_whipsaw_90d": 13,
+        "whip_rate_pct": 32.9,
+        "lookahead_violations": 0
+      }
+    ],
+    "blue34_10y_core": [
+      {
+        "code": "V0_BASE",
+        "label": "现网基线 (ATR≥2.5%)",
+        "ret_pct": 185.0,
+        "cagr_pct": 11.2,
+        "maxdd_pct": 19.6,
+        "calmar": 0.57,
+        "sharpe": 0.8,
+        "trades": 63,
+        "wr_pct": 39.7,
+        "pf": 1.03,
+        "max_loss_streak": 6,
+        "same_sym_whipsaw_90d": 3,
+        "whip_rate_pct": 34.2,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F1_ATR30",
+        "label": "提高波动门槛 (ATR≥3.0%)",
+        "ret_pct": 139.8,
+        "cagr_pct": 9.2,
+        "maxdd_pct": 21.41,
+        "calmar": 0.43,
+        "sharpe": 0.67,
+        "trades": 31,
+        "wr_pct": 35.5,
+        "pf": 0.79,
+        "max_loss_streak": 4,
+        "same_sym_whipsaw_90d": 3,
+        "whip_rate_pct": 40.0,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F2_ATR30_70",
+        "label": "中高弹性区间 (3.0%≤ATR≤7.0%)",
+        "ret_pct": 139.8,
+        "cagr_pct": 9.2,
+        "maxdd_pct": 21.41,
+        "calmar": 0.43,
+        "sharpe": 0.67,
+        "trades": 31,
+        "wr_pct": 35.5,
+        "pf": 0.79,
+        "max_loss_streak": 4,
+        "same_sym_whipsaw_90d": 3,
+        "whip_rate_pct": 40.0,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F3_SM63_25",
+        "label": "过滤极锯齿 (ER63+R²≥25)",
+        "ret_pct": 167.7,
+        "cagr_pct": 10.5,
+        "maxdd_pct": 21.16,
+        "calmar": 0.49,
+        "sharpe": 0.76,
+        "trades": 53,
+        "wr_pct": 32.1,
+        "pf": 0.76,
+        "max_loss_streak": 8,
+        "same_sym_whipsaw_90d": 2,
+        "whip_rate_pct": 27.8,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F4_SM63_40",
+        "label": "较强平滑过滤 (ER63+R²≥40)",
+        "ret_pct": 185.7,
+        "cagr_pct": 11.2,
+        "maxdd_pct": 19.6,
+        "calmar": 0.57,
+        "sharpe": 0.8,
+        "trades": 47,
+        "wr_pct": 29.8,
+        "pf": 0.75,
+        "max_loss_streak": 10,
+        "same_sym_whipsaw_90d": 0,
+        "whip_rate_pct": 30.3,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F5_SM126_25",
+        "label": "半年平滑过滤 (ER126+R²≥25)",
+        "ret_pct": 214.2,
+        "cagr_pct": 12.3,
+        "maxdd_pct": 19.6,
+        "calmar": 0.63,
+        "sharpe": 0.85,
+        "trades": 38,
+        "wr_pct": 39.5,
+        "pf": 1.13,
+        "max_loss_streak": 9,
+        "same_sym_whipsaw_90d": 1,
+        "whip_rate_pct": 26.1,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F6_BK_FOLLOW40",
+        "label": "近2年突破延续率≥40%",
+        "ret_pct": 157.9,
+        "cagr_pct": 10.0,
+        "maxdd_pct": 20.76,
+        "calmar": 0.48,
+        "sharpe": 0.73,
+        "trades": 56,
+        "wr_pct": 35.7,
+        "pf": 0.78,
+        "max_loss_streak": 6,
+        "same_sym_whipsaw_90d": 4,
+        "whip_rate_pct": 38.9,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F7_BK_MFE25",
+        "label": "近2年突破15日推进≥2.5ATR",
+        "ret_pct": 126.8,
+        "cagr_pct": 8.6,
+        "maxdd_pct": 19.6,
+        "calmar": 0.44,
+        "sharpe": 0.64,
+        "trades": 46,
+        "wr_pct": 30.4,
+        "pf": 0.57,
+        "max_loss_streak": 8,
+        "same_sym_whipsaw_90d": 3,
+        "whip_rate_pct": 40.6,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "F8_COMBO",
+        "label": "组合 (ATR≥3.0% + 平滑≥25)",
+        "ret_pct": 148.6,
+        "cagr_pct": 9.6,
+        "maxdd_pct": 21.57,
+        "calmar": 0.45,
+        "sharpe": 0.71,
+        "trades": 21,
+        "wr_pct": 23.8,
+        "pf": 0.55,
+        "max_loss_streak": 5,
+        "same_sym_whipsaw_90d": 2,
+        "whip_rate_pct": 25.0,
+        "lookahead_violations": 0
+      }
+    ]
+  },
+  "part3_pit": {
+    "pit_oos_02_16": [
+      {
+        "code": "PIT_LIQ",
+        "label": "基线：流动性 Top28",
+        "ret_pct": 109.7,
+        "cagr_pct": 5.1,
+        "maxdd_pct": 25.13,
+        "calmar": 0.2,
+        "sharpe": 0.42,
+        "trades": 155,
+        "wr_pct": 40.0,
+        "pf": 1.35,
+        "max_loss_streak": 13,
+        "same_sym_whipsaw_90d": 13,
+        "whip_rate_pct": 30.1,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "PIT_ATR30_LIQ",
+        "label": "避低波慢牛：流动性 Top28 且 ATR126≥3.0%",
+        "ret_pct": 329.4,
+        "cagr_pct": 10.2,
+        "maxdd_pct": 24.54,
+        "calmar": 0.42,
+        "sharpe": 0.67,
+        "trades": 210,
+        "wr_pct": 40.0,
+        "pf": 1.73,
+        "max_loss_streak": 9,
+        "same_sym_whipsaw_90d": 26,
+        "whip_rate_pct": 34.1,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "PIT_SMOOTH",
+        "label": "追丝滑：流动性 Top55 按平滑度取 Top28",
+        "ret_pct": 30.2,
+        "cagr_pct": 1.8,
+        "maxdd_pct": 25.64,
+        "calmar": 0.07,
+        "sharpe": 0.19,
+        "trades": 185,
+        "wr_pct": 35.1,
+        "pf": 0.9,
+        "max_loss_streak": 14,
+        "same_sym_whipsaw_90d": 22,
+        "whip_rate_pct": 32.5,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "PIT_BK_FITNESS",
+        "label": "按近2年突破延续率+MFE15 取 Top28",
+        "ret_pct": 115.2,
+        "cagr_pct": 5.2,
+        "maxdd_pct": 24.8,
+        "calmar": 0.21,
+        "sharpe": 0.42,
+        "trades": 186,
+        "wr_pct": 36.0,
+        "pf": 1.2,
+        "max_loss_streak": 15,
+        "same_sym_whipsaw_90d": 17,
+        "whip_rate_pct": 28.6,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "PIT_NO_JAGGED",
+        "label": "剔除近2年高扫损(<35%)与低波(<2.5%)后取 Top28",
+        "ret_pct": 245.9,
+        "cagr_pct": 8.6,
+        "maxdd_pct": 26.33,
+        "calmar": 0.33,
+        "sharpe": 0.6,
+        "trades": 228,
+        "wr_pct": 39.9,
+        "pf": 1.52,
+        "max_loss_streak": 9,
+        "same_sym_whipsaw_90d": 16,
+        "whip_rate_pct": 29.2,
+        "lookahead_violations": 0
+      }
+    ],
+    "pit_10y_17_26": [
+      {
+        "code": "PIT_LIQ",
+        "label": "基线：流动性 Top28",
+        "ret_pct": 856.0,
+        "cagr_pct": 25.6,
+        "maxdd_pct": 22.54,
+        "calmar": 1.14,
+        "sharpe": 1.19,
+        "trades": 188,
+        "wr_pct": 45.7,
+        "pf": 2.46,
+        "max_loss_streak": 12,
+        "same_sym_whipsaw_90d": 22,
+        "whip_rate_pct": 32.4,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "PIT_ATR30_LIQ",
+        "label": "避低波慢牛：流动性 Top28 且 ATR126≥3.0%",
+        "ret_pct": 752.2,
+        "cagr_pct": 24.2,
+        "maxdd_pct": 25.17,
+        "calmar": 0.96,
+        "sharpe": 1.08,
+        "trades": 236,
+        "wr_pct": 44.1,
+        "pf": 2.1,
+        "max_loss_streak": 7,
+        "same_sym_whipsaw_90d": 25,
+        "whip_rate_pct": 38.6,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "PIT_SMOOTH",
+        "label": "追丝滑：流动性 Top55 按平滑度取 Top28",
+        "ret_pct": 492.4,
+        "cagr_pct": 19.7,
+        "maxdd_pct": 25.68,
+        "calmar": 0.77,
+        "sharpe": 0.95,
+        "trades": 184,
+        "wr_pct": 39.7,
+        "pf": 2.13,
+        "max_loss_streak": 8,
+        "same_sym_whipsaw_90d": 20,
+        "whip_rate_pct": 30.6,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "PIT_BK_FITNESS",
+        "label": "按近2年突破延续率+MFE15 取 Top28",
+        "ret_pct": 508.1,
+        "cagr_pct": 20.0,
+        "maxdd_pct": 23.46,
+        "calmar": 0.85,
+        "sharpe": 0.99,
+        "trades": 195,
+        "wr_pct": 42.1,
+        "pf": 1.92,
+        "max_loss_streak": 14,
+        "same_sym_whipsaw_90d": 21,
+        "whip_rate_pct": 29.2,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "PIT_NO_JAGGED",
+        "label": "剔除近2年高扫损(<35%)与低波(<2.5%)后取 Top28",
+        "ret_pct": 803.2,
+        "cagr_pct": 24.9,
+        "maxdd_pct": 23.46,
+        "calmar": 1.06,
+        "sharpe": 1.08,
+        "trades": 241,
+        "wr_pct": 44.0,
+        "pf": 2.22,
+        "max_loss_streak": 8,
+        "same_sym_whipsaw_90d": 28,
+        "whip_rate_pct": 41.5,
+        "lookahead_violations": 0
+      }
+    ],
+    "pit_25y_02_26": [
+      {
+        "code": "PIT_LIQ",
+        "label": "基线：流动性 Top28",
+        "ret_pct": 1942.4,
+        "cagr_pct": 12.9,
+        "maxdd_pct": 25.13,
+        "calmar": 0.51,
+        "sharpe": 0.79,
+        "trades": 343,
+        "wr_pct": 43.1,
+        "pf": 2.32,
+        "max_loss_streak": 13,
+        "same_sym_whipsaw_90d": 35,
+        "whip_rate_pct": 31.3,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "PIT_ATR30_LIQ",
+        "label": "避低波慢牛：流动性 Top28 且 ATR126≥3.0%",
+        "ret_pct": 3431.3,
+        "cagr_pct": 15.4,
+        "maxdd_pct": 25.17,
+        "calmar": 0.61,
+        "sharpe": 0.85,
+        "trades": 450,
+        "wr_pct": 42.2,
+        "pf": 2.07,
+        "max_loss_streak": 9,
+        "same_sym_whipsaw_90d": 53,
+        "whip_rate_pct": 36.5,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "PIT_SMOOTH",
+        "label": "追丝滑：流动性 Top55 按平滑度取 Top28",
+        "ret_pct": 667.7,
+        "cagr_pct": 8.5,
+        "maxdd_pct": 25.68,
+        "calmar": 0.33,
+        "sharpe": 0.56,
+        "trades": 370,
+        "wr_pct": 37.3,
+        "pf": 1.83,
+        "max_loss_streak": 14,
+        "same_sym_whipsaw_90d": 44,
+        "whip_rate_pct": 31.9,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "PIT_BK_FITNESS",
+        "label": "按近2年突破延续率+MFE15 取 Top28",
+        "ret_pct": 1233.2,
+        "cagr_pct": 11.0,
+        "maxdd_pct": 24.8,
+        "calmar": 0.44,
+        "sharpe": 0.69,
+        "trades": 381,
+        "wr_pct": 39.1,
+        "pf": 1.8,
+        "max_loss_streak": 15,
+        "same_sym_whipsaw_90d": 38,
+        "whip_rate_pct": 28.9,
+        "lookahead_violations": 0
+      },
+      {
+        "code": "PIT_NO_JAGGED",
+        "label": "剔除近2年高扫损(<35%)与低波(<2.5%)后取 Top28",
+        "ret_pct": 3060.3,
+        "cagr_pct": 14.9,
+        "maxdd_pct": 26.33,
+        "calmar": 0.57,
+        "sharpe": 0.82,
+        "trades": 471,
+        "wr_pct": 42.3,
+        "pf": 2.15,
+        "max_loss_streak": 9,
+        "same_sym_whipsaw_90d": 43,
+        "whip_rate_pct": 34.9,
+        "lookahead_violations": 0
+      }
+    ]
+  }
+}

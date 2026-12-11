@@ -1,4 +1,4 @@
-# SOP_US_v3B 34 只可交易美股/正向基金观察池（与 10 年全量验算 1:1 对齐，已排除 SQQQ/SOXS/XAU）
+# SOP_US_v4 34 只可交易美股/正向基金观察池（2026-Q4 季度换血：换出 ORCL/BABA/COST/BRK-B/INTC，换入 CRWD/PDD/CCL/RKT/MRNA）
 macro:
   qqq:
     yahoo: "QQQ"
@@ -14,7 +14,7 @@ macro:
     cn_name: "恐慌指数 VIX"
 
 symbols:
-  # --- 核心科技正股 (20) ---
+  # --- 核心科技正股 (18) ---
   - { symbol: "NVDAUSDT", yahoo: "NVDA", stooq: "nvda.us", cn_name: "英伟达", category: "tech_us" }
   - { symbol: "AAPLUSDT", yahoo: "AAPL", stooq: "aapl.us", cn_name: "苹果", category: "tech_us" }
   - { symbol: "MSFTUSDT", yahoo: "MSFT", stooq: "msft.us", cn_name: "微软", category: "tech_us" }
@@ -24,13 +24,11 @@ symbols:
   - { symbol: "AVGOUSDT", yahoo: "AVGO", stooq: "avgo.us", cn_name: "博通", category: "tech_us" }
   - { symbol: "TSLAUSDT", yahoo: "TSLA", stooq: "tsla.us", cn_name: "特斯拉", category: "tech_us" }
   - { symbol: "TSMUSDT", yahoo: "TSM", stooq: "tsm.us", cn_name: "台积电", category: "tech_us" }
-  - { symbol: "BRKBUSDT", yahoo: "BRK-B", stooq: "brk-b.us", cn_name: "伯克希尔B", category: "tech_us" }
-  - { symbol: "ORCLUSDT", yahoo: "ORCL", stooq: "orcl.us", cn_name: "甲骨文", category: "tech_us" }
-  - { symbol: "BABAUSDT", yahoo: "BABA", stooq: "baba.us", cn_name: "阿里巴巴", category: "tech_us" }
+  - { symbol: "CRWDUSDT", yahoo: "CRWD", stooq: "crwd.us", cn_name: "CrowdStrike", category: "tech_us" }
+  - { symbol: "PDDUSDT", yahoo: "PDD", stooq: "pdd.us", cn_name: "拼多多", category: "tech_us" }
   - { symbol: "PLTRUSDT", yahoo: "PLTR", stooq: "pltr.us", cn_name: "Palantir", category: "tech_us" }
   - { symbol: "AMDUSDT", yahoo: "AMD", stooq: "amd.us", cn_name: "AMD", category: "tech_us" }
   - { symbol: "QCOMUSDT", yahoo: "QCOM", stooq: "qcom.us", cn_name: "高通", category: "tech_us" }
-  - { symbol: "INTCUSDT", yahoo: "INTC", stooq: "intc.us", cn_name: "英特尔", category: "tech_us" }
   - { symbol: "ARMUSDT", yahoo: "ARM", stooq: "arm.us", cn_name: "Arm控股", category: "tech_us" }
   - { symbol: "MUUSDT", yahoo: "MU", stooq: "mu.us", cn_name: "美光科技", category: "tech_us" }
   - { symbol: "DELLUSDT", yahoo: "DELL", stooq: "dell.us", cn_name: "戴尔科技", category: "tech_us" }
@@ -44,12 +42,14 @@ symbols:
   - { symbol: "SOXLUSDT", yahoo: "SOXL", stooq: "soxl.us", cn_name: "三倍做多芯片", category: "etf_pos" }
   - { symbol: "TQQQUSDT", yahoo: "TQQQ", stooq: "tqqq.us", cn_name: "三倍做多纳指", category: "etf_pos" }
 
-  # --- 非科技龙头正股 (8) ---
+  # --- 非科技龙头正股 (10) ---
   - { symbol: "LLYUSDT", yahoo: "LLY", stooq: "lly.us", cn_name: "礼来", category: "nontech_us" }
+  - { symbol: "MRNAUSDT", yahoo: "MRNA", stooq: "mrna.us", cn_name: "Moderna", category: "nontech_us" }
   - { symbol: "WMTUSDT", yahoo: "WMT", stooq: "wmt.us", cn_name: "沃尔玛", category: "nontech_us" }
-  - { symbol: "COSTUSDT", yahoo: "COST", stooq: "cost.us", cn_name: "开市客", category: "nontech_us" }
+  - { symbol: "CCLUSDT", yahoo: "CCL", stooq: "ccl.us", cn_name: "嘉年华邮轮", category: "nontech_us" }
   - { symbol: "JPMUSDT", yahoo: "JPM", stooq: "jpm.us", cn_name: "摩根大通", category: "nontech_us" }
   - { symbol: "GSUSDT", yahoo: "GS", stooq: "gs.us", cn_name: "高盛", category: "nontech_us" }
+  - { symbol: "RKTUSDT", yahoo: "RKT", stooq: "rkt.us", cn_name: "Rocket Companies", category: "nontech_us" }
   - { symbol: "XOMUSDT", yahoo: "XOM", stooq: "xom.us", cn_name: "埃克森美孚", category: "nontech_us" }
   - { symbol: "CATUSDT", yahoo: "CAT", stooq: "cat.us", cn_name: "卡特彼勒", category: "nontech_us" }
   - { symbol: "NFLXUSDT", yahoo: "NFLX", stooq: "nflx.us", cn_name: "奈飞", category: "nontech_us" }
