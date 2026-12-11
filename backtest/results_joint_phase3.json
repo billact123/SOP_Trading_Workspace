@@ -1,0 +1,4716 @@
+{
+  "generated_at_utc": "2026-12-11T14:49:50Z",
+  "baseline_parity_verified": true,
+  "joint_5y": {
+    "BASE_BOTH": {
+      "label": "现网双线基准 (ef3b079)",
+      "pure": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 541.0,
+        "cagr_pct": 36.87,
+        "maxdd_pct": 17.58,
+        "calmar": 2.1,
+        "sharpe": 1.67,
+        "sortino": 1.79,
+        "ulcer": 7.4,
+        "maxuw_months": 19.1,
+        "cvar95_daily_pct": -2.21,
+        "cvar99_daily_pct": -3.32,
+        "yearly": {
+          "2021": {
+            "ret_pct": 34.99,
+            "maxdd_pct": 10.39
+          },
+          "2022": {
+            "ret_pct": -4.57,
+            "maxdd_pct": 11.77
+          },
+          "2023": {
+            "ret_pct": 44.04,
+            "maxdd_pct": 9.37
+          },
+          "2024": {
+            "ret_pct": 60.26,
+            "maxdd_pct": 10.84
+          },
+          "2025": {
+            "ret_pct": 34.72,
+            "maxdd_pct": 13.43
+          },
+          "2026": {
+            "ret_pct": 60.01,
+            "maxdd_pct": 13.27
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-08",
+            "recovery_date": "2025-07-10",
+            "dd_pct": 17.58,
+            "duration_bars": 206,
+            "to_trough_bars": 113
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2022-04-25",
+            "recovery_date": "2023-06-12",
+            "dd_pct": 15.04,
+            "duration_bars": 581,
+            "to_trough_bars": 168
+          },
+          {
+            "peak_date": "2026-06-04",
+            "trough_date": "2026-08-02",
+            "recovery_date": "2026-09-21",
+            "dd_pct": 13.27,
+            "duration_bars": 109,
+            "to_trough_bars": 59
+          }
+        ],
+        "rebal_count": 3,
+        "corr_full": 0.027,
+        "corr_2020_q1": null,
+        "corr_2022_bear": -0.183,
+        "corr_2025": -0.007
+      },
+      "yield": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 675.35,
+        "cagr_pct": 41.34,
+        "maxdd_pct": 16.67,
+        "calmar": 2.48,
+        "sharpe": 1.83,
+        "sortino": 1.96,
+        "ulcer": 6.4,
+        "maxuw_months": 18.8,
+        "cvar95_daily_pct": -2.19,
+        "cvar99_daily_pct": -3.27,
+        "yearly": {
+          "2021": {
+            "ret_pct": 36.7,
+            "maxdd_pct": 10.29
+          },
+          "2022": {
+            "ret_pct": -0.97,
+            "maxdd_pct": 10.33
+          },
+          "2023": {
+            "ret_pct": 47.44,
+            "maxdd_pct": 9.31
+          },
+          "2024": {
+            "ret_pct": 67.33,
+            "maxdd_pct": 10.63
+          },
+          "2025": {
+            "ret_pct": 37.49,
+            "maxdd_pct": 13.08
+          },
+          "2026": {
+            "ret_pct": 68.84,
+            "maxdd_pct": 12.61
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-04",
+            "recovery_date": "2025-07-10",
+            "dd_pct": 16.67,
+            "duration_bars": 206,
+            "to_trough_bars": 109
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2022-04-25",
+            "recovery_date": "2023-06-05",
+            "dd_pct": 14.1,
+            "duration_bars": 574,
+            "to_trough_bars": 168
+          },
+          {
+            "peak_date": "2026-06-04",
+            "trough_date": "2026-08-02",
+            "recovery_date": "2026-08-21",
+            "dd_pct": 12.61,
+            "duration_bars": 78,
+            "to_trough_bars": 59
+          }
+        ],
+        "rebal_count": 7,
+        "corr_full": 0.027,
+        "corr_2020_q1": null,
+        "corr_2022_bear": -0.183,
+        "corr_2025": -0.007
+      },
+      "stress": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 303.34,
+        "cagr_pct": 26.57,
+        "maxdd_pct": 18.15,
+        "calmar": 1.46,
+        "sharpe": 1.32,
+        "sortino": 1.38,
+        "ulcer": 8.95,
+        "maxuw_months": 25.4,
+        "cvar95_daily_pct": -2.18,
+        "cvar99_daily_pct": -3.3,
+        "yearly": {
+          "2021": {
+            "ret_pct": 25.46,
+            "maxdd_pct": 11.39
+          },
+          "2022": {
+            "ret_pct": -6.9,
+            "maxdd_pct": 13.01
+          },
+          "2023": {
+            "ret_pct": 23.22,
+            "maxdd_pct": 10.88
+          },
+          "2024": {
+            "ret_pct": 52.64,
+            "maxdd_pct": 11.95
+          },
+          "2025": {
+            "ret_pct": 27.23,
+            "maxdd_pct": 14.04
+          },
+          "2026": {
+            "ret_pct": 44.31,
+            "maxdd_pct": 12.43
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-08",
+            "recovery_date": "2025-07-17",
+            "dd_pct": 18.15,
+            "duration_bars": 213,
+            "to_trough_bars": 113
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2023-02-22",
+            "recovery_date": "2023-12-21",
+            "dd_pct": 17.79,
+            "duration_bars": 773,
+            "to_trough_bars": 471
+          },
+          {
+            "peak_date": "2026-06-04",
+            "trough_date": "2026-08-02",
+            "recovery_date": "2026-09-21",
+            "dd_pct": 12.43,
+            "duration_bars": 109,
+            "to_trough_bars": 59
+          }
+        ],
+        "rebal_count": 4,
+        "corr_full": 0.026,
+        "corr_2020_q1": null,
+        "corr_2022_bear": -0.186,
+        "corr_2025": -0.005
+      }
+    },
+    "UPG_CRYPTO_ONLY": {
+      "label": "仅升加密 (美股V0 + 加密ALL3)",
+      "pure": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 583.43,
+        "cagr_pct": 38.36,
+        "maxdd_pct": 17.04,
+        "calmar": 2.25,
+        "sharpe": 1.77,
+        "sortino": 1.91,
+        "ulcer": 6.72,
+        "maxuw_months": 19.0,
+        "cvar95_daily_pct": -2.14,
+        "cvar99_daily_pct": -3.23,
+        "yearly": {
+          "2021": {
+            "ret_pct": 33.29,
+            "maxdd_pct": 10.2
+          },
+          "2022": {
+            "ret_pct": -3.03,
+            "maxdd_pct": 10.37
+          },
+          "2023": {
+            "ret_pct": 46.81,
+            "maxdd_pct": 8.35
+          },
+          "2024": {
+            "ret_pct": 65.92,
+            "maxdd_pct": 10.51
+          },
+          "2025": {
+            "ret_pct": 35.19,
+            "maxdd_pct": 12.79
+          },
+          "2026": {
+            "ret_pct": 60.56,
+            "maxdd_pct": 13.17
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-08",
+            "recovery_date": "2025-07-14",
+            "dd_pct": 17.04,
+            "duration_bars": 210,
+            "to_trough_bars": 113
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2022-04-25",
+            "recovery_date": "2023-06-10",
+            "dd_pct": 14.06,
+            "duration_bars": 579,
+            "to_trough_bars": 168
+          },
+          {
+            "peak_date": "2026-06-04",
+            "trough_date": "2026-08-02",
+            "recovery_date": "2026-09-21",
+            "dd_pct": 13.17,
+            "duration_bars": 109,
+            "to_trough_bars": 59
+          }
+        ],
+        "rebal_count": 5,
+        "corr_full": 0.04,
+        "corr_2020_q1": null,
+        "corr_2022_bear": -0.158,
+        "corr_2025": 0.001
+      },
+      "yield": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 674.95,
+        "cagr_pct": 41.33,
+        "maxdd_pct": 16.56,
+        "calmar": 2.5,
+        "sharpe": 1.87,
+        "sortino": 1.99,
+        "ulcer": 5.98,
+        "maxuw_months": 11.2,
+        "cvar95_daily_pct": -2.16,
+        "cvar99_daily_pct": -3.35,
+        "yearly": {
+          "2021": {
+            "ret_pct": 34.95,
+            "maxdd_pct": 10.1
+          },
+          "2022": {
+            "ret_pct": 0.69,
+            "maxdd_pct": 8.87
+          },
+          "2023": {
+            "ret_pct": 49.9,
+            "maxdd_pct": 8.25
+          },
+          "2024": {
+            "ret_pct": 71.0,
+            "maxdd_pct": 11.01
+          },
+          "2025": {
+            "ret_pct": 41.02,
+            "maxdd_pct": 12.4
+          },
+          "2026": {
+            "ret_pct": 57.78,
+            "maxdd_pct": 13.6
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-08",
+            "recovery_date": "2025-07-09",
+            "dd_pct": 16.56,
+            "duration_bars": 205,
+            "to_trough_bars": 113
+          },
+          {
+            "peak_date": "2026-06-04",
+            "trough_date": "2026-08-02",
+            "recovery_date": "2026-09-21",
+            "dd_pct": 13.6,
+            "duration_bars": 109,
+            "to_trough_bars": 59
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2022-04-25",
+            "recovery_date": "2022-06-18",
+            "dd_pct": 13.09,
+            "duration_bars": 222,
+            "to_trough_bars": 168
+          }
+        ],
+        "rebal_count": 6,
+        "corr_full": 0.04,
+        "corr_2020_q1": null,
+        "corr_2022_bear": -0.158,
+        "corr_2025": 0.002
+      },
+      "stress": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 347.25,
+        "cagr_pct": 28.8,
+        "maxdd_pct": 18.14,
+        "calmar": 1.59,
+        "sharpe": 1.42,
+        "sortino": 1.51,
+        "ulcer": 8.23,
+        "maxuw_months": 20.1,
+        "cvar95_daily_pct": -2.15,
+        "cvar99_daily_pct": -3.21,
+        "yearly": {
+          "2021": {
+            "ret_pct": 24.53,
+            "maxdd_pct": 11.06
+          },
+          "2022": {
+            "ret_pct": -6.09,
+            "maxdd_pct": 11.05
+          },
+          "2023": {
+            "ret_pct": 36.57,
+            "maxdd_pct": 9.01
+          },
+          "2024": {
+            "ret_pct": 55.9,
+            "maxdd_pct": 11.13
+          },
+          "2025": {
+            "ret_pct": 26.63,
+            "maxdd_pct": 13.6
+          },
+          "2026": {
+            "ret_pct": 41.85,
+            "maxdd_pct": 12.71
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-08",
+            "recovery_date": "2025-07-17",
+            "dd_pct": 18.14,
+            "duration_bars": 213,
+            "to_trough_bars": 113
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2022-04-25",
+            "recovery_date": "2023-07-13",
+            "dd_pct": 15.88,
+            "duration_bars": 612,
+            "to_trough_bars": 168
+          },
+          {
+            "peak_date": "2026-06-04",
+            "trough_date": "2026-08-02",
+            "recovery_date": "2026-09-21",
+            "dd_pct": 12.71,
+            "duration_bars": 109,
+            "to_trough_bars": 59
+          }
+        ],
+        "rebal_count": 3,
+        "corr_full": 0.041,
+        "corr_2020_q1": null,
+        "corr_2022_bear": -0.172,
+        "corr_2025": 0.007
+      }
+    },
+    "UPG_US_ONLY": {
+      "label": "仅升美股 (美股U1+U4 + 加密V0)",
+      "pure": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 593.94,
+        "cagr_pct": 38.72,
+        "maxdd_pct": 17.52,
+        "calmar": 2.21,
+        "sharpe": 1.77,
+        "sortino": 1.9,
+        "ulcer": 7.42,
+        "maxuw_months": 19.0,
+        "cvar95_daily_pct": -2.14,
+        "cvar99_daily_pct": -3.29,
+        "yearly": {
+          "2021": {
+            "ret_pct": 37.69,
+            "maxdd_pct": 10.56
+          },
+          "2022": {
+            "ret_pct": -4.68,
+            "maxdd_pct": 11.6
+          },
+          "2023": {
+            "ret_pct": 46.76,
+            "maxdd_pct": 9.19
+          },
+          "2024": {
+            "ret_pct": 64.88,
+            "maxdd_pct": 10.42
+          },
+          "2025": {
+            "ret_pct": 35.14,
+            "maxdd_pct": 12.67
+          },
+          "2026": {
+            "ret_pct": 61.68,
+            "maxdd_pct": 13.32
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-08",
+            "recovery_date": "2025-07-16",
+            "dd_pct": 17.52,
+            "duration_bars": 212,
+            "to_trough_bars": 113
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2022-04-25",
+            "recovery_date": "2023-06-10",
+            "dd_pct": 15.24,
+            "duration_bars": 579,
+            "to_trough_bars": 168
+          },
+          {
+            "peak_date": "2026-06-04",
+            "trough_date": "2026-08-02",
+            "recovery_date": "2026-09-21",
+            "dd_pct": 13.32,
+            "duration_bars": 109,
+            "to_trough_bars": 59
+          }
+        ],
+        "rebal_count": 5,
+        "corr_full": 0.027,
+        "corr_2020_q1": null,
+        "corr_2022_bear": -0.184,
+        "corr_2025": -0.009
+      },
+      "yield": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 676.72,
+        "cagr_pct": 41.38,
+        "maxdd_pct": 17.16,
+        "calmar": 2.41,
+        "sharpe": 1.87,
+        "sortino": 2.0,
+        "ulcer": 6.51,
+        "maxuw_months": 18.5,
+        "cvar95_daily_pct": -2.13,
+        "cvar99_daily_pct": -3.23,
+        "yearly": {
+          "2021": {
+            "ret_pct": 39.41,
+            "maxdd_pct": 10.46
+          },
+          "2022": {
+            "ret_pct": -1.07,
+            "maxdd_pct": 10.16
+          },
+          "2023": {
+            "ret_pct": 50.07,
+            "maxdd_pct": 9.13
+          },
+          "2024": {
+            "ret_pct": 71.05,
+            "maxdd_pct": 10.17
+          },
+          "2025": {
+            "ret_pct": 34.02,
+            "maxdd_pct": 12.37
+          },
+          "2026": {
+            "ret_pct": 63.71,
+            "maxdd_pct": 12.69
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-04",
+            "recovery_date": "2025-07-16",
+            "dd_pct": 17.16,
+            "duration_bars": 212,
+            "to_trough_bars": 109
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2022-04-25",
+            "recovery_date": "2023-05-26",
+            "dd_pct": 14.3,
+            "duration_bars": 564,
+            "to_trough_bars": 168
+          },
+          {
+            "peak_date": "2026-06-04",
+            "trough_date": "2026-08-02",
+            "recovery_date": "2026-09-21",
+            "dd_pct": 12.69,
+            "duration_bars": 109,
+            "to_trough_bars": 59
+          }
+        ],
+        "rebal_count": 5,
+        "corr_full": 0.027,
+        "corr_2020_q1": null,
+        "corr_2022_bear": -0.184,
+        "corr_2025": -0.009
+      },
+      "stress": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 333.52,
+        "cagr_pct": 28.12,
+        "maxdd_pct": 18.3,
+        "calmar": 1.54,
+        "sharpe": 1.4,
+        "sortino": 1.45,
+        "ulcer": 8.87,
+        "maxuw_months": 20.2,
+        "cvar95_daily_pct": -2.16,
+        "cvar99_daily_pct": -3.33,
+        "yearly": {
+          "2021": {
+            "ret_pct": 29.66,
+            "maxdd_pct": 11.4
+          },
+          "2022": {
+            "ret_pct": -7.02,
+            "maxdd_pct": 12.7
+          },
+          "2023": {
+            "ret_pct": 27.14,
+            "maxdd_pct": 10.27
+          },
+          "2024": {
+            "ret_pct": 51.72,
+            "maxdd_pct": 10.75
+          },
+          "2025": {
+            "ret_pct": 24.05,
+            "maxdd_pct": 13.16
+          },
+          "2026": {
+            "ret_pct": 50.28,
+            "maxdd_pct": 13.83
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-08",
+            "recovery_date": "2025-07-17",
+            "dd_pct": 18.3,
+            "duration_bars": 213,
+            "to_trough_bars": 113
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2023-02-22",
+            "recovery_date": "2023-07-18",
+            "dd_pct": 18.2,
+            "duration_bars": 617,
+            "to_trough_bars": 471
+          },
+          {
+            "peak_date": "2026-06-04",
+            "trough_date": "2026-08-02",
+            "recovery_date": "未修复(截至期末)",
+            "dd_pct": 13.83,
+            "duration_bars": 184,
+            "to_trough_bars": 59
+          }
+        ],
+        "rebal_count": 2,
+        "corr_full": 0.028,
+        "corr_2020_q1": null,
+        "corr_2022_bear": -0.186,
+        "corr_2025": -0.007
+      }
+    },
+    "UPG_BOTH_MILD": {
+      "label": "双线稳健合体 (美股温和 + 加密ALL3)",
+      "pure": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 572.41,
+        "cagr_pct": 37.98,
+        "maxdd_pct": 16.96,
+        "calmar": 2.24,
+        "sharpe": 1.8,
+        "sortino": 1.94,
+        "ulcer": 6.71,
+        "maxuw_months": 18.8,
+        "cvar95_daily_pct": -2.07,
+        "cvar99_daily_pct": -3.17,
+        "yearly": {
+          "2021": {
+            "ret_pct": 35.13,
+            "maxdd_pct": 10.32
+          },
+          "2022": {
+            "ret_pct": -3.11,
+            "maxdd_pct": 10.27
+          },
+          "2023": {
+            "ret_pct": 48.32,
+            "maxdd_pct": 8.2
+          },
+          "2024": {
+            "ret_pct": 66.55,
+            "maxdd_pct": 10.16
+          },
+          "2025": {
+            "ret_pct": 34.17,
+            "maxdd_pct": 12.37
+          },
+          "2026": {
+            "ret_pct": 54.96,
+            "maxdd_pct": 12.84
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-08",
+            "recovery_date": "2025-07-15",
+            "dd_pct": 16.96,
+            "duration_bars": 211,
+            "to_trough_bars": 113
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2022-04-25",
+            "recovery_date": "2023-06-05",
+            "dd_pct": 14.24,
+            "duration_bars": 574,
+            "to_trough_bars": 168
+          },
+          {
+            "peak_date": "2026-06-04",
+            "trough_date": "2026-08-02",
+            "recovery_date": "2026-09-21",
+            "dd_pct": 12.84,
+            "duration_bars": 109,
+            "to_trough_bars": 59
+          }
+        ],
+        "rebal_count": 3,
+        "corr_full": 0.043,
+        "corr_2020_q1": null,
+        "corr_2022_bear": -0.159,
+        "corr_2025": 0.003
+      },
+      "yield": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 683.0,
+        "cagr_pct": 41.58,
+        "maxdd_pct": 16.48,
+        "calmar": 2.52,
+        "sharpe": 1.93,
+        "sortino": 2.06,
+        "ulcer": 5.91,
+        "maxuw_months": 18.5,
+        "cvar95_daily_pct": -2.08,
+        "cvar99_daily_pct": -3.27,
+        "yearly": {
+          "2021": {
+            "ret_pct": 36.8,
+            "maxdd_pct": 10.21
+          },
+          "2022": {
+            "ret_pct": 0.6,
+            "maxdd_pct": 8.77
+          },
+          "2023": {
+            "ret_pct": 51.68,
+            "maxdd_pct": 8.1
+          },
+          "2024": {
+            "ret_pct": 71.26,
+            "maxdd_pct": 10.58
+          },
+          "2025": {
+            "ret_pct": 39.76,
+            "maxdd_pct": 11.95
+          },
+          "2026": {
+            "ret_pct": 56.7,
+            "maxdd_pct": 13.16
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-08",
+            "recovery_date": "2025-07-10",
+            "dd_pct": 16.48,
+            "duration_bars": 206,
+            "to_trough_bars": 113
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2022-04-25",
+            "recovery_date": "2023-05-25",
+            "dd_pct": 13.26,
+            "duration_bars": 563,
+            "to_trough_bars": 168
+          },
+          {
+            "peak_date": "2026-06-04",
+            "trough_date": "2026-08-02",
+            "recovery_date": "2026-09-21",
+            "dd_pct": 13.16,
+            "duration_bars": 109,
+            "to_trough_bars": 59
+          }
+        ],
+        "rebal_count": 6,
+        "corr_full": 0.043,
+        "corr_2020_q1": null,
+        "corr_2022_bear": -0.158,
+        "corr_2025": 0.003
+      },
+      "stress": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 373.25,
+        "cagr_pct": 30.03,
+        "maxdd_pct": 18.09,
+        "calmar": 1.66,
+        "sharpe": 1.49,
+        "sortino": 1.58,
+        "ulcer": 8.24,
+        "maxuw_months": 20.1,
+        "cvar95_daily_pct": -2.11,
+        "cvar99_daily_pct": -3.26,
+        "yearly": {
+          "2021": {
+            "ret_pct": 27.18,
+            "maxdd_pct": 11.04
+          },
+          "2022": {
+            "ret_pct": -6.15,
+            "maxdd_pct": 10.88
+          },
+          "2023": {
+            "ret_pct": 38.97,
+            "maxdd_pct": 8.77
+          },
+          "2024": {
+            "ret_pct": 56.31,
+            "maxdd_pct": 10.73
+          },
+          "2025": {
+            "ret_pct": 25.79,
+            "maxdd_pct": 13.23
+          },
+          "2026": {
+            "ret_pct": 45.11,
+            "maxdd_pct": 13.56
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-08",
+            "recovery_date": "2025-07-17",
+            "dd_pct": 18.09,
+            "duration_bars": 213,
+            "to_trough_bars": 113
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2022-04-25",
+            "recovery_date": "2023-07-13",
+            "dd_pct": 15.91,
+            "duration_bars": 612,
+            "to_trough_bars": 168
+          },
+          {
+            "peak_date": "2026-06-04",
+            "trough_date": "2026-08-02",
+            "recovery_date": "未修复(截至期末)",
+            "dd_pct": 13.56,
+            "duration_bars": 184,
+            "to_trough_bars": 59
+          }
+        ],
+        "rebal_count": 3,
+        "corr_full": 0.045,
+        "corr_2020_q1": null,
+        "corr_2022_bear": -0.173,
+        "corr_2025": 0.009
+      }
+    },
+    "UPG_BOTH_STRONG": {
+      "label": "双线冠军合体 (美股U1+U4 + 加密ALL3)",
+      "pure": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 614.57,
+        "cagr_pct": 39.41,
+        "maxdd_pct": 17.03,
+        "calmar": 2.31,
+        "sharpe": 1.84,
+        "sortino": 1.99,
+        "ulcer": 6.15,
+        "maxuw_months": 11.3,
+        "cvar95_daily_pct": -2.08,
+        "cvar99_daily_pct": -3.23,
+        "yearly": {
+          "2021": {
+            "ret_pct": 36.7,
+            "maxdd_pct": 9.61
+          },
+          "2022": {
+            "ret_pct": -0.84,
+            "maxdd_pct": 10.42
+          },
+          "2023": {
+            "ret_pct": 49.71,
+            "maxdd_pct": 8.26
+          },
+          "2024": {
+            "ret_pct": 70.0,
+            "maxdd_pct": 10.04
+          },
+          "2025": {
+            "ret_pct": 31.86,
+            "maxdd_pct": 12.12
+          },
+          "2026": {
+            "ret_pct": 57.08,
+            "maxdd_pct": 13.27
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-08",
+            "recovery_date": "2025-07-16",
+            "dd_pct": 17.03,
+            "duration_bars": 212,
+            "to_trough_bars": 113
+          },
+          {
+            "peak_date": "2026-06-04",
+            "trough_date": "2026-08-02",
+            "recovery_date": "2026-09-21",
+            "dd_pct": 13.27,
+            "duration_bars": 109,
+            "to_trough_bars": 59
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2022-04-25",
+            "recovery_date": "2022-06-18",
+            "dd_pct": 11.89,
+            "duration_bars": 222,
+            "to_trough_bars": 168
+          }
+        ],
+        "rebal_count": 5,
+        "corr_full": 0.041,
+        "corr_2020_q1": null,
+        "corr_2022_bear": -0.159,
+        "corr_2025": 0.001
+      },
+      "yield": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 706.0,
+        "cagr_pct": 42.27,
+        "maxdd_pct": 15.54,
+        "calmar": 2.72,
+        "sharpe": 1.95,
+        "sortino": 2.08,
+        "ulcer": 5.89,
+        "maxuw_months": 18.5,
+        "cvar95_daily_pct": -2.1,
+        "cvar99_daily_pct": -3.29,
+        "yearly": {
+          "2021": {
+            "ret_pct": 37.66,
+            "maxdd_pct": 10.27
+          },
+          "2022": {
+            "ret_pct": 0.55,
+            "maxdd_pct": 8.72
+          },
+          "2023": {
+            "ret_pct": 52.93,
+            "maxdd_pct": 8.13
+          },
+          "2024": {
+            "ret_pct": 75.2,
+            "maxdd_pct": 10.48
+          },
+          "2025": {
+            "ret_pct": 37.16,
+            "maxdd_pct": 10.6
+          },
+          "2026": {
+            "ret_pct": 58.46,
+            "maxdd_pct": 13.58
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-04",
+            "recovery_date": "2025-07-13",
+            "dd_pct": 15.54,
+            "duration_bars": 209,
+            "to_trough_bars": 109
+          },
+          {
+            "peak_date": "2026-06-04",
+            "trough_date": "2026-08-02",
+            "recovery_date": "未修复(截至期末)",
+            "dd_pct": 13.58,
+            "duration_bars": 184,
+            "to_trough_bars": 59
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2022-04-25",
+            "recovery_date": "2023-05-25",
+            "dd_pct": 13.32,
+            "duration_bars": 563,
+            "to_trough_bars": 168
+          }
+        ],
+        "rebal_count": 5,
+        "corr_full": 0.041,
+        "corr_2020_q1": null,
+        "corr_2022_bear": -0.158,
+        "corr_2025": 0.001
+      },
+      "stress": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 393.43,
+        "cagr_pct": 30.95,
+        "maxdd_pct": 17.96,
+        "calmar": 1.72,
+        "sharpe": 1.52,
+        "sortino": 1.61,
+        "ulcer": 8.3,
+        "maxuw_months": 20.1,
+        "cvar95_daily_pct": -2.14,
+        "cvar99_daily_pct": -3.29,
+        "yearly": {
+          "2021": {
+            "ret_pct": 28.73,
+            "maxdd_pct": 11.08
+          },
+          "2022": {
+            "ret_pct": -6.23,
+            "maxdd_pct": 10.79
+          },
+          "2023": {
+            "ret_pct": 40.07,
+            "maxdd_pct": 8.78
+          },
+          "2024": {
+            "ret_pct": 59.96,
+            "maxdd_pct": 10.65
+          },
+          "2025": {
+            "ret_pct": 23.76,
+            "maxdd_pct": 12.76
+          },
+          "2026": {
+            "ret_pct": 47.43,
+            "maxdd_pct": 13.97
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-08",
+            "recovery_date": "2025-07-17",
+            "dd_pct": 17.96,
+            "duration_bars": 213,
+            "to_trough_bars": 113
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2022-04-25",
+            "recovery_date": "2023-07-13",
+            "dd_pct": 15.98,
+            "duration_bars": 612,
+            "to_trough_bars": 168
+          },
+          {
+            "peak_date": "2026-06-04",
+            "trough_date": "2026-08-02",
+            "recovery_date": "未修复(截至期末)",
+            "dd_pct": 13.97,
+            "duration_bars": 184,
+            "to_trough_bars": 59
+          }
+        ],
+        "rebal_count": 3,
+        "corr_full": 0.043,
+        "corr_2020_q1": null,
+        "corr_2022_bear": -0.173,
+        "corr_2025": 0.006
+      }
+    },
+    "UPG_BOTH_Q4POOL": {
+      "label": "双线冠军合体 × 2026-Q4新34池",
+      "pure": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 465.89,
+        "cagr_pct": 34.02,
+        "maxdd_pct": 18.3,
+        "calmar": 1.86,
+        "sharpe": 1.62,
+        "sortino": 1.74,
+        "ulcer": 6.68,
+        "maxuw_months": 18.8,
+        "cvar95_daily_pct": -2.12,
+        "cvar99_daily_pct": -3.19,
+        "yearly": {
+          "2021": {
+            "ret_pct": 45.15,
+            "maxdd_pct": 10.7
+          },
+          "2022": {
+            "ret_pct": -0.7,
+            "maxdd_pct": 9.94
+          },
+          "2023": {
+            "ret_pct": 45.69,
+            "maxdd_pct": 8.68
+          },
+          "2024": {
+            "ret_pct": 56.79,
+            "maxdd_pct": 9.84
+          },
+          "2025": {
+            "ret_pct": 16.86,
+            "maxdd_pct": 13.85
+          },
+          "2026": {
+            "ret_pct": 47.07,
+            "maxdd_pct": 11.64
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-04",
+            "recovery_date": "2025-08-13",
+            "dd_pct": 18.3,
+            "duration_bars": 240,
+            "to_trough_bars": 109
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2022-04-25",
+            "recovery_date": "2023-06-05",
+            "dd_pct": 14.04,
+            "duration_bars": 574,
+            "to_trough_bars": 168
+          },
+          {
+            "peak_date": "2026-06-04",
+            "trough_date": "2026-07-29",
+            "recovery_date": "2026-08-21",
+            "dd_pct": 11.64,
+            "duration_bars": 78,
+            "to_trough_bars": 55
+          }
+        ],
+        "rebal_count": 8,
+        "corr_full": 0.044,
+        "corr_2020_q1": null,
+        "corr_2022_bear": -0.159,
+        "corr_2025": 0.073
+      },
+      "yield": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 518.54,
+        "cagr_pct": 36.05,
+        "maxdd_pct": 19.26,
+        "calmar": 1.87,
+        "sharpe": 1.7,
+        "sortino": 1.82,
+        "ulcer": 6.3,
+        "maxuw_months": 11.2,
+        "cvar95_daily_pct": -2.14,
+        "cvar99_daily_pct": -3.25,
+        "yearly": {
+          "2021": {
+            "ret_pct": 47.47,
+            "maxdd_pct": 9.67
+          },
+          "2022": {
+            "ret_pct": 2.85,
+            "maxdd_pct": 8.5
+          },
+          "2023": {
+            "ret_pct": 49.51,
+            "maxdd_pct": 8.41
+          },
+          "2024": {
+            "ret_pct": 57.16,
+            "maxdd_pct": 10.25
+          },
+          "2025": {
+            "ret_pct": 17.0,
+            "maxdd_pct": 14.91
+          },
+          "2026": {
+            "ret_pct": 48.32,
+            "maxdd_pct": 11.9
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-08",
+            "recovery_date": "2025-09-12",
+            "dd_pct": 19.26,
+            "duration_bars": 270,
+            "to_trough_bars": 113
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2022-04-25",
+            "recovery_date": "2022-06-13",
+            "dd_pct": 12.1,
+            "duration_bars": 217,
+            "to_trough_bars": 168
+          },
+          {
+            "peak_date": "2026-06-04",
+            "trough_date": "2026-07-29",
+            "recovery_date": "2026-09-21",
+            "dd_pct": 11.9,
+            "duration_bars": 109,
+            "to_trough_bars": 55
+          }
+        ],
+        "rebal_count": 7,
+        "corr_full": 0.044,
+        "corr_2020_q1": null,
+        "corr_2022_bear": -0.158,
+        "corr_2025": 0.073
+      },
+      "stress": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 240.06,
+        "cagr_pct": 22.97,
+        "maxdd_pct": 21.12,
+        "calmar": 1.09,
+        "sharpe": 1.21,
+        "sortino": 1.26,
+        "ulcer": 8.42,
+        "maxuw_months": 19.1,
+        "cvar95_daily_pct": -2.12,
+        "cvar99_daily_pct": -3.21,
+        "yearly": {
+          "2021": {
+            "ret_pct": 36.91,
+            "maxdd_pct": 10.48
+          },
+          "2022": {
+            "ret_pct": -4.0,
+            "maxdd_pct": 10.58
+          },
+          "2023": {
+            "ret_pct": 37.06,
+            "maxdd_pct": 9.43
+          },
+          "2024": {
+            "ret_pct": 44.25,
+            "maxdd_pct": 10.44
+          },
+          "2025": {
+            "ret_pct": 4.82,
+            "maxdd_pct": 16.43
+          },
+          "2026": {
+            "ret_pct": 24.84,
+            "maxdd_pct": 11.68
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-08",
+            "recovery_date": "2025-10-27",
+            "dd_pct": 21.12,
+            "duration_bars": 315,
+            "to_trough_bars": 113
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2022-04-25",
+            "recovery_date": "2023-06-14",
+            "dd_pct": 14.84,
+            "duration_bars": 583,
+            "to_trough_bars": 168
+          },
+          {
+            "peak_date": "2025-11-17",
+            "trough_date": "2026-03-30",
+            "recovery_date": "2026-05-10",
+            "dd_pct": 13.0,
+            "duration_bars": 174,
+            "to_trough_bars": 133
+          }
+        ],
+        "rebal_count": 4,
+        "corr_full": 0.045,
+        "corr_2020_q1": null,
+        "corr_2022_bear": -0.173,
+        "corr_2025": 0.07
+      }
+    }
+  },
+  "joint_8y": {
+    "BASE_BOTH": {
+      "label": "现网双线基准 (ef3b079)",
+      "pure": {
+        "start_date": "2018-01-02",
+        "end_date": "2026-12-07",
+        "years": 8.93,
+        "ret_pct": 2724.04,
+        "cagr_pct": 45.4,
+        "maxdd_pct": 16.52,
+        "calmar": 2.75,
+        "sharpe": 1.95,
+        "sortino": 2.13,
+        "ulcer": 6.39,
+        "maxuw_months": 18.8,
+        "cvar95_daily_pct": -2.16,
+        "cvar99_daily_pct": -3.29,
+        "yearly": {
+          "2018": {
+            "ret_pct": 25.12,
+            "maxdd_pct": 12.14
+          },
+          "2019": {
+            "ret_pct": 27.88,
+            "maxdd_pct": 8.21
+          },
+          "2020": {
+            "ret_pct": 138.38,
+            "maxdd_pct": 13.46
+          },
+          "2021": {
+            "ret_pct": 38.43,
+            "maxdd_pct": 10.65
+          },
+          "2022": {
+            "ret_pct": -1.62,
+            "maxdd_pct": 10.59
+          },
+          "2023": {
+            "ret_pct": 46.5,
+            "maxdd_pct": 9.68
+          },
+          "2024": {
+            "ret_pct": 62.31,
+            "maxdd_pct": 11.16
+          },
+          "2025": {
+            "ret_pct": 37.19,
+            "maxdd_pct": 12.34
+          },
+          "2026": {
+            "ret_pct": 66.68,
+            "maxdd_pct": 12.85
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-04",
+            "recovery_date": "2025-07-10",
+            "dd_pct": 16.52,
+            "duration_bars": 206,
+            "to_trough_bars": 109
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2022-04-25",
+            "recovery_date": "2023-06-05",
+            "dd_pct": 15.02,
+            "duration_bars": 574,
+            "to_trough_bars": 168
+          },
+          {
+            "peak_date": "2018-12-06",
+            "trough_date": "2019-02-01",
+            "recovery_date": "2019-04-17",
+            "dd_pct": 13.56,
+            "duration_bars": 132,
+            "to_trough_bars": 57
+          }
+        ],
+        "rebal_count": 14,
+        "corr_full": -0.002,
+        "corr_2020_q1": -0.18,
+        "corr_2022_bear": -0.183,
+        "corr_2025": -0.007
+      },
+      "yield": {
+        "start_date": "2018-01-02",
+        "end_date": "2026-12-07",
+        "years": 8.93,
+        "ret_pct": 3039.0,
+        "cagr_pct": 47.13,
+        "maxdd_pct": 17.09,
+        "calmar": 2.76,
+        "sharpe": 2.01,
+        "sortino": 2.18,
+        "ulcer": 5.99,
+        "maxuw_months": 11.2,
+        "cvar95_daily_pct": -2.16,
+        "cvar99_daily_pct": -3.32,
+        "yearly": {
+          "2018": {
+            "ret_pct": 27.7,
+            "maxdd_pct": 11.97
+          },
+          "2019": {
+            "ret_pct": 30.4,
+            "maxdd_pct": 8.0
+          },
+          "2020": {
+            "ret_pct": 143.19,
+            "maxdd_pct": 13.28
+          },
+          "2021": {
+            "ret_pct": 40.37,
+            "maxdd_pct": 10.5
+          },
+          "2022": {
+            "ret_pct": 1.02,
+            "maxdd_pct": 9.35
+          },
+          "2023": {
+            "ret_pct": 45.72,
+            "maxdd_pct": 9.04
+          },
+          "2024": {
+            "ret_pct": 64.07,
+            "maxdd_pct": 10.94
+          },
+          "2025": {
+            "ret_pct": 41.07,
+            "maxdd_pct": 12.99
+          },
+          "2026": {
+            "ret_pct": 62.07,
+            "maxdd_pct": 13.13
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-08",
+            "recovery_date": "2025-07-09",
+            "dd_pct": 17.09,
+            "duration_bars": 205,
+            "to_trough_bars": 113
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2022-04-25",
+            "recovery_date": "2022-06-18",
+            "dd_pct": 14.05,
+            "duration_bars": 222,
+            "to_trough_bars": 168
+          },
+          {
+            "peak_date": "2020-02-19",
+            "trough_date": "2020-03-09",
+            "recovery_date": "2020-05-19",
+            "dd_pct": 13.28,
+            "duration_bars": 90,
+            "to_trough_bars": 19
+          }
+        ],
+        "rebal_count": 11,
+        "corr_full": -0.002,
+        "corr_2020_q1": -0.18,
+        "corr_2022_bear": -0.183,
+        "corr_2025": -0.007
+      },
+      "stress": {
+        "start_date": "2018-01-02",
+        "end_date": "2026-12-07",
+        "years": 8.93,
+        "ret_pct": 1194.07,
+        "cagr_pct": 33.22,
+        "maxdd_pct": 17.93,
+        "calmar": 1.85,
+        "sharpe": 1.55,
+        "sortino": 1.65,
+        "ulcer": 8.11,
+        "maxuw_months": 25.3,
+        "cvar95_daily_pct": -2.17,
+        "cvar99_daily_pct": -3.3,
+        "yearly": {
+          "2018": {
+            "ret_pct": 19.22,
+            "maxdd_pct": 12.39
+          },
+          "2019": {
+            "ret_pct": 20.93,
+            "maxdd_pct": 7.64
+          },
+          "2020": {
+            "ret_pct": 115.61,
+            "maxdd_pct": 13.76
+          },
+          "2021": {
+            "ret_pct": 24.94,
+            "maxdd_pct": 11.42
+          },
+          "2022": {
+            "ret_pct": -6.75,
+            "maxdd_pct": 13.23
+          },
+          "2023": {
+            "ret_pct": 23.27,
+            "maxdd_pct": 10.76
+          },
+          "2024": {
+            "ret_pct": 51.63,
+            "maxdd_pct": 11.85
+          },
+          "2025": {
+            "ret_pct": 28.15,
+            "maxdd_pct": 13.48
+          },
+          "2026": {
+            "ret_pct": 49.18,
+            "maxdd_pct": 12.24
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-04",
+            "recovery_date": "2025-07-17",
+            "dd_pct": 17.93,
+            "duration_bars": 213,
+            "to_trough_bars": 109
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2023-02-22",
+            "recovery_date": "2023-12-18",
+            "dd_pct": 17.66,
+            "duration_bars": 770,
+            "to_trough_bars": 471
+          },
+          {
+            "peak_date": "2018-12-06",
+            "trough_date": "2019-02-01",
+            "recovery_date": "2019-06-22",
+            "dd_pct": 14.0,
+            "duration_bars": 198,
+            "to_trough_bars": 57
+          }
+        ],
+        "rebal_count": 10,
+        "corr_full": -0.006,
+        "corr_2020_q1": -0.184,
+        "corr_2022_bear": -0.186,
+        "corr_2025": -0.005
+      }
+    },
+    "UPG_CRYPTO_ONLY": {
+      "label": "仅升加密 (美股V0 + 加密ALL3)",
+      "pure": {
+        "start_date": "2018-01-02",
+        "end_date": "2026-12-07",
+        "years": 8.93,
+        "ret_pct": 2438.63,
+        "cagr_pct": 43.67,
+        "maxdd_pct": 17.02,
+        "calmar": 2.57,
+        "sharpe": 1.94,
+        "sortino": 2.09,
+        "ulcer": 5.95,
+        "maxuw_months": 18.7,
+        "cvar95_daily_pct": -2.13,
+        "cvar99_daily_pct": -3.28,
+        "yearly": {
+          "2018": {
+            "ret_pct": 23.05,
+            "maxdd_pct": 9.28
+          },
+          "2019": {
+            "ret_pct": 27.35,
+            "maxdd_pct": 8.44
+          },
+          "2020": {
+            "ret_pct": 142.43,
+            "maxdd_pct": 13.45
+          },
+          "2021": {
+            "ret_pct": 31.6,
+            "maxdd_pct": 10.44
+          },
+          "2022": {
+            "ret_pct": -0.13,
+            "maxdd_pct": 9.45
+          },
+          "2023": {
+            "ret_pct": 44.71,
+            "maxdd_pct": 8.54
+          },
+          "2024": {
+            "ret_pct": 67.78,
+            "maxdd_pct": 10.89
+          },
+          "2025": {
+            "ret_pct": 34.71,
+            "maxdd_pct": 12.8
+          },
+          "2026": {
+            "ret_pct": 55.45,
+            "maxdd_pct": 13.74
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-08",
+            "recovery_date": "2025-07-10",
+            "dd_pct": 17.02,
+            "duration_bars": 206,
+            "to_trough_bars": 113
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2022-04-25",
+            "recovery_date": "2023-06-01",
+            "dd_pct": 13.89,
+            "duration_bars": 570,
+            "to_trough_bars": 168
+          },
+          {
+            "peak_date": "2026-06-04",
+            "trough_date": "2026-08-02",
+            "recovery_date": "未修复(截至期末)",
+            "dd_pct": 13.74,
+            "duration_bars": 184,
+            "to_trough_bars": 59
+          }
+        ],
+        "rebal_count": 7,
+        "corr_full": 0.011,
+        "corr_2020_q1": -0.154,
+        "corr_2022_bear": -0.158,
+        "corr_2025": 0.001
+      },
+      "yield": {
+        "start_date": "2018-01-02",
+        "end_date": "2026-12-07",
+        "years": 8.93,
+        "ret_pct": 3136.91,
+        "cagr_pct": 47.64,
+        "maxdd_pct": 15.35,
+        "calmar": 3.1,
+        "sharpe": 2.07,
+        "sortino": 2.26,
+        "ulcer": 5.35,
+        "maxuw_months": 11.2,
+        "cvar95_daily_pct": -2.11,
+        "cvar99_daily_pct": -3.26,
+        "yearly": {
+          "2018": {
+            "ret_pct": 25.56,
+            "maxdd_pct": 9.05
+          },
+          "2019": {
+            "ret_pct": 29.86,
+            "maxdd_pct": 8.23
+          },
+          "2020": {
+            "ret_pct": 149.26,
+            "maxdd_pct": 13.27
+          },
+          "2021": {
+            "ret_pct": 36.1,
+            "maxdd_pct": 9.51
+          },
+          "2022": {
+            "ret_pct": 2.8,
+            "maxdd_pct": 8.5
+          },
+          "2023": {
+            "ret_pct": 49.5,
+            "maxdd_pct": 8.18
+          },
+          "2024": {
+            "ret_pct": 71.43,
+            "maxdd_pct": 10.37
+          },
+          "2025": {
+            "ret_pct": 40.56,
+            "maxdd_pct": 11.14
+          },
+          "2026": {
+            "ret_pct": 58.02,
+            "maxdd_pct": 13.6
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-04",
+            "recovery_date": "2025-07-09",
+            "dd_pct": 15.35,
+            "duration_bars": 205,
+            "to_trough_bars": 109
+          },
+          {
+            "peak_date": "2026-06-04",
+            "trough_date": "2026-08-02",
+            "recovery_date": "2026-09-21",
+            "dd_pct": 13.6,
+            "duration_bars": 109,
+            "to_trough_bars": 59
+          },
+          {
+            "peak_date": "2020-02-19",
+            "trough_date": "2020-03-09",
+            "recovery_date": "2020-05-29",
+            "dd_pct": 13.27,
+            "duration_bars": 100,
+            "to_trough_bars": 19
+          }
+        ],
+        "rebal_count": 12,
+        "corr_full": 0.011,
+        "corr_2020_q1": -0.154,
+        "corr_2022_bear": -0.158,
+        "corr_2025": 0.002
+      },
+      "stress": {
+        "start_date": "2018-01-02",
+        "end_date": "2026-12-07",
+        "years": 8.93,
+        "ret_pct": 1313.5,
+        "cagr_pct": 34.55,
+        "maxdd_pct": 18.15,
+        "calmar": 1.9,
+        "sharpe": 1.63,
+        "sortino": 1.73,
+        "ulcer": 7.2,
+        "maxuw_months": 19.2,
+        "cvar95_daily_pct": -2.14,
+        "cvar99_daily_pct": -3.3,
+        "yearly": {
+          "2018": {
+            "ret_pct": 17.72,
+            "maxdd_pct": 9.55
+          },
+          "2019": {
+            "ret_pct": 19.56,
+            "maxdd_pct": 8.17
+          },
+          "2020": {
+            "ret_pct": 118.71,
+            "maxdd_pct": 13.88
+          },
+          "2021": {
+            "ret_pct": 23.18,
+            "maxdd_pct": 11.19
+          },
+          "2022": {
+            "ret_pct": -3.86,
+            "maxdd_pct": 10.07
+          },
+          "2023": {
+            "ret_pct": 34.79,
+            "maxdd_pct": 9.77
+          },
+          "2024": {
+            "ret_pct": 57.76,
+            "maxdd_pct": 11.65
+          },
+          "2025": {
+            "ret_pct": 29.85,
+            "maxdd_pct": 13.65
+          },
+          "2026": {
+            "ret_pct": 40.44,
+            "maxdd_pct": 13.27
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-08",
+            "recovery_date": "2025-07-16",
+            "dd_pct": 18.15,
+            "duration_bars": 212,
+            "to_trough_bars": 113
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2022-04-25",
+            "recovery_date": "2023-06-15",
+            "dd_pct": 15.7,
+            "duration_bars": 584,
+            "to_trough_bars": 168
+          },
+          {
+            "peak_date": "2020-02-19",
+            "trough_date": "2020-03-09",
+            "recovery_date": "2020-05-30",
+            "dd_pct": 13.88,
+            "duration_bars": 101,
+            "to_trough_bars": 19
+          }
+        ],
+        "rebal_count": 9,
+        "corr_full": 0.009,
+        "corr_2020_q1": -0.163,
+        "corr_2022_bear": -0.172,
+        "corr_2025": 0.007
+      }
+    },
+    "UPG_US_ONLY": {
+      "label": "仅升美股 (美股U1+U4 + 加密V0)",
+      "pure": {
+        "start_date": "2018-01-02",
+        "end_date": "2026-12-07",
+        "years": 8.93,
+        "ret_pct": 2743.34,
+        "cagr_pct": 45.51,
+        "maxdd_pct": 16.35,
+        "calmar": 2.78,
+        "sharpe": 1.97,
+        "sortino": 2.15,
+        "ulcer": 6.83,
+        "maxuw_months": 19.0,
+        "cvar95_daily_pct": -2.13,
+        "cvar99_daily_pct": -3.28,
+        "yearly": {
+          "2018": {
+            "ret_pct": 25.05,
+            "maxdd_pct": 12.14
+          },
+          "2019": {
+            "ret_pct": 27.02,
+            "maxdd_pct": 7.08
+          },
+          "2020": {
+            "ret_pct": 159.32,
+            "maxdd_pct": 13.74
+          },
+          "2021": {
+            "ret_pct": 38.04,
+            "maxdd_pct": 10.52
+          },
+          "2022": {
+            "ret_pct": -4.84,
+            "maxdd_pct": 11.41
+          },
+          "2023": {
+            "ret_pct": 46.49,
+            "maxdd_pct": 9.13
+          },
+          "2024": {
+            "ret_pct": 65.12,
+            "maxdd_pct": 10.46
+          },
+          "2025": {
+            "ret_pct": 34.91,
+            "maxdd_pct": 11.43
+          },
+          "2026": {
+            "ret_pct": 61.05,
+            "maxdd_pct": 13.4
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-04",
+            "recovery_date": "2025-07-16",
+            "dd_pct": 16.35,
+            "duration_bars": 212,
+            "to_trough_bars": 109
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2022-04-25",
+            "recovery_date": "2023-06-10",
+            "dd_pct": 15.25,
+            "duration_bars": 579,
+            "to_trough_bars": 168
+          },
+          {
+            "peak_date": "2020-02-19",
+            "trough_date": "2020-03-09",
+            "recovery_date": "2020-05-30",
+            "dd_pct": 13.74,
+            "duration_bars": 101,
+            "to_trough_bars": 19
+          }
+        ],
+        "rebal_count": 8,
+        "corr_full": -0.002,
+        "corr_2020_q1": -0.17,
+        "corr_2022_bear": -0.184,
+        "corr_2025": -0.009
+      },
+      "yield": {
+        "start_date": "2018-01-02",
+        "end_date": "2026-12-07",
+        "years": 8.93,
+        "ret_pct": 3525.53,
+        "cagr_pct": 49.52,
+        "maxdd_pct": 16.56,
+        "calmar": 2.99,
+        "sharpe": 2.1,
+        "sortino": 2.31,
+        "ulcer": 5.89,
+        "maxuw_months": 18.5,
+        "cvar95_daily_pct": -2.12,
+        "cvar99_daily_pct": -3.24,
+        "yearly": {
+          "2018": {
+            "ret_pct": 27.62,
+            "maxdd_pct": 11.97
+          },
+          "2019": {
+            "ret_pct": 29.57,
+            "maxdd_pct": 6.96
+          },
+          "2020": {
+            "ret_pct": 162.17,
+            "maxdd_pct": 13.57
+          },
+          "2021": {
+            "ret_pct": 38.88,
+            "maxdd_pct": 10.55
+          },
+          "2022": {
+            "ret_pct": 1.41,
+            "maxdd_pct": 8.61
+          },
+          "2023": {
+            "ret_pct": 52.5,
+            "maxdd_pct": 9.35
+          },
+          "2024": {
+            "ret_pct": 69.04,
+            "maxdd_pct": 10.59
+          },
+          "2025": {
+            "ret_pct": 35.45,
+            "maxdd_pct": 11.71
+          },
+          "2026": {
+            "ret_pct": 70.05,
+            "maxdd_pct": 12.51
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-04",
+            "recovery_date": "2025-07-15",
+            "dd_pct": 16.56,
+            "duration_bars": 211,
+            "to_trough_bars": 109
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2022-04-25",
+            "recovery_date": "2023-05-25",
+            "dd_pct": 14.27,
+            "duration_bars": 563,
+            "to_trough_bars": 168
+          },
+          {
+            "peak_date": "2020-02-19",
+            "trough_date": "2020-03-09",
+            "recovery_date": "2020-05-30",
+            "dd_pct": 13.57,
+            "duration_bars": 101,
+            "to_trough_bars": 19
+          }
+        ],
+        "rebal_count": 12,
+        "corr_full": -0.002,
+        "corr_2020_q1": -0.17,
+        "corr_2022_bear": -0.184,
+        "corr_2025": -0.009
+      },
+      "stress": {
+        "start_date": "2018-01-02",
+        "end_date": "2026-12-07",
+        "years": 8.93,
+        "ret_pct": 1360.62,
+        "cagr_pct": 35.04,
+        "maxdd_pct": 18.3,
+        "calmar": 1.91,
+        "sharpe": 1.63,
+        "sortino": 1.74,
+        "ulcer": 8.09,
+        "maxuw_months": 20.2,
+        "cvar95_daily_pct": -2.14,
+        "cvar99_daily_pct": -3.32,
+        "yearly": {
+          "2018": {
+            "ret_pct": 19.43,
+            "maxdd_pct": 12.39
+          },
+          "2019": {
+            "ret_pct": 20.66,
+            "maxdd_pct": 7.84
+          },
+          "2020": {
+            "ret_pct": 134.49,
+            "maxdd_pct": 14.01
+          },
+          "2021": {
+            "ret_pct": 29.91,
+            "maxdd_pct": 11.37
+          },
+          "2022": {
+            "ret_pct": -7.14,
+            "maxdd_pct": 12.53
+          },
+          "2023": {
+            "ret_pct": 27.15,
+            "maxdd_pct": 10.35
+          },
+          "2024": {
+            "ret_pct": 51.79,
+            "maxdd_pct": 10.8
+          },
+          "2025": {
+            "ret_pct": 23.95,
+            "maxdd_pct": 13.15
+          },
+          "2026": {
+            "ret_pct": 49.78,
+            "maxdd_pct": 13.92
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2023-02-22",
+            "recovery_date": "2023-07-18",
+            "dd_pct": 18.3,
+            "duration_bars": 617,
+            "to_trough_bars": 471
+          },
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-08",
+            "recovery_date": "2025-07-17",
+            "dd_pct": 18.29,
+            "duration_bars": 213,
+            "to_trough_bars": 113
+          },
+          {
+            "peak_date": "2018-12-06",
+            "trough_date": "2019-02-01",
+            "recovery_date": "2019-06-26",
+            "dd_pct": 14.01,
+            "duration_bars": 202,
+            "to_trough_bars": 57
+          }
+        ],
+        "rebal_count": 5,
+        "corr_full": -0.005,
+        "corr_2020_q1": -0.174,
+        "corr_2022_bear": -0.186,
+        "corr_2025": -0.007
+      }
+    },
+    "UPG_BOTH_MILD": {
+      "label": "双线稳健合体 (美股温和 + 加密ALL3)",
+      "pure": {
+        "start_date": "2018-01-02",
+        "end_date": "2026-12-07",
+        "years": 8.93,
+        "ret_pct": 2608.91,
+        "cagr_pct": 44.72,
+        "maxdd_pct": 16.93,
+        "calmar": 2.64,
+        "sharpe": 2.01,
+        "sortino": 2.18,
+        "ulcer": 5.91,
+        "maxuw_months": 18.5,
+        "cvar95_daily_pct": -2.07,
+        "cvar99_daily_pct": -3.22,
+        "yearly": {
+          "2018": {
+            "ret_pct": 22.59,
+            "maxdd_pct": 9.23
+          },
+          "2019": {
+            "ret_pct": 26.69,
+            "maxdd_pct": 7.63
+          },
+          "2020": {
+            "ret_pct": 151.42,
+            "maxdd_pct": 13.44
+          },
+          "2021": {
+            "ret_pct": 33.96,
+            "maxdd_pct": 10.47
+          },
+          "2022": {
+            "ret_pct": -0.51,
+            "maxdd_pct": 9.22
+          },
+          "2023": {
+            "ret_pct": 51.01,
+            "maxdd_pct": 8.39
+          },
+          "2024": {
+            "ret_pct": 68.44,
+            "maxdd_pct": 10.56
+          },
+          "2025": {
+            "ret_pct": 33.58,
+            "maxdd_pct": 12.35
+          },
+          "2026": {
+            "ret_pct": 53.18,
+            "maxdd_pct": 13.47
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-08",
+            "recovery_date": "2025-07-14",
+            "dd_pct": 16.93,
+            "duration_bars": 210,
+            "to_trough_bars": 113
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2022-04-25",
+            "recovery_date": "2023-05-26",
+            "dd_pct": 14.12,
+            "duration_bars": 564,
+            "to_trough_bars": 168
+          },
+          {
+            "peak_date": "2026-06-04",
+            "trough_date": "2026-08-02",
+            "recovery_date": "2026-09-21",
+            "dd_pct": 13.47,
+            "duration_bars": 109,
+            "to_trough_bars": 59
+          }
+        ],
+        "rebal_count": 8,
+        "corr_full": 0.012,
+        "corr_2020_q1": -0.149,
+        "corr_2022_bear": -0.159,
+        "corr_2025": 0.003
+      },
+      "yield": {
+        "start_date": "2018-01-02",
+        "end_date": "2026-12-07",
+        "years": 8.93,
+        "ret_pct": 3065.53,
+        "cagr_pct": 47.27,
+        "maxdd_pct": 16.47,
+        "calmar": 2.87,
+        "sharpe": 2.1,
+        "sortino": 2.29,
+        "ulcer": 5.44,
+        "maxuw_months": 11.2,
+        "cvar95_daily_pct": -2.06,
+        "cvar99_daily_pct": -3.19,
+        "yearly": {
+          "2018": {
+            "ret_pct": 25.1,
+            "maxdd_pct": 9.05
+          },
+          "2019": {
+            "ret_pct": 29.21,
+            "maxdd_pct": 7.42
+          },
+          "2020": {
+            "ret_pct": 156.65,
+            "maxdd_pct": 13.26
+          },
+          "2021": {
+            "ret_pct": 35.66,
+            "maxdd_pct": 10.37
+          },
+          "2022": {
+            "ret_pct": 3.05,
+            "maxdd_pct": 7.74
+          },
+          "2023": {
+            "ret_pct": 49.57,
+            "maxdd_pct": 7.9
+          },
+          "2024": {
+            "ret_pct": 69.97,
+            "maxdd_pct": 10.27
+          },
+          "2025": {
+            "ret_pct": 36.26,
+            "maxdd_pct": 11.94
+          },
+          "2026": {
+            "ret_pct": 57.58,
+            "maxdd_pct": 12.78
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-08",
+            "recovery_date": "2025-07-10",
+            "dd_pct": 16.47,
+            "duration_bars": 206,
+            "to_trough_bars": 113
+          },
+          {
+            "peak_date": "2020-02-19",
+            "trough_date": "2020-03-09",
+            "recovery_date": "2020-05-29",
+            "dd_pct": 13.26,
+            "duration_bars": 100,
+            "to_trough_bars": 19
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2022-04-25",
+            "recovery_date": "2022-06-16",
+            "dd_pct": 13.1,
+            "duration_bars": 220,
+            "to_trough_bars": 168
+          }
+        ],
+        "rebal_count": 7,
+        "corr_full": 0.012,
+        "corr_2020_q1": -0.149,
+        "corr_2022_bear": -0.158,
+        "corr_2025": 0.003
+      },
+      "stress": {
+        "start_date": "2018-01-02",
+        "end_date": "2026-12-07",
+        "years": 8.93,
+        "ret_pct": 1439.6,
+        "cagr_pct": 35.84,
+        "maxdd_pct": 18.09,
+        "calmar": 1.98,
+        "sharpe": 1.7,
+        "sortino": 1.82,
+        "ulcer": 7.39,
+        "maxuw_months": 20.1,
+        "cvar95_daily_pct": -2.09,
+        "cvar99_daily_pct": -3.26,
+        "yearly": {
+          "2018": {
+            "ret_pct": 17.55,
+            "maxdd_pct": 9.5
+          },
+          "2019": {
+            "ret_pct": 19.27,
+            "maxdd_pct": 7.57
+          },
+          "2020": {
+            "ret_pct": 131.32,
+            "maxdd_pct": 13.89
+          },
+          "2021": {
+            "ret_pct": 26.84,
+            "maxdd_pct": 11.06
+          },
+          "2022": {
+            "ret_pct": -6.02,
+            "maxdd_pct": 11.04
+          },
+          "2023": {
+            "ret_pct": 39.22,
+            "maxdd_pct": 8.81
+          },
+          "2024": {
+            "ret_pct": 56.03,
+            "maxdd_pct": 10.64
+          },
+          "2025": {
+            "ret_pct": 25.88,
+            "maxdd_pct": 13.23
+          },
+          "2026": {
+            "ret_pct": 45.64,
+            "maxdd_pct": 13.44
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-08",
+            "recovery_date": "2025-07-17",
+            "dd_pct": 18.09,
+            "duration_bars": 213,
+            "to_trough_bars": 113
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2022-04-25",
+            "recovery_date": "2023-07-13",
+            "dd_pct": 15.88,
+            "duration_bars": 612,
+            "to_trough_bars": 168
+          },
+          {
+            "peak_date": "2020-02-19",
+            "trough_date": "2020-03-09",
+            "recovery_date": "2020-05-30",
+            "dd_pct": 13.89,
+            "duration_bars": 101,
+            "to_trough_bars": 19
+          }
+        ],
+        "rebal_count": 6,
+        "corr_full": 0.011,
+        "corr_2020_q1": -0.158,
+        "corr_2022_bear": -0.173,
+        "corr_2025": 0.009
+      }
+    },
+    "UPG_BOTH_STRONG": {
+      "label": "双线冠军合体 (美股U1+U4 + 加密ALL3)",
+      "pure": {
+        "start_date": "2018-01-02",
+        "end_date": "2026-12-07",
+        "years": 8.93,
+        "ret_pct": 2811.58,
+        "cagr_pct": 45.9,
+        "maxdd_pct": 15.87,
+        "calmar": 2.89,
+        "sharpe": 2.03,
+        "sortino": 2.21,
+        "ulcer": 6.09,
+        "maxuw_months": 18.8,
+        "cvar95_daily_pct": -2.08,
+        "cvar99_daily_pct": -3.27,
+        "yearly": {
+          "2018": {
+            "ret_pct": 22.98,
+            "maxdd_pct": 9.23
+          },
+          "2019": {
+            "ret_pct": 26.46,
+            "maxdd_pct": 6.88
+          },
+          "2020": {
+            "ret_pct": 161.59,
+            "maxdd_pct": 13.72
+          },
+          "2021": {
+            "ret_pct": 35.16,
+            "maxdd_pct": 10.48
+          },
+          "2022": {
+            "ret_pct": -2.54,
+            "maxdd_pct": 10.73
+          },
+          "2023": {
+            "ret_pct": 50.0,
+            "maxdd_pct": 8.33
+          },
+          "2024": {
+            "ret_pct": 72.6,
+            "maxdd_pct": 10.54
+          },
+          "2025": {
+            "ret_pct": 34.88,
+            "maxdd_pct": 10.88
+          },
+          "2026": {
+            "ret_pct": 55.58,
+            "maxdd_pct": 13.83
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-04",
+            "recovery_date": "2025-07-15",
+            "dd_pct": 15.87,
+            "duration_bars": 211,
+            "to_trough_bars": 109
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2022-04-25",
+            "recovery_date": "2023-06-05",
+            "dd_pct": 14.2,
+            "duration_bars": 574,
+            "to_trough_bars": 168
+          },
+          {
+            "peak_date": "2026-06-04",
+            "trough_date": "2026-08-02",
+            "recovery_date": "未修复(截至期末)",
+            "dd_pct": 13.83,
+            "duration_bars": 184,
+            "to_trough_bars": 59
+          }
+        ],
+        "rebal_count": 8,
+        "corr_full": 0.012,
+        "corr_2020_q1": -0.143,
+        "corr_2022_bear": -0.159,
+        "corr_2025": 0.001
+      },
+      "yield": {
+        "start_date": "2018-01-02",
+        "end_date": "2026-12-07",
+        "years": 8.93,
+        "ret_pct": 3389.25,
+        "cagr_pct": 48.88,
+        "maxdd_pct": 16.55,
+        "calmar": 2.95,
+        "sharpe": 2.13,
+        "sortino": 2.34,
+        "ulcer": 5.48,
+        "maxuw_months": 10.9,
+        "cvar95_daily_pct": -2.07,
+        "cvar99_daily_pct": -3.21,
+        "yearly": {
+          "2018": {
+            "ret_pct": 25.49,
+            "maxdd_pct": 9.05
+          },
+          "2019": {
+            "ret_pct": 29.01,
+            "maxdd_pct": 6.66
+          },
+          "2020": {
+            "ret_pct": 166.41,
+            "maxdd_pct": 13.55
+          },
+          "2021": {
+            "ret_pct": 36.54,
+            "maxdd_pct": 10.41
+          },
+          "2022": {
+            "ret_pct": 3.16,
+            "maxdd_pct": 7.61
+          },
+          "2023": {
+            "ret_pct": 55.04,
+            "maxdd_pct": 8.3
+          },
+          "2024": {
+            "ret_pct": 74.1,
+            "maxdd_pct": 10.21
+          },
+          "2025": {
+            "ret_pct": 33.69,
+            "maxdd_pct": 11.68
+          },
+          "2026": {
+            "ret_pct": 59.16,
+            "maxdd_pct": 13.28
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-08",
+            "recovery_date": "2025-07-14",
+            "dd_pct": 16.55,
+            "duration_bars": 210,
+            "to_trough_bars": 113
+          },
+          {
+            "peak_date": "2020-02-19",
+            "trough_date": "2020-03-09",
+            "recovery_date": "2020-05-29",
+            "dd_pct": 13.55,
+            "duration_bars": 100,
+            "to_trough_bars": 19
+          },
+          {
+            "peak_date": "2026-06-04",
+            "trough_date": "2026-08-02",
+            "recovery_date": "2026-09-21",
+            "dd_pct": 13.28,
+            "duration_bars": 109,
+            "to_trough_bars": 59
+          }
+        ],
+        "rebal_count": 9,
+        "corr_full": 0.012,
+        "corr_2020_q1": -0.143,
+        "corr_2022_bear": -0.158,
+        "corr_2025": 0.001
+      },
+      "stress": {
+        "start_date": "2018-01-02",
+        "end_date": "2026-12-07",
+        "years": 8.93,
+        "ret_pct": 1683.55,
+        "cagr_pct": 38.1,
+        "maxdd_pct": 17.96,
+        "calmar": 2.12,
+        "sharpe": 1.77,
+        "sortino": 1.9,
+        "ulcer": 6.92,
+        "maxuw_months": 19.1,
+        "cvar95_daily_pct": -2.1,
+        "cvar99_daily_pct": -3.27,
+        "yearly": {
+          "2018": {
+            "ret_pct": 17.93,
+            "maxdd_pct": 9.5
+          },
+          "2019": {
+            "ret_pct": 19.56,
+            "maxdd_pct": 7.41
+          },
+          "2020": {
+            "ret_pct": 147.93,
+            "maxdd_pct": 13.13
+          },
+          "2021": {
+            "ret_pct": 30.63,
+            "maxdd_pct": 10.7
+          },
+          "2022": {
+            "ret_pct": -3.93,
+            "maxdd_pct": 10.41
+          },
+          "2023": {
+            "ret_pct": 39.48,
+            "maxdd_pct": 8.74
+          },
+          "2024": {
+            "ret_pct": 60.89,
+            "maxdd_pct": 10.87
+          },
+          "2025": {
+            "ret_pct": 23.46,
+            "maxdd_pct": 12.76
+          },
+          "2026": {
+            "ret_pct": 46.72,
+            "maxdd_pct": 14.15
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-08",
+            "recovery_date": "2025-07-17",
+            "dd_pct": 17.96,
+            "duration_bars": 213,
+            "to_trough_bars": 113
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2022-04-25",
+            "recovery_date": "2023-06-12",
+            "dd_pct": 15.12,
+            "duration_bars": 581,
+            "to_trough_bars": 168
+          },
+          {
+            "peak_date": "2026-06-04",
+            "trough_date": "2026-08-02",
+            "recovery_date": "未修复(截至期末)",
+            "dd_pct": 14.15,
+            "duration_bars": 184,
+            "to_trough_bars": 59
+          }
+        ],
+        "rebal_count": 9,
+        "corr_full": 0.011,
+        "corr_2020_q1": -0.153,
+        "corr_2022_bear": -0.173,
+        "corr_2025": 0.006
+      }
+    },
+    "UPG_BOTH_Q4POOL": {
+      "label": "双线冠军合体 × 2026-Q4新34池",
+      "pure": {
+        "start_date": "2018-01-02",
+        "end_date": "2026-12-07",
+        "years": 8.93,
+        "ret_pct": 1839.04,
+        "cagr_pct": 39.4,
+        "maxdd_pct": 19.62,
+        "calmar": 2.01,
+        "sharpe": 1.79,
+        "sortino": 1.93,
+        "ulcer": 6.41,
+        "maxuw_months": 18.7,
+        "cvar95_daily_pct": -2.14,
+        "cvar99_daily_pct": -3.25,
+        "yearly": {
+          "2018": {
+            "ret_pct": 23.37,
+            "maxdd_pct": 9.23
+          },
+          "2019": {
+            "ret_pct": 21.4,
+            "maxdd_pct": 10.86
+          },
+          "2020": {
+            "ret_pct": 135.34,
+            "maxdd_pct": 13.23
+          },
+          "2021": {
+            "ret_pct": 46.33,
+            "maxdd_pct": 10.58
+          },
+          "2022": {
+            "ret_pct": -0.68,
+            "maxdd_pct": 9.45
+          },
+          "2023": {
+            "ret_pct": 44.65,
+            "maxdd_pct": 8.94
+          },
+          "2024": {
+            "ret_pct": 54.51,
+            "maxdd_pct": 10.07
+          },
+          "2025": {
+            "ret_pct": 15.13,
+            "maxdd_pct": 15.21
+          },
+          "2026": {
+            "ret_pct": 47.11,
+            "maxdd_pct": 11.86
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-08",
+            "recovery_date": "2025-10-03",
+            "dd_pct": 19.62,
+            "duration_bars": 291,
+            "to_trough_bars": 113
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2022-04-25",
+            "recovery_date": "2023-06-01",
+            "dd_pct": 14.13,
+            "duration_bars": 570,
+            "to_trough_bars": 168
+          },
+          {
+            "peak_date": "2020-02-19",
+            "trough_date": "2020-03-09",
+            "recovery_date": "2020-04-20",
+            "dd_pct": 13.23,
+            "duration_bars": 61,
+            "to_trough_bars": 19
+          }
+        ],
+        "rebal_count": 10,
+        "corr_full": 0.013,
+        "corr_2020_q1": -0.18,
+        "corr_2022_bear": -0.159,
+        "corr_2025": 0.073
+      },
+      "yield": {
+        "start_date": "2018-01-02",
+        "end_date": "2026-12-07",
+        "years": 8.93,
+        "ret_pct": 2228.64,
+        "cagr_pct": 42.29,
+        "maxdd_pct": 19.29,
+        "calmar": 2.19,
+        "sharpe": 1.9,
+        "sortino": 2.03,
+        "ulcer": 5.94,
+        "maxuw_months": 11.2,
+        "cvar95_daily_pct": -2.15,
+        "cvar99_daily_pct": -3.29,
+        "yearly": {
+          "2018": {
+            "ret_pct": 25.87,
+            "maxdd_pct": 9.05
+          },
+          "2019": {
+            "ret_pct": 23.85,
+            "maxdd_pct": 10.52
+          },
+          "2020": {
+            "ret_pct": 141.33,
+            "maxdd_pct": 13.05
+          },
+          "2021": {
+            "ret_pct": 46.93,
+            "maxdd_pct": 10.54
+          },
+          "2022": {
+            "ret_pct": 2.96,
+            "maxdd_pct": 8.24
+          },
+          "2023": {
+            "ret_pct": 48.62,
+            "maxdd_pct": 8.55
+          },
+          "2024": {
+            "ret_pct": 58.04,
+            "maxdd_pct": 10.32
+          },
+          "2025": {
+            "ret_pct": 16.08,
+            "maxdd_pct": 14.95
+          },
+          "2026": {
+            "ret_pct": 50.07,
+            "maxdd_pct": 12.11
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-08",
+            "recovery_date": "2025-09-12",
+            "dd_pct": 19.29,
+            "duration_bars": 270,
+            "to_trough_bars": 113
+          },
+          {
+            "peak_date": "2020-02-19",
+            "trough_date": "2020-03-09",
+            "recovery_date": "2020-04-20",
+            "dd_pct": 13.05,
+            "duration_bars": 61,
+            "to_trough_bars": 19
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2022-04-25",
+            "recovery_date": "2022-06-16",
+            "dd_pct": 13.04,
+            "duration_bars": 220,
+            "to_trough_bars": 168
+          }
+        ],
+        "rebal_count": 10,
+        "corr_full": 0.013,
+        "corr_2020_q1": -0.18,
+        "corr_2022_bear": -0.158,
+        "corr_2025": 0.073
+      },
+      "stress": {
+        "start_date": "2018-01-02",
+        "end_date": "2026-12-07",
+        "years": 8.93,
+        "ret_pct": 934.82,
+        "cagr_pct": 29.93,
+        "maxdd_pct": 21.34,
+        "calmar": 1.4,
+        "sharpe": 1.47,
+        "sortino": 1.54,
+        "ulcer": 7.97,
+        "maxuw_months": 20.1,
+        "cvar95_daily_pct": -2.13,
+        "cvar99_daily_pct": -3.22,
+        "yearly": {
+          "2018": {
+            "ret_pct": 18.44,
+            "maxdd_pct": 9.5
+          },
+          "2019": {
+            "ret_pct": 17.14,
+            "maxdd_pct": 10.31
+          },
+          "2020": {
+            "ret_pct": 116.73,
+            "maxdd_pct": 13.83
+          },
+          "2021": {
+            "ret_pct": 34.14,
+            "maxdd_pct": 11.15
+          },
+          "2022": {
+            "ret_pct": -5.8,
+            "maxdd_pct": 11.28
+          },
+          "2023": {
+            "ret_pct": 38.42,
+            "maxdd_pct": 9.07
+          },
+          "2024": {
+            "ret_pct": 44.96,
+            "maxdd_pct": 10.95
+          },
+          "2025": {
+            "ret_pct": 3.88,
+            "maxdd_pct": 16.7
+          },
+          "2026": {
+            "ret_pct": 30.66,
+            "maxdd_pct": 11.41
+          }
+        },
+        "top3_drawdowns": [
+          {
+            "peak_date": "2024-12-16",
+            "trough_date": "2025-04-08",
+            "recovery_date": "2025-10-28",
+            "dd_pct": 21.34,
+            "duration_bars": 316,
+            "to_trough_bars": 113
+          },
+          {
+            "peak_date": "2021-11-08",
+            "trough_date": "2023-04-26",
+            "recovery_date": "2023-07-13",
+            "dd_pct": 16.35,
+            "duration_bars": 612,
+            "to_trough_bars": 534
+          },
+          {
+            "peak_date": "2020-02-19",
+            "trough_date": "2020-03-09",
+            "recovery_date": "2020-04-29",
+            "dd_pct": 13.83,
+            "duration_bars": 70,
+            "to_trough_bars": 19
+          }
+        ],
+        "rebal_count": 8,
+        "corr_full": 0.012,
+        "corr_2020_q1": -0.187,
+        "corr_2022_bear": -0.173,
+        "corr_2025": 0.07
+      }
+    }
+  },
+  "joint_boot": {
+    "BASE_BOTH": {
+      "boot_5y": {
+        "med_cagr": 35.11,
+        "p50_dd": 18.82,
+        "p90_dd": 26.26,
+        "p95_dd": 29.06,
+        "p99_dd": 34.7,
+        "p_ge_35": 0.8,
+        "p_ge_40": 0.3,
+        "med_calmar": 1.87
+      },
+      "boot_8y": {
+        "med_cagr": 44.75,
+        "p50_dd": 18.27,
+        "p90_dd": 25.77,
+        "p95_dd": 27.95,
+        "p99_dd": 32.99,
+        "p_ge_35": 0.5,
+        "p_ge_40": 0.1,
+        "med_calmar": 2.45
+      }
+    },
+    "UPG_CRYPTO_ONLY": {
+      "boot_5y": {
+        "med_cagr": 36.74,
+        "p50_dd": 18.04,
+        "p90_dd": 25.17,
+        "p95_dd": 27.99,
+        "p99_dd": 32.98,
+        "p_ge_35": 0.5,
+        "p_ge_40": 0.1,
+        "med_calmar": 2.04
+      },
+      "boot_8y": {
+        "med_cagr": 43.47,
+        "p50_dd": 17.64,
+        "p90_dd": 24.39,
+        "p95_dd": 26.71,
+        "p99_dd": 31.27,
+        "p_ge_35": 0.3,
+        "p_ge_40": 0.1,
+        "med_calmar": 2.46
+      }
+    },
+    "UPG_US_ONLY": {
+      "boot_5y": {
+        "med_cagr": 36.73,
+        "p50_dd": 18.38,
+        "p90_dd": 25.76,
+        "p95_dd": 27.89,
+        "p99_dd": 33.53,
+        "p_ge_35": 0.7,
+        "p_ge_40": 0.1,
+        "med_calmar": 2.0
+      },
+      "boot_8y": {
+        "med_cagr": 45.17,
+        "p50_dd": 18.2,
+        "p90_dd": 25.52,
+        "p95_dd": 27.78,
+        "p99_dd": 32.42,
+        "p_ge_35": 0.6,
+        "p_ge_40": 0.2,
+        "med_calmar": 2.48
+      }
+    },
+    "UPG_BOTH_MILD": {
+      "boot_5y": {
+        "med_cagr": 36.37,
+        "p50_dd": 17.68,
+        "p90_dd": 24.9,
+        "p95_dd": 27.31,
+        "p99_dd": 32.29,
+        "p_ge_35": 0.5,
+        "p_ge_40": 0.1,
+        "med_calmar": 2.06
+      },
+      "boot_8y": {
+        "med_cagr": 44.41,
+        "p50_dd": 17.21,
+        "p90_dd": 23.81,
+        "p95_dd": 26.2,
+        "p99_dd": 30.41,
+        "p_ge_35": 0.2,
+        "p_ge_40": 0.1,
+        "med_calmar": 2.58
+      }
+    },
+    "UPG_BOTH_STRONG": {
+      "boot_5y": {
+        "med_cagr": 37.72,
+        "p50_dd": 17.31,
+        "p90_dd": 24.33,
+        "p95_dd": 26.66,
+        "p99_dd": 31.46,
+        "p_ge_35": 0.4,
+        "p_ge_40": 0.1,
+        "med_calmar": 2.18
+      },
+      "boot_8y": {
+        "med_cagr": 45.65,
+        "p50_dd": 17.31,
+        "p90_dd": 23.84,
+        "p95_dd": 26.16,
+        "p99_dd": 30.69,
+        "p_ge_35": 0.3,
+        "p_ge_40": 0.1,
+        "med_calmar": 2.64
+      }
+    },
+    "UPG_BOTH_Q4POOL": {
+      "boot_5y": {
+        "med_cagr": 33.13,
+        "p50_dd": 18.49,
+        "p90_dd": 26.32,
+        "p95_dd": 29.1,
+        "p99_dd": 35.18,
+        "p_ge_35": 1.1,
+        "p_ge_40": 0.4,
+        "med_calmar": 1.79
+      },
+      "boot_8y": {
+        "med_cagr": 39.05,
+        "p50_dd": 18.24,
+        "p90_dd": 25.46,
+        "p95_dd": 27.81,
+        "p99_dd": 32.83,
+        "p_ge_35": 0.5,
+        "p_ge_40": 0.1,
+        "med_calmar": 2.14
+      }
+    }
+  },
+  "q4_pool_comparison": {
+    "OLD34_BASE_10Y": {
+      "start_date": "2017-01-03",
+      "end_date": "2026-12-07",
+      "years": 9.9,
+      "ret_pct": 1528.0,
+      "cagr_pct": 32.53,
+      "maxdd_pct": 23.33,
+      "calmar": 1.39,
+      "sharpe": 1.38,
+      "sortino": 1.33,
+      "ulcer": 10.97,
+      "maxuw_months": 19.5,
+      "cvar95_daily_pct": -3.13,
+      "cvar99_daily_pct": -4.94,
+      "yearly": {
+        "2017": {
+          "ret_pct": 29.55,
+          "maxdd_pct": 11.78
+        },
+        "2018": {
+          "ret_pct": 3.54,
+          "maxdd_pct": 18.68
+        },
+        "2019": {
+          "ret_pct": 16.95,
+          "maxdd_pct": 13.51
+        },
+        "2020": {
+          "ret_pct": 95.34,
+          "maxdd_pct": 22.53
+        },
+        "2021": {
+          "ret_pct": 46.1,
+          "maxdd_pct": 11.12
+        },
+        "2022": {
+          "ret_pct": -11.89,
+          "maxdd_pct": 13.3
+        },
+        "2023": {
+          "ret_pct": 29.47,
+          "maxdd_pct": 15.5
+        },
+        "2024": {
+          "ret_pct": 59.2,
+          "maxdd_pct": 15.3
+        },
+        "2025": {
+          "ret_pct": 30.89,
+          "maxdd_pct": 14.89
+        },
+        "2026": {
+          "ret_pct": 52.96,
+          "maxdd_pct": 23.33
+        }
+      },
+      "top3_drawdowns": [
+        {
+          "peak_date": "2026-06-04",
+          "trough_date": "2026-11-20",
+          "recovery_date": "未修复(截至期末)",
+          "dd_pct": 23.33,
+          "duration_bars": 128,
+          "to_trough_bars": 118
+        },
+        {
+          "peak_date": "2021-11-19",
+          "trough_date": "2023-02-21",
+          "recovery_date": "2023-07-13",
+          "dd_pct": 23.03,
+          "duration_bars": 411,
+          "to_trough_bars": 313
+        },
+        {
+          "peak_date": "2020-02-19",
+          "trough_date": "2020-03-23",
+          "recovery_date": "2020-07-02",
+          "dd_pct": 22.53,
+          "duration_bars": 94,
+          "to_trough_bars": 23
+        }
+      ],
+      "code": "US_BASE",
+      "group": "基准",
+      "label": "美股现网 ef3b079",
+      "trades": 206,
+      "win_rate_pct": 44.7,
+      "profit_factor": 2.66,
+      "trips": 0,
+      "max_consec_losses": 10,
+      "core_rebal_cnt": 351,
+      "blocked_by_sector": 0,
+      "avg_entry_risk_pct": 1.5,
+      "avg_qqq_pct": 39.2,
+      "avg_sat_pct": 37.7,
+      "avg_idle_cash_pct": 23.1,
+      "lookahead_violations": 0
+    },
+    "Q4NEW34_BASE_10Y": {
+      "start_date": "2017-01-03",
+      "end_date": "2026-12-07",
+      "years": 9.9,
+      "ret_pct": 908.61,
+      "cagr_pct": 26.28,
+      "maxdd_pct": 23.78,
+      "calmar": 1.11,
+      "sharpe": 1.15,
+      "sortino": 1.1,
+      "ulcer": 11.22,
+      "maxuw_months": 19.5,
+      "cvar95_daily_pct": -3.21,
+      "cvar99_daily_pct": -5.03,
+      "yearly": {
+        "2017": {
+          "ret_pct": 31.92,
+          "maxdd_pct": 10.17
+        },
+        "2018": {
+          "ret_pct": 4.08,
+          "maxdd_pct": 18.68
+        },
+        "2019": {
+          "ret_pct": 17.73,
+          "maxdd_pct": 11.8
+        },
+        "2020": {
+          "ret_pct": 82.57,
+          "maxdd_pct": 22.58
+        },
+        "2021": {
+          "ret_pct": 57.46,
+          "maxdd_pct": 11.11
+        },
+        "2022": {
+          "ret_pct": -11.89,
+          "maxdd_pct": 13.3
+        },
+        "2023": {
+          "ret_pct": 25.1,
+          "maxdd_pct": 16.55
+        },
+        "2024": {
+          "ret_pct": 39.77,
+          "maxdd_pct": 15.96
+        },
+        "2025": {
+          "ret_pct": 1.34,
+          "maxdd_pct": 18.4
+        },
+        "2026": {
+          "ret_pct": 39.02,
+          "maxdd_pct": 22.87
+        }
+      },
+      "top3_drawdowns": [
+        {
+          "peak_date": "2021-11-19",
+          "trough_date": "2023-02-21",
+          "recovery_date": "2023-07-13",
+          "dd_pct": 23.78,
+          "duration_bars": 411,
+          "to_trough_bars": 313
+        },
+        {
+          "peak_date": "2026-06-03",
+          "trough_date": "2026-11-20",
+          "recovery_date": "未修复(截至期末)",
+          "dd_pct": 22.87,
+          "duration_bars": 129,
+          "to_trough_bars": 119
+        },
+        {
+          "peak_date": "2020-02-19",
+          "trough_date": "2020-03-23",
+          "recovery_date": "2020-05-18",
+          "dd_pct": 22.58,
+          "duration_bars": 62,
+          "to_trough_bars": 23
+        }
+      ],
+      "code": "US_BASE",
+      "group": "基准",
+      "label": "美股现网 ef3b079",
+      "trades": 239,
+      "win_rate_pct": 41.4,
+      "profit_factor": 1.88,
+      "trips": 0,
+      "max_consec_losses": 7,
+      "core_rebal_cnt": 376,
+      "blocked_by_sector": 0,
+      "avg_entry_risk_pct": 1.5,
+      "avg_qqq_pct": 37.7,
+      "avg_sat_pct": 39.5,
+      "avg_idle_cash_pct": 22.8,
+      "lookahead_violations": 0
+    },
+    "OLD34_U1U4_10Y": {
+      "start_date": "2017-01-03",
+      "end_date": "2026-12-07",
+      "years": 9.9,
+      "ret_pct": 1795.91,
+      "cagr_pct": 34.59,
+      "maxdd_pct": 23.5,
+      "calmar": 1.47,
+      "sharpe": 1.47,
+      "sortino": 1.43,
+      "ulcer": 10.82,
+      "maxuw_months": 18.7,
+      "cvar95_daily_pct": -3.02,
+      "cvar99_daily_pct": -4.79,
+      "yearly": {
+        "2017": {
+          "ret_pct": 25.83,
+          "maxdd_pct": 10.38
+        },
+        "2018": {
+          "ret_pct": 3.44,
+          "maxdd_pct": 18.12
+        },
+        "2019": {
+          "ret_pct": 15.65,
+          "maxdd_pct": 11.2
+        },
+        "2020": {
+          "ret_pct": 121.03,
+          "maxdd_pct": 22.66
+        },
+        "2021": {
+          "ret_pct": 50.2,
+          "maxdd_pct": 11.36
+        },
+        "2022": {
+          "ret_pct": -11.83,
+          "maxdd_pct": 12.82
+        },
+        "2023": {
+          "ret_pct": 34.04,
+          "maxdd_pct": 13.8
+        },
+        "2024": {
+          "ret_pct": 64.41,
+          "maxdd_pct": 14.57
+        },
+        "2025": {
+          "ret_pct": 26.05,
+          "maxdd_pct": 15.57
+        },
+        "2026": {
+          "ret_pct": 54.91,
+          "maxdd_pct": 23.0
+        }
+      },
+      "top3_drawdowns": [
+        {
+          "peak_date": "2021-11-19",
+          "trough_date": "2023-02-21",
+          "recovery_date": "2023-06-15",
+          "dd_pct": 23.5,
+          "duration_bars": 393,
+          "to_trough_bars": 313
+        },
+        {
+          "peak_date": "2026-06-04",
+          "trough_date": "2026-11-20",
+          "recovery_date": "未修复(截至期末)",
+          "dd_pct": 23.0,
+          "duration_bars": 128,
+          "to_trough_bars": 118
+        },
+        {
+          "peak_date": "2020-02-19",
+          "trough_date": "2020-03-23",
+          "recovery_date": "2020-07-01",
+          "dd_pct": 22.66,
+          "duration_bars": 93,
+          "to_trough_bars": 23
+        }
+      ],
+      "code": "US_U1_U4",
+      "group": "升级",
+      "label": "美股 COMBO_U1_U4 (SECSCALE_80 + RS_STRONG)",
+      "trades": 205,
+      "win_rate_pct": 44.9,
+      "profit_factor": 2.87,
+      "trips": 0,
+      "max_consec_losses": 10,
+      "core_rebal_cnt": 358,
+      "blocked_by_sector": 0,
+      "avg_entry_risk_pct": 1.317,
+      "avg_qqq_pct": 43.0,
+      "avg_sat_pct": 33.9,
+      "avg_idle_cash_pct": 23.0,
+      "lookahead_violations": 0
+    },
+    "Q4NEW34_U1U4_10Y": {
+      "start_date": "2017-01-03",
+      "end_date": "2026-12-07",
+      "years": 9.9,
+      "ret_pct": 879.28,
+      "cagr_pct": 25.91,
+      "maxdd_pct": 24.5,
+      "calmar": 1.06,
+      "sharpe": 1.16,
+      "sortino": 1.11,
+      "ulcer": 11.17,
+      "maxuw_months": 19.5,
+      "cvar95_daily_pct": -3.13,
+      "cvar99_daily_pct": -4.88,
+      "yearly": {
+        "2017": {
+          "ret_pct": 28.92,
+          "maxdd_pct": 8.32
+        },
+        "2018": {
+          "ret_pct": 4.01,
+          "maxdd_pct": 18.12
+        },
+        "2019": {
+          "ret_pct": 8.54,
+          "maxdd_pct": 10.49
+        },
+        "2020": {
+          "ret_pct": 83.88,
+          "maxdd_pct": 22.71
+        },
+        "2021": {
+          "ret_pct": 63.58,
+          "maxdd_pct": 11.35
+        },
+        "2022": {
+          "ret_pct": -11.83,
+          "maxdd_pct": 12.82
+        },
+        "2023": {
+          "ret_pct": 29.39,
+          "maxdd_pct": 14.69
+        },
+        "2024": {
+          "ret_pct": 40.24,
+          "maxdd_pct": 14.51
+        },
+        "2025": {
+          "ret_pct": 0.49,
+          "maxdd_pct": 18.87
+        },
+        "2026": {
+          "ret_pct": 39.14,
+          "maxdd_pct": 22.1
+        }
+      },
+      "top3_drawdowns": [
+        {
+          "peak_date": "2021-11-19",
+          "trough_date": "2023-02-21",
+          "recovery_date": "2023-07-12",
+          "dd_pct": 24.5,
+          "duration_bars": 410,
+          "to_trough_bars": 313
+        },
+        {
+          "peak_date": "2020-02-19",
+          "trough_date": "2020-03-23",
+          "recovery_date": "2020-05-18",
+          "dd_pct": 22.71,
+          "duration_bars": 62,
+          "to_trough_bars": 23
+        },
+        {
+          "peak_date": "2026-06-04",
+          "trough_date": "2026-11-20",
+          "recovery_date": "未修复(截至期末)",
+          "dd_pct": 22.1,
+          "duration_bars": 128,
+          "to_trough_bars": 118
+        }
+      ],
+      "code": "US_U1_U4",
+      "group": "升级",
+      "label": "美股 COMBO_U1_U4 (SECSCALE_80 + RS_STRONG)",
+      "trades": 239,
+      "win_rate_pct": 41.4,
+      "profit_factor": 1.9,
+      "trips": 0,
+      "max_consec_losses": 7,
+      "core_rebal_cnt": 395,
+      "blocked_by_sector": 0,
+      "avg_entry_risk_pct": 1.368,
+      "avg_qqq_pct": 41.5,
+      "avg_sat_pct": 35.7,
+      "avg_idle_cash_pct": 22.8,
+      "lookahead_violations": 0
+    },
+    "OLD34_BASE_STRESS10Y": {
+      "start_date": "2017-01-03",
+      "end_date": "2026-12-07",
+      "years": 9.9,
+      "ret_pct": 740.52,
+      "cagr_pct": 23.98,
+      "maxdd_pct": 25.59,
+      "calmar": 0.94,
+      "sharpe": 1.1,
+      "sortino": 1.05,
+      "ulcer": 12.19,
+      "maxuw_months": 25.8,
+      "cvar95_daily_pct": -3.12,
+      "cvar99_daily_pct": -4.89,
+      "yearly": {
+        "2017": {
+          "ret_pct": 23.55,
+          "maxdd_pct": 13.72
+        },
+        "2018": {
+          "ret_pct": -1.31,
+          "maxdd_pct": 19.2
+        },
+        "2019": {
+          "ret_pct": 11.45,
+          "maxdd_pct": 12.8
+        },
+        "2020": {
+          "ret_pct": 74.85,
+          "maxdd_pct": 22.73
+        },
+        "2021": {
+          "ret_pct": 33.71,
+          "maxdd_pct": 12.22
+        },
+        "2022": {
+          "ret_pct": -12.98,
+          "maxdd_pct": 14.34
+        },
+        "2023": {
+          "ret_pct": 21.37,
+          "maxdd_pct": 17.15
+        },
+        "2024": {
+          "ret_pct": 50.33,
+          "maxdd_pct": 15.69
+        },
+        "2025": {
+          "ret_pct": 22.08,
+          "maxdd_pct": 15.1
+        },
+        "2026": {
+          "ret_pct": 36.5,
+          "maxdd_pct": 24.05
+        }
+      },
+      "top3_drawdowns": [
+        {
+          "peak_date": "2021-11-19",
+          "trough_date": "2023-03-10",
+          "recovery_date": "2024-01-19",
+          "dd_pct": 25.59,
+          "duration_bars": 542,
+          "to_trough_bars": 326
+        },
+        {
+          "peak_date": "2026-06-03",
+          "trough_date": "2026-11-20",
+          "recovery_date": "未修复(截至期末)",
+          "dd_pct": 24.05,
+          "duration_bars": 129,
+          "to_trough_bars": 119
+        },
+        {
+          "peak_date": "2020-02-19",
+          "trough_date": "2020-03-23",
+          "recovery_date": "2020-07-06",
+          "dd_pct": 22.73,
+          "duration_bars": 95,
+          "to_trough_bars": 23
+        }
+      ],
+      "code": "US_BASE",
+      "group": "基准",
+      "label": "美股现网 ef3b079",
+      "trades": 206,
+      "win_rate_pct": 42.7,
+      "profit_factor": 2.25,
+      "trips": 0,
+      "max_consec_losses": 13,
+      "core_rebal_cnt": 370,
+      "blocked_by_sector": 0,
+      "avg_entry_risk_pct": 1.5,
+      "avg_qqq_pct": 41.0,
+      "avg_sat_pct": 35.4,
+      "avg_idle_cash_pct": 23.6,
+      "lookahead_violations": 0
+    },
+    "Q4NEW34_BASE_STRESS10Y": {
+      "start_date": "2017-01-03",
+      "end_date": "2026-12-07",
+      "years": 9.9,
+      "ret_pct": 381.17,
+      "cagr_pct": 17.19,
+      "maxdd_pct": 26.37,
+      "calmar": 0.65,
+      "sharpe": 0.84,
+      "sortino": 0.79,
+      "ulcer": 12.72,
+      "maxuw_months": 25.9,
+      "cvar95_daily_pct": -3.16,
+      "cvar99_daily_pct": -4.94,
+      "yearly": {
+        "2017": {
+          "ret_pct": 25.91,
+          "maxdd_pct": 12.07
+        },
+        "2018": {
+          "ret_pct": -0.4,
+          "maxdd_pct": 19.2
+        },
+        "2019": {
+          "ret_pct": 11.09,
+          "maxdd_pct": 10.63
+        },
+        "2020": {
+          "ret_pct": 67.88,
+          "maxdd_pct": 22.79
+        },
+        "2021": {
+          "ret_pct": 44.63,
+          "maxdd_pct": 12.21
+        },
+        "2022": {
+          "ret_pct": -12.98,
+          "maxdd_pct": 14.34
+        },
+        "2023": {
+          "ret_pct": 17.78,
+          "maxdd_pct": 17.93
+        },
+        "2024": {
+          "ret_pct": 25.04,
+          "maxdd_pct": 16.73
+        },
+        "2025": {
+          "ret_pct": -5.09,
+          "maxdd_pct": 19.03
+        },
+        "2026": {
+          "ret_pct": 16.96,
+          "maxdd_pct": 23.59
+        }
+      },
+      "top3_drawdowns": [
+        {
+          "peak_date": "2021-11-19",
+          "trough_date": "2023-03-10",
+          "recovery_date": "2024-01-24",
+          "dd_pct": 26.37,
+          "duration_bars": 545,
+          "to_trough_bars": 326
+        },
+        {
+          "peak_date": "2026-06-03",
+          "trough_date": "2026-11-20",
+          "recovery_date": "未修复(截至期末)",
+          "dd_pct": 23.59,
+          "duration_bars": 129,
+          "to_trough_bars": 119
+        },
+        {
+          "peak_date": "2025-11-03",
+          "trough_date": "2026-03-30",
+          "recovery_date": "2026-05-08",
+          "dd_pct": 23.07,
+          "duration_bars": 128,
+          "to_trough_bars": 100
+        }
+      ],
+      "code": "US_BASE",
+      "group": "基准",
+      "label": "美股现网 ef3b079",
+      "trades": 239,
+      "win_rate_pct": 38.9,
+      "profit_factor": 1.57,
+      "trips": 0,
+      "max_consec_losses": 14,
+      "core_rebal_cnt": 394,
+      "blocked_by_sector": 0,
+      "avg_entry_risk_pct": 1.5,
+      "avg_qqq_pct": 40.0,
+      "avg_sat_pct": 36.1,
+      "avg_idle_cash_pct": 23.9,
+      "lookahead_violations": 0
+    },
+    "Q4NEW34_U1U4_STRESS10Y": {
+      "start_date": "2017-01-03",
+      "end_date": "2026-12-07",
+      "years": 9.9,
+      "ret_pct": 421.09,
+      "cagr_pct": 18.14,
+      "maxdd_pct": 26.6,
+      "calmar": 0.68,
+      "sharpe": 0.9,
+      "sortino": 0.84,
+      "ulcer": 12.57,
+      "maxuw_months": 19.7,
+      "cvar95_daily_pct": -3.09,
+      "cvar99_daily_pct": -4.68,
+      "yearly": {
+        "2017": {
+          "ret_pct": 23.79,
+          "maxdd_pct": 9.79
+        },
+        "2018": {
+          "ret_pct": -0.24,
+          "maxdd_pct": 18.61
+        },
+        "2019": {
+          "ret_pct": 7.99,
+          "maxdd_pct": 9.49
+        },
+        "2020": {
+          "ret_pct": 71.34,
+          "maxdd_pct": 22.92
+        },
+        "2021": {
+          "ret_pct": 51.71,
+          "maxdd_pct": 12.27
+        },
+        "2022": {
+          "ret_pct": -12.88,
+          "maxdd_pct": 13.85
+        },
+        "2023": {
+          "ret_pct": 23.39,
+          "maxdd_pct": 16.52
+        },
+        "2024": {
+          "ret_pct": 32.01,
+          "maxdd_pct": 15.17
+        },
+        "2025": {
+          "ret_pct": -10.56,
+          "maxdd_pct": 19.84
+        },
+        "2026": {
+          "ret_pct": 18.43,
+          "maxdd_pct": 22.78
+        }
+      },
+      "top3_drawdowns": [
+        {
+          "peak_date": "2021-11-19",
+          "trough_date": "2023-03-10",
+          "recovery_date": "2023-07-18",
+          "dd_pct": 26.6,
+          "duration_bars": 414,
+          "to_trough_bars": 326
+        },
+        {
+          "peak_date": "2024-12-16",
+          "trough_date": "2026-03-30",
+          "recovery_date": "2026-05-21",
+          "dd_pct": 23.15,
+          "duration_bars": 357,
+          "to_trough_bars": 320
+        },
+        {
+          "peak_date": "2020-02-19",
+          "trough_date": "2020-03-23",
+          "recovery_date": "2020-05-18",
+          "dd_pct": 22.92,
+          "duration_bars": 62,
+          "to_trough_bars": 23
+        }
+      ],
+      "code": "US_U1_U4",
+      "group": "升级",
+      "label": "美股 COMBO_U1_U4 (SECSCALE_80 + RS_STRONG)",
+      "trades": 239,
+      "win_rate_pct": 38.9,
+      "profit_factor": 1.62,
+      "trips": 0,
+      "max_consec_losses": 14,
+      "core_rebal_cnt": 405,
+      "blocked_by_sector": 0,
+      "avg_entry_risk_pct": 1.368,
+      "avg_qqq_pct": 43.1,
+      "avg_sat_pct": 33.4,
+      "avg_idle_cash_pct": 23.5,
+      "lookahead_violations": 0
+    },
+    "OLD34_BASE_2Y": {
+      "start_date": "2025-01-02",
+      "end_date": "2026-12-07",
+      "years": 1.92,
+      "ret_pct": 103.31,
+      "cagr_pct": 44.69,
+      "maxdd_pct": 23.33,
+      "calmar": 1.92,
+      "sharpe": 1.48,
+      "sortino": 1.51,
+      "ulcer": 9.87,
+      "maxuw_months": 6.1,
+      "cvar95_daily_pct": -3.71,
+      "cvar99_daily_pct": -6.37,
+      "yearly": {
+        "2025": {
+          "ret_pct": 32.92,
+          "maxdd_pct": 14.88
+        },
+        "2026": {
+          "ret_pct": 52.96,
+          "maxdd_pct": 23.33
+        }
+      },
+      "top3_drawdowns": [
+        {
+          "peak_date": "2026-06-04",
+          "trough_date": "2026-11-20",
+          "recovery_date": "未修复(截至期末)",
+          "dd_pct": 23.33,
+          "duration_bars": 128,
+          "to_trough_bars": 118
+        },
+        {
+          "peak_date": "2025-02-14",
+          "trough_date": "2025-04-08",
+          "recovery_date": "2025-06-13",
+          "dd_pct": 14.88,
+          "duration_bars": 82,
+          "to_trough_bars": 36
+        },
+        {
+          "peak_date": "2025-11-03",
+          "trough_date": "2026-03-30",
+          "recovery_date": "2026-04-17",
+          "dd_pct": 13.9,
+          "duration_bars": 113,
+          "to_trough_bars": 100
+        }
+      ],
+      "code": "US_BASE",
+      "group": "基准",
+      "label": "美股现网 ef3b079",
+      "trades": 53,
+      "win_rate_pct": 41.5,
+      "profit_factor": 2.59,
+      "trips": 0,
+      "max_consec_losses": 10,
+      "core_rebal_cnt": 90,
+      "blocked_by_sector": 0,
+      "avg_entry_risk_pct": 1.5,
+      "avg_qqq_pct": 36.8,
+      "avg_sat_pct": 44.9,
+      "avg_idle_cash_pct": 18.3,
+      "lookahead_violations": 0
+    },
+    "Q4NEW34_BASE_2Y": {
+      "start_date": "2025-01-02",
+      "end_date": "2026-12-07",
+      "years": 1.92,
+      "ret_pct": 40.92,
+      "cagr_pct": 19.55,
+      "maxdd_pct": 22.87,
+      "calmar": 0.86,
+      "sharpe": 0.8,
+      "sortino": 0.84,
+      "ulcer": 11.49,
+      "maxuw_months": 7.6,
+      "cvar95_daily_pct": -3.58,
+      "cvar99_daily_pct": -6.37,
+      "yearly": {
+        "2025": {
+          "ret_pct": 1.37,
+          "maxdd_pct": 18.4
+        },
+        "2026": {
+          "ret_pct": 39.02,
+          "maxdd_pct": 22.87
+        }
+      },
+      "top3_drawdowns": [
+        {
+          "peak_date": "2026-06-03",
+          "trough_date": "2026-11-20",
+          "recovery_date": "未修复(截至期末)",
+          "dd_pct": 22.87,
+          "duration_bars": 129,
+          "to_trough_bars": 119
+        },
+        {
+          "peak_date": "2025-11-10",
+          "trough_date": "2026-03-30",
+          "recovery_date": "2026-04-30",
+          "dd_pct": 20.72,
+          "duration_bars": 117,
+          "to_trough_bars": 95
+        },
+        {
+          "peak_date": "2025-02-14",
+          "trough_date": "2025-04-08",
+          "recovery_date": "2025-10-06",
+          "dd_pct": 18.4,
+          "duration_bars": 160,
+          "to_trough_bars": 36
+        }
+      ],
+      "code": "US_BASE",
+      "group": "基准",
+      "label": "美股现网 ef3b079",
+      "trades": 63,
+      "win_rate_pct": 36.5,
+      "profit_factor": 1.56,
+      "trips": 0,
+      "max_consec_losses": 7,
+      "core_rebal_cnt": 86,
+      "blocked_by_sector": 0,
+      "avg_entry_risk_pct": 1.5,
+      "avg_qqq_pct": 34.3,
+      "avg_sat_pct": 47.6,
+      "avg_idle_cash_pct": 18.2,
+      "lookahead_violations": 0
+    },
+    "OLD34_U1U4_2Y": {
+      "start_date": "2025-01-02",
+      "end_date": "2026-12-07",
+      "years": 1.92,
+      "ret_pct": 99.57,
+      "cagr_pct": 43.3,
+      "maxdd_pct": 23.0,
+      "calmar": 1.88,
+      "sharpe": 1.49,
+      "sortino": 1.5,
+      "ulcer": 9.56,
+      "maxuw_months": 6.1,
+      "cvar95_daily_pct": -3.62,
+      "cvar99_daily_pct": -6.22,
+      "yearly": {
+        "2025": {
+          "ret_pct": 28.83,
+          "maxdd_pct": 15.57
+        },
+        "2026": {
+          "ret_pct": 54.91,
+          "maxdd_pct": 23.0
+        }
+      },
+      "top3_drawdowns": [
+        {
+          "peak_date": "2026-06-04",
+          "trough_date": "2026-11-20",
+          "recovery_date": "未修复(截至期末)",
+          "dd_pct": 23.0,
+          "duration_bars": 128,
+          "to_trough_bars": 118
+        },
+        {
+          "peak_date": "2025-02-18",
+          "trough_date": "2025-04-08",
+          "recovery_date": "2025-06-24",
+          "dd_pct": 15.57,
+          "duration_bars": 87,
+          "to_trough_bars": 35
+        },
+        {
+          "peak_date": "2025-11-03",
+          "trough_date": "2025-12-17",
+          "recovery_date": "2026-04-14",
+          "dd_pct": 12.01,
+          "duration_bars": 110,
+          "to_trough_bars": 31
+        }
+      ],
+      "code": "US_U1_U4",
+      "group": "升级",
+      "label": "美股 COMBO_U1_U4 (SECSCALE_80 + RS_STRONG)",
+      "trades": 53,
+      "win_rate_pct": 41.5,
+      "profit_factor": 2.61,
+      "trips": 0,
+      "max_consec_losses": 10,
+      "core_rebal_cnt": 88,
+      "blocked_by_sector": 0,
+      "avg_entry_risk_pct": 1.367,
+      "avg_qqq_pct": 40.9,
+      "avg_sat_pct": 40.9,
+      "avg_idle_cash_pct": 18.2,
+      "lookahead_violations": 0
+    },
+    "Q4NEW34_U1U4_2Y": {
+      "start_date": "2025-01-02",
+      "end_date": "2026-12-07",
+      "years": 1.92,
+      "ret_pct": 43.2,
+      "cagr_pct": 20.56,
+      "maxdd_pct": 22.1,
+      "calmar": 0.93,
+      "sharpe": 0.85,
+      "sortino": 0.89,
+      "ulcer": 10.86,
+      "maxuw_months": 7.6,
+      "cvar95_daily_pct": -3.45,
+      "cvar99_daily_pct": -6.0,
+      "yearly": {
+        "2025": {
+          "ret_pct": 2.92,
+          "maxdd_pct": 18.87
+        },
+        "2026": {
+          "ret_pct": 39.14,
+          "maxdd_pct": 22.1
+        }
+      },
+      "top3_drawdowns": [
+        {
+          "peak_date": "2026-06-04",
+          "trough_date": "2026-11-20",
+          "recovery_date": "未修复(截至期末)",
+          "dd_pct": 22.1,
+          "duration_bars": 128,
+          "to_trough_bars": 118
+        },
+        {
+          "peak_date": "2025-02-14",
+          "trough_date": "2025-04-08",
+          "recovery_date": "2025-10-06",
+          "dd_pct": 18.87,
+          "duration_bars": 160,
+          "to_trough_bars": 36
+        },
+        {
+          "peak_date": "2025-11-10",
+          "trough_date": "2026-03-30",
+          "recovery_date": "2026-04-24",
+          "dd_pct": 18.07,
+          "duration_bars": 113,
+          "to_trough_bars": 95
+        }
+      ],
+      "code": "US_U1_U4",
+      "group": "升级",
+      "label": "美股 COMBO_U1_U4 (SECSCALE_80 + RS_STRONG)",
+      "trades": 63,
+      "win_rate_pct": 36.5,
+      "profit_factor": 1.57,
+      "trips": 0,
+      "max_consec_losses": 7,
+      "core_rebal_cnt": 90,
+      "blocked_by_sector": 0,
+      "avg_entry_risk_pct": 1.403,
+      "avg_qqq_pct": 37.3,
+      "avg_sat_pct": 44.7,
+      "avg_idle_cash_pct": 18.0,
+      "lookahead_violations": 0
+    },
+    "Q4NEW34_BASE_27Y": {
+      "start_date": "2000-01-03",
+      "end_date": "2026-12-07",
+      "years": 26.88,
+      "ret_pct": 8141.97,
+      "cagr_pct": 17.84,
+      "maxdd_pct": 29.77,
+      "calmar": 0.6,
+      "sharpe": 0.93,
+      "sortino": 0.84,
+      "ulcer": 13.89,
+      "maxuw_months": 45.3,
+      "cvar95_daily_pct": -2.89,
+      "cvar99_daily_pct": -4.51,
+      "yearly": {
+        "2000": {
+          "ret_pct": 5.8,
+          "maxdd_pct": 29.77
+        },
+        "2001": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2002": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2003": {
+          "ret_pct": 26.33,
+          "maxdd_pct": 9.25
+        },
+        "2004": {
+          "ret_pct": 21.66,
+          "maxdd_pct": 17.02
+        },
+        "2005": {
+          "ret_pct": -0.75,
+          "maxdd_pct": 16.07
+        },
+        "2006": {
+          "ret_pct": 13.69,
+          "maxdd_pct": 12.37
+        },
+        "2007": {
+          "ret_pct": 13.87,
+          "maxdd_pct": 13.19
+        },
+        "2008": {
+          "ret_pct": -11.63,
+          "maxdd_pct": 12.11
+        },
+        "2009": {
+          "ret_pct": 44.47,
+          "maxdd_pct": 7.39
+        },
+        "2010": {
+          "ret_pct": 7.58,
+          "maxdd_pct": 19.66
+        },
+        "2011": {
+          "ret_pct": 0.36,
+          "maxdd_pct": 21.89
+        },
+        "2012": {
+          "ret_pct": -0.2,
+          "maxdd_pct": 14.03
+        },
+        "2013": {
+          "ret_pct": 63.74,
+          "maxdd_pct": 7.08
+        },
+        "2014": {
+          "ret_pct": 8.65,
+          "maxdd_pct": 13.66
+        },
+        "2015": {
+          "ret_pct": 33.78,
+          "maxdd_pct": 10.17
+        },
+        "2016": {
+          "ret_pct": 20.18,
+          "maxdd_pct": 9.63
+        },
+        "2017": {
+          "ret_pct": 31.11,
+          "maxdd_pct": 10.17
+        },
+        "2018": {
+          "ret_pct": 4.08,
+          "maxdd_pct": 18.68
+        },
+        "2019": {
+          "ret_pct": 17.73,
+          "maxdd_pct": 11.8
+        },
+        "2020": {
+          "ret_pct": 82.57,
+          "maxdd_pct": 22.58
+        },
+        "2021": {
+          "ret_pct": 57.46,
+          "maxdd_pct": 11.11
+        },
+        "2022": {
+          "ret_pct": -11.89,
+          "maxdd_pct": 13.3
+        },
+        "2023": {
+          "ret_pct": 25.1,
+          "maxdd_pct": 16.55
+        },
+        "2024": {
+          "ret_pct": 39.77,
+          "maxdd_pct": 15.96
+        },
+        "2025": {
+          "ret_pct": 1.34,
+          "maxdd_pct": 18.4
+        },
+        "2026": {
+          "ret_pct": 39.02,
+          "maxdd_pct": 22.87
+        }
+      },
+      "top3_drawdowns": [
+        {
+          "peak_date": "2000-03-27",
+          "trough_date": "2000-10-12",
+          "recovery_date": "2004-01-12",
+          "dd_pct": 29.77,
+          "duration_bars": 952,
+          "to_trough_bars": 139
+        },
+        {
+          "peak_date": "2007-10-31",
+          "trough_date": "2009-07-08",
+          "recovery_date": "2009-12-02",
+          "dd_pct": 25.14,
+          "duration_bars": 526,
+          "to_trough_bars": 423
+        },
+        {
+          "peak_date": "2021-11-19",
+          "trough_date": "2023-02-21",
+          "recovery_date": "2023-07-13",
+          "dd_pct": 23.78,
+          "duration_bars": 411,
+          "to_trough_bars": 313
+        }
+      ],
+      "code": "US_BASE",
+      "group": "基准",
+      "label": "美股现网 ef3b079",
+      "trades": 483,
+      "win_rate_pct": 42.4,
+      "profit_factor": 1.89,
+      "trips": 0,
+      "max_consec_losses": 8,
+      "core_rebal_cnt": 933,
+      "blocked_by_sector": 0,
+      "avg_entry_risk_pct": 1.5,
+      "avg_qqq_pct": 37.1,
+      "avg_sat_pct": 31.4,
+      "avg_idle_cash_pct": 31.5,
+      "lookahead_violations": 0
+    },
+    "Q4NEW34_U1U4_27Y": {
+      "start_date": "2000-01-03",
+      "end_date": "2026-12-07",
+      "years": 26.88,
+      "ret_pct": 8785.91,
+      "cagr_pct": 18.17,
+      "maxdd_pct": 28.44,
+      "calmar": 0.64,
+      "sharpe": 0.95,
+      "sortino": 0.87,
+      "ulcer": 13.46,
+      "maxuw_months": 45.2,
+      "cvar95_daily_pct": -2.85,
+      "cvar99_daily_pct": -4.44,
+      "yearly": {
+        "2000": {
+          "ret_pct": 12.67,
+          "maxdd_pct": 28.44
+        },
+        "2001": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2002": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2003": {
+          "ret_pct": 26.03,
+          "maxdd_pct": 10.01
+        },
+        "2004": {
+          "ret_pct": 20.38,
+          "maxdd_pct": 16.41
+        },
+        "2005": {
+          "ret_pct": -0.38,
+          "maxdd_pct": 15.2
+        },
+        "2006": {
+          "ret_pct": 13.58,
+          "maxdd_pct": 12.79
+        },
+        "2007": {
+          "ret_pct": 12.47,
+          "maxdd_pct": 12.53
+        },
+        "2008": {
+          "ret_pct": -11.44,
+          "maxdd_pct": 11.92
+        },
+        "2009": {
+          "ret_pct": 35.92,
+          "maxdd_pct": 7.04
+        },
+        "2010": {
+          "ret_pct": 12.47,
+          "maxdd_pct": 19.65
+        },
+        "2011": {
+          "ret_pct": 2.87,
+          "maxdd_pct": 22.57
+        },
+        "2012": {
+          "ret_pct": 3.1,
+          "maxdd_pct": 12.92
+        },
+        "2013": {
+          "ret_pct": 66.93,
+          "maxdd_pct": 7.74
+        },
+        "2014": {
+          "ret_pct": 12.35,
+          "maxdd_pct": 11.94
+        },
+        "2015": {
+          "ret_pct": 28.52,
+          "maxdd_pct": 10.6
+        },
+        "2016": {
+          "ret_pct": 20.39,
+          "maxdd_pct": 8.63
+        },
+        "2017": {
+          "ret_pct": 29.08,
+          "maxdd_pct": 8.32
+        },
+        "2018": {
+          "ret_pct": 4.01,
+          "maxdd_pct": 18.12
+        },
+        "2019": {
+          "ret_pct": 8.54,
+          "maxdd_pct": 10.49
+        },
+        "2020": {
+          "ret_pct": 83.88,
+          "maxdd_pct": 22.71
+        },
+        "2021": {
+          "ret_pct": 63.58,
+          "maxdd_pct": 11.35
+        },
+        "2022": {
+          "ret_pct": -11.83,
+          "maxdd_pct": 12.82
+        },
+        "2023": {
+          "ret_pct": 29.39,
+          "maxdd_pct": 14.69
+        },
+        "2024": {
+          "ret_pct": 40.24,
+          "maxdd_pct": 14.51
+        },
+        "2025": {
+          "ret_pct": 0.49,
+          "maxdd_pct": 18.87
+        },
+        "2026": {
+          "ret_pct": 39.14,
+          "maxdd_pct": 22.1
+        }
+      },
+      "top3_drawdowns": [
+        {
+          "peak_date": "2000-03-27",
+          "trough_date": "2000-10-12",
+          "recovery_date": "2004-01-08",
+          "dd_pct": 28.44,
+          "duration_bars": 950,
+          "to_trough_bars": 139
+        },
+        {
+          "peak_date": "2007-10-23",
+          "trough_date": "2009-07-08",
+          "recovery_date": "2009-12-16",
+          "dd_pct": 25.07,
+          "duration_bars": 542,
+          "to_trough_bars": 429
+        },
+        {
+          "peak_date": "2021-11-19",
+          "trough_date": "2023-02-21",
+          "recovery_date": "2023-07-12",
+          "dd_pct": 24.5,
+          "duration_bars": 410,
+          "to_trough_bars": 313
+        }
+      ],
+      "code": "US_U1_U4",
+      "group": "升级",
+      "label": "美股 COMBO_U1_U4 (SECSCALE_80 + RS_STRONG)",
+      "trades": 483,
+      "win_rate_pct": 42.4,
+      "profit_factor": 1.92,
+      "trips": 0,
+      "max_consec_losses": 8,
+      "core_rebal_cnt": 956,
+      "blocked_by_sector": 0,
+      "avg_entry_risk_pct": 1.394,
+      "avg_qqq_pct": 39.4,
+      "avg_sat_pct": 29.2,
+      "avg_idle_cash_pct": 31.4,
+      "lookahead_violations": 0
+    }
+  },
+  "forensics": {
+    "BASE_BOTH": [
+      {
+        "episode": "EP1_19M_UNDERWATER",
+        "peak_date": "2021-11-08",
+        "trough_date": "2022-04-25",
+        "recovery_date": "2023-06-12",
+        "decline": {
+          "joint_ret_pct": -15.04,
+          "crypto_ret_pct": -14.71,
+          "us": {
+            "days": 116,
+            "us_ret_pct": -15.2,
+            "qqq_contrib_sum_pct": -4.52,
+            "sat_contrib_sum_pct": -11.52,
+            "bear_days_pct": 23.3,
+            "warn_days_pct": 46.6,
+            "h1_days_pct": 45.7,
+            "semi_ge2_days_pct": 37.1,
+            "avg_qqq_w": 23.6,
+            "avg_idle_w": 43.7,
+            "closed_trades": 12,
+            "losing_trades": 7,
+            "worst_sectors_usd": [
+              [
+                "医药与医疗",
+                -630.9
+              ],
+              [
+                "工业与能源电力",
+                27.4
+              ],
+              [
+                "半导体与AI算力",
+                63.2
+              ]
+            ]
+          }
+        },
+        "recovery": {
+          "joint_ret_pct": 19.18,
+          "crypto_ret_pct": 27.26,
+          "us": {
+            "days": 285,
+            "us_ret_pct": 15.36,
+            "qqq_contrib_sum_pct": 3.11,
+            "sat_contrib_sum_pct": 11.26,
+            "bear_days_pct": 70.2,
+            "warn_days_pct": 11.9,
+            "h1_days_pct": 94.0,
+            "semi_ge2_days_pct": 12.6,
+            "avg_qqq_w": 12.1,
+            "avg_idle_w": 76.3,
+            "closed_trades": 5,
+            "losing_trades": 4,
+            "worst_sectors_usd": [
+              [
+                "半导体与AI算力",
+                -546.1
+              ],
+              [
+                "大型科技与云计算",
+                -390.4
+              ],
+              [
+                "软件与网络安全",
+                -385.2
+              ]
+            ]
+          }
+        }
+      },
+      {
+        "episode": "EP2_2025Q1_MAXDD",
+        "peak_date": "2024-12-16",
+        "trough_date": "2025-04-08",
+        "recovery_date": "2025-07-10",
+        "decline": {
+          "joint_ret_pct": -17.58,
+          "crypto_ret_pct": -19.02,
+          "us": {
+            "days": 77,
+            "us_ret_pct": -16.84,
+            "qqq_contrib_sum_pct": -10.06,
+            "sat_contrib_sum_pct": -4.8,
+            "bear_days_pct": 0.0,
+            "warn_days_pct": 48.1,
+            "h1_days_pct": 1.3,
+            "semi_ge2_days_pct": 19.5,
+            "avg_qqq_w": 36.9,
+            "avg_idle_w": 22.6,
+            "closed_trades": 10,
+            "losing_trades": 4,
+            "worst_sectors_usd": [
+              [
+                "半导体与AI算力",
+                -823.3
+              ],
+              [
+                "医药与医疗",
+                -562.7
+              ],
+              [
+                "大型科技与云计算",
+                3243.8
+              ]
+            ]
+          }
+        },
+        "recovery": {
+          "joint_ret_pct": 21.34,
+          "crypto_ret_pct": 6.48,
+          "us": {
+            "days": 64,
+            "us_ret_pct": 28.83,
+            "qqq_contrib_sum_pct": 7.01,
+            "sat_contrib_sum_pct": 17.67,
+            "bear_days_pct": 26.6,
+            "warn_days_pct": 18.8,
+            "h1_days_pct": 1.6,
+            "semi_ge2_days_pct": 0.0,
+            "avg_qqq_w": 23.6,
+            "avg_idle_w": 35.5,
+            "closed_trades": 0,
+            "losing_trades": 0,
+            "worst_sectors_usd": []
+          }
+        }
+      },
+      {
+        "episode": "EP3_2026SUM_DD",
+        "peak_date": "2026-06-04",
+        "trough_date": "2026-08-02",
+        "recovery_date": "2026-09-21",
+        "decline": {
+          "joint_ret_pct": -13.27,
+          "crypto_ret_pct": -4.35,
+          "us": {
+            "days": 40,
+            "us_ret_pct": -17.28,
+            "qqq_contrib_sum_pct": -0.51,
+            "sat_contrib_sum_pct": -17.71,
+            "bear_days_pct": 0.0,
+            "warn_days_pct": 25.0,
+            "h1_days_pct": 27.5,
+            "semi_ge2_days_pct": 17.5,
+            "avg_qqq_w": 60.0,
+            "avg_idle_w": 14.0,
+            "closed_trades": 9,
+            "losing_trades": 6,
+            "worst_sectors_usd": [
+              [
+                "医药与医疗",
+                -2783.4
+              ],
+              [
+                "金融与投行",
+                -2732.4
+              ],
+              [
+                "工业与能源电力",
+                -2351.3
+              ]
+            ]
+          }
+        },
+        "recovery": {
+          "joint_ret_pct": 16.45,
+          "crypto_ret_pct": 40.61,
+          "us": {
+            "days": 35,
+            "us_ret_pct": 3.0,
+            "qqq_contrib_sum_pct": 2.35,
+            "sat_contrib_sum_pct": 1.53,
+            "bear_days_pct": 0.0,
+            "warn_days_pct": 22.9,
+            "h1_days_pct": 77.1,
+            "semi_ge2_days_pct": 17.1,
+            "avg_qqq_w": 34.7,
+            "avg_idle_w": 14.2,
+            "closed_trades": 3,
+            "losing_trades": 3,
+            "worst_sectors_usd": [
+              [
+                "大型科技与云计算",
+                -1725.7
+              ],
+              [
+                "医药与医疗",
+                -1710.2
+              ],
+              [
+                "半导体与AI算力",
+                -1024.8
+              ]
+            ]
+          }
+        }
+      }
+    ],
+    "UPG_BOTH_STRONG": [
+      {
+        "episode": "EP1_19M_UNDERWATER",
+        "peak_date": "2021-11-08",
+        "trough_date": "2022-04-25",
+        "recovery_date": "2023-06-12",
+        "decline": {
+          "joint_ret_pct": -11.89,
+          "crypto_ret_pct": -11.53,
+          "us": {
+            "days": 116,
+            "us_ret_pct": -15.48,
+            "qqq_contrib_sum_pct": -6.25,
+            "sat_contrib_sum_pct": -10.18,
+            "bear_days_pct": 23.3,
+            "warn_days_pct": 46.6,
+            "h1_days_pct": 46.6,
+            "semi_ge2_days_pct": 37.1,
+            "avg_qqq_w": 30.0,
+            "avg_idle_w": 44.5,
+            "closed_trades": 12,
+            "losing_trades": 7,
+            "worst_sectors_usd": [
+              [
+                "医药与医疗",
+                -774.7
+              ],
+              [
+                "工业与能源电力",
+                30.6
+              ],
+              [
+                "通信与媒体",
+                335.7
+              ]
+            ]
+          }
+        },
+        "recovery": {
+          "joint_ret_pct": 21.72,
+          "crypto_ret_pct": 29.46,
+          "us": {
+            "days": 285,
+            "us_ret_pct": 18.07,
+            "qqq_contrib_sum_pct": 3.22,
+            "sat_contrib_sum_pct": 13.43,
+            "bear_days_pct": 70.2,
+            "warn_days_pct": 11.9,
+            "h1_days_pct": 93.7,
+            "semi_ge2_days_pct": 12.6,
+            "avg_qqq_w": 11.8,
+            "avg_idle_w": 75.8,
+            "closed_trades": 5,
+            "losing_trades": 4,
+            "worst_sectors_usd": [
+              [
+                "大型科技与云计算",
+                -581.7
+              ],
+              [
+                "半导体与AI算力",
+                -566.3
+              ],
+              [
+                "软件与网络安全",
+                -429.8
+              ]
+            ]
+          }
+        }
+      },
+      {
+        "episode": "EP2_2025Q1_MAXDD",
+        "peak_date": "2024-12-16",
+        "trough_date": "2025-04-08",
+        "recovery_date": "2025-07-10",
+        "decline": {
+          "joint_ret_pct": -17.03,
+          "crypto_ret_pct": -17.39,
+          "us": {
+            "days": 77,
+            "us_ret_pct": -16.83,
+            "qqq_contrib_sum_pct": -10.96,
+            "sat_contrib_sum_pct": -3.84,
+            "bear_days_pct": 0.0,
+            "warn_days_pct": 48.1,
+            "h1_days_pct": 1.3,
+            "semi_ge2_days_pct": 19.5,
+            "avg_qqq_w": 38.2,
+            "avg_idle_w": 22.0,
+            "closed_trades": 10,
+            "losing_trades": 4,
+            "worst_sectors_usd": [
+              [
+                "医药与医疗",
+                -444.8
+              ],
+              [
+                "半导体与AI算力",
+                47.2
+              ],
+              [
+                "大型科技与云计算",
+                3488.3
+              ]
+            ]
+          }
+        },
+        "recovery": {
+          "joint_ret_pct": 17.93,
+          "crypto_ret_pct": 6.61,
+          "us": {
+            "days": 64,
+            "us_ret_pct": 24.24,
+            "qqq_contrib_sum_pct": 8.0,
+            "sat_contrib_sum_pct": 13.07,
+            "bear_days_pct": 26.6,
+            "warn_days_pct": 18.8,
+            "h1_days_pct": 1.6,
+            "semi_ge2_days_pct": 0.0,
+            "avg_qqq_w": 30.0,
+            "avg_idle_w": 35.6,
+            "closed_trades": 0,
+            "losing_trades": 0,
+            "worst_sectors_usd": []
+          }
+        }
+      },
+      {
+        "episode": "EP3_2026SUM_DD",
+        "peak_date": "2026-06-04",
+        "trough_date": "2026-08-02",
+        "recovery_date": "2026-09-21",
+        "decline": {
+          "joint_ret_pct": -13.27,
+          "crypto_ret_pct": -5.15,
+          "us": {
+            "days": 40,
+            "us_ret_pct": -17.12,
+            "qqq_contrib_sum_pct": -0.83,
+            "sat_contrib_sum_pct": -17.02,
+            "bear_days_pct": 0.0,
+            "warn_days_pct": 25.0,
+            "h1_days_pct": 27.5,
+            "semi_ge2_days_pct": 17.5,
+            "avg_qqq_w": 60.2,
+            "avg_idle_w": 13.8,
+            "closed_trades": 9,
+            "losing_trades": 6,
+            "worst_sectors_usd": [
+              [
+                "医药与医疗",
+                -3241.6
+              ],
+              [
+                "金融与投行",
+                -3174.3
+              ],
+              [
+                "工业与能源电力",
+                -2736.6
+              ]
+            ]
+          }
+        },
+        "recovery": {
+          "joint_ret_pct": 16.87,
+          "crypto_ret_pct": 40.8,
+          "us": {
+            "days": 35,
+            "us_ret_pct": 2.98,
+            "qqq_contrib_sum_pct": 2.71,
+            "sat_contrib_sum_pct": 1.14,
+            "bear_days_pct": 0.0,
+            "warn_days_pct": 22.9,
+            "h1_days_pct": 77.1,
+            "semi_ge2_days_pct": 17.1,
+            "avg_qqq_w": 43.7,
+            "avg_idle_w": 16.1,
+            "closed_trades": 3,
+            "losing_trades": 3,
+            "worst_sectors_usd": [
+              [
+                "医药与医疗",
+                -1990.5
+              ],
+              [
+                "大型科技与云计算",
+                -1069.2
+              ],
+              [
+                "半导体与AI算力",
+                -794.8
+              ]
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "scale_comparison": [
+    {
+      "total_usdt": 20000,
+      "base_5y_pure": 128200,
+      "upg_5y_pure": 142914,
+      "base_5y_yield": 155070,
+      "upg_5y_yield": 161200,
+      "base_8y_yield": 627800,
+      "upg_8y_yield": 697850,
+      "base_maxdd_usd": 3516,
+      "upg_maxdd_usd": 3406
+    },
+    {
+      "total_usdt": 50000,
+      "base_5y_pure": 320500,
+      "upg_5y_pure": 357285,
+      "base_5y_yield": 387675,
+      "upg_5y_yield": 403000,
+      "base_8y_yield": 1569500,
+      "upg_8y_yield": 1744625,
+      "base_maxdd_usd": 8790,
+      "upg_maxdd_usd": 8515
+    },
+    {
+      "total_usdt": 100000,
+      "base_5y_pure": 641000,
+      "upg_5y_pure": 714570,
+      "base_5y_yield": 775350,
+      "upg_5y_yield": 806000,
+      "base_8y_yield": 3139000,
+      "upg_8y_yield": 3489250,
+      "base_maxdd_usd": 17580,
+      "upg_maxdd_usd": 17030
+    },
+    {
+      "total_usdt": 500000,
+      "base_5y_pure": 3205000,
+      "upg_5y_pure": 3572850,
+      "base_5y_yield": 3876750,
+      "upg_5y_yield": 4030000,
+      "base_8y_yield": 15695000,
+      "upg_8y_yield": 17446250,
+      "base_maxdd_usd": 87900,
+      "upg_maxdd_usd": 85150
+    }
+  ]
+}
