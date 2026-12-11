@@ -23,6 +23,7 @@ import math
 import os
 import sqlite3
 import statistics
+import threading
 import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -936,13 +937,13 @@ def fetch_nasdaq_daily(
     yahoo_ticker: str,
     is_etf: bool = False,
     proxy_url: str = "",
-    timeout_sec: int = 15,
+    timeout_sec: int = 10,
 ) -> List[Bar]:
     """从 Nasdaq 官方公开历史行情接口拉取美股/ETF 近 2 年日线（云端 VPS 免 Yahoo 429 降级主源）。"""
     sym = yahoo_ticker.strip().upper().replace("-", ".")
     to_dt = datetime.now(timezone.utc).date()
     from_dt = to_dt - timedelta(days=760)
-    asset_order = ("etf", "stocks") if is_etf else ("stocks", "etf")
+    asset_order = ("etf", "stocks") if is_etf else ("stocks",)
     hdrs = {
         "User-Agent": (
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -1037,8 +1038,10 @@ def fetch_yahoo_daily_cached(
     yahoo_blocked: Optional[List[bool]] = None,
     ohlcv_cache_dir: Optional[Path] = None,
     allow_twelvedata: bool = False,
+    td_fetcher: Optional[MarketDataFetcher] = None,
+    td_lock: Optional[threading.Lock] = None,
 ) -> List[Bar]:
-    """4级弹性日线拉取：本地24H缓存 -> 机器人ohlcv_cache -> Yahoo(429即熔断) -> Nasdaq -> TwelveData。"""
+    """4级弹性日线拉取：本地24H缓存(含负缓存) -> 机器人ohlcv_cache -> Yahoo(429即熔断) -> Nasdaq -> TwelveData。"""
     bars_dir = cache_dir / "bars"
     bars_dir.mkdir(parents=True, exist_ok=True)
     safe_tk = yahoo_ticker.strip().upper().replace("/", "_")
@@ -1048,8 +1051,12 @@ def fetch_yahoo_daily_cached(
         if age_h <= ttl_hours:
             try:
                 raw = json.loads(cpath.read_text(encoding="utf-8"))
-                if isinstance(raw, list) and len(raw) >= 210:
-                    return [Bar(**item) for item in raw]
+                if isinstance(raw, dict) and raw.get("empty") is True:
+                    return []
+                if isinstance(raw, list):
+                    if len(raw) >= 210:
+                        return [Bar(**item) for item in raw]
+                    return []
             except Exception as exc:
                 logger.debug("读取日线缓存失败(%s): %s", safe_tk, exc)
 
@@ -1081,17 +1088,24 @@ def fetch_yahoo_daily_cached(
     if not bars:
         bars = fetch_nasdaq_daily(yahoo_ticker, is_etf=is_etf, proxy_url=proxy_url)
 
-    if (not bars) and allow_twelvedata and getattr(fetcher, "twelvedata_api_key", ""):
+    eff_td = td_fetcher or fetcher
+    if (not bars) and allow_twelvedata and getattr(eff_td, "twelvedata_api_key", ""):
         try:
-            bars = fetcher.fetch_twelvedata_daily(yahoo_ticker)
+            if td_lock is not None:
+                with td_lock:
+                    bars = eff_td.fetch_twelvedata_daily(yahoo_ticker)
+            else:
+                bars = eff_td.fetch_twelvedata_daily(yahoo_ticker)
         except Exception as exc:
             logger.debug("TwelveData 兜底拉取 %s 失败: %s", safe_tk, exc)
 
-    if bars:
-        try:
+    try:
+        if bars and len(bars) >= 210:
             cpath.write_text(json.dumps([asdict(b) for b in bars], ensure_ascii=False), encoding="utf-8")
-        except Exception as exc:
-            logger.debug("写入日线缓存失败(%s): %s", safe_tk, exc)
+        else:
+            cpath.write_text(json.dumps({"empty": True, "count": len(bars)}, ensure_ascii=False), encoding="utf-8")
+    except Exception as exc:
+        logger.debug("写入日线缓存失败(%s): %s", safe_tk, exc)
     return bars
 
 
@@ -1160,7 +1174,7 @@ def _load_live_us_bars(
     scope: str = "binance_all",
     proxy_url: str = "",
     cache_ttl_hours: float = 24.0,
-    max_workers: int = 4,
+    max_workers: int = 8,
     limit: int = 0,
 ) -> Tuple[Dict[str, List[Bar]], List[Bar], List[Dict[str, str]], Dict[str, Dict[str, Any]]]:
     cache_dir = BOT_DIR / "data" / "screener_cache"
@@ -1205,27 +1219,49 @@ def _load_live_us_bars(
             "sector": infer_sector(yh, "", str(c.get("sector", ""))),
         })
 
+    curated_yhs: Set[str] = set()
     for c in awareness_cfg.get("extra_us_candidates", []):
+        yh_cur = str(c.get("yahoo", "")).strip().upper()
+        if yh_cur:
+            curated_yhs.add(yh_cur)
         _add_cand(c)
-    if scope in ("binance_all", "us_broad"):
-        for c in bn_discovered:
-            _add_cand(c)
-    if scope == "us_broad":
+    if scope == "binance_all":
+        if len(bn_discovered) > 300:
+            broad_cands = fetch_us_broad_constituents(cache_dir, ttl_hours=168.0, proxy_url=proxy_url)
+            for c in broad_cands:
+                yh_b = str(c.get("yahoo", "")).strip().upper()
+                if bn_online_by_yahoo.get(yh_b, False):
+                    _add_cand(c)
+            logger.info(
+                "币安在架美股共 %d 只，按主流高流动性交集（标普500+纳指100+精选备选）过滤出 %d 只在架候选",
+                len(bn_discovered),
+                len(out_cands),
+            )
+        else:
+            for c in bn_discovered:
+                _add_cand(c)
+    elif scope == "us_broad":
+        if len(bn_discovered) <= 300:
+            for c in bn_discovered:
+                _add_cand(c)
         for c in fetch_us_broad_constituents(cache_dir, ttl_hours=168.0, proxy_url=proxy_url):
             _add_cand(c)
     if limit > 0:
         out_cands = out_cands[:limit]
 
-    # 3) 并发拉取日线（带 24H 本地缓存 + Yahoo 429 自动熔断降级 Nasdaq + 线程局部 Session）
+    # 3) 并发拉取日线（带 24H 本地缓存/负缓存 + Yahoo 429 自动熔断降级 Nasdaq + 共享加锁 TwelveData）
     targets: List[Tuple[str, str, bool, bool]] = [
         (u.symbol.upper(), u.yahoo, u.category == "etf_pos", True)
         for u in us_universe
         if u.symbol.upper() != "SPYUSDT"
     ]
     targets.extend(
-        (c["symbol"].upper(), c["yahoo"], False, scope != "us_broad")
+        (c["symbol"].upper(), c["yahoo"], False, c["yahoo"].strip().upper() in curated_yhs)
         for c in out_cands
     )
+
+    td_lock = threading.Lock()
+    logger.info("开始拉取美股日线: 共 %d 只（scope=%s, workers=%d）", len(targets), scope, max_workers)
 
     def _fetch_one(item: Tuple[str, str, bool, bool]) -> Tuple[str, Optional[List[Bar]]]:
         sym, yh, is_etf, allow_td = item
@@ -1241,16 +1277,25 @@ def _load_live_us_bars(
                 yahoo_blocked=yahoo_blocked,
                 ohlcv_cache_dir=ohlcv_cache_dir,
                 allow_twelvedata=allow_td,
+                td_fetcher=fetcher,
+                td_lock=td_lock,
             )
             return sym, (b or None)
         except Exception as exc:
             logger.debug("拉取美股日线失败(%s): %s", yh, exc)
             return sym, None
 
+    done_cnt = 0
+    ok_cnt = 0
+    total_cnt = len(targets)
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, max_workers)) as pool_exec:
         for sym, b_res in pool_exec.map(_fetch_one, targets):
+            done_cnt += 1
             if b_res:
                 bars_map[sym] = b_res
+                ok_cnt += 1
+            if done_cnt % 50 == 0 or done_cnt == total_cnt:
+                logger.info("美股日线拉取进度: %d/%d (有效=%d)", done_cnt, total_cnt, ok_cnt)
 
     bn_meta: Dict[str, Dict[str, Any]] = {}
     if bn_online_by_yahoo:
@@ -1453,7 +1498,7 @@ def run_screening(
     us_db_path: Optional[str] = None,
     proxy_url: str = "",
     cache_ttl_hours: float = 24.0,
-    max_workers: int = 4,
+    max_workers: int = 8,
     limit: int = 0,
 ) -> Dict[str, Any]:
     """执行完整美股 + 加密观察池只读筛选体检并返回结构化结果与 Markdown 文本。"""
@@ -1667,7 +1712,7 @@ def main() -> None:
     parser.add_argument("--us-db", type=str, default=str(BOT_DIR / "data" / "sop_bot.db"), help="美股状态库路径（只读持仓锁）")
     parser.add_argument("--proxy", type=str, default="", help="HTTP 代理（可选）")
     parser.add_argument("--cache-ttl-hours", type=float, default=24.0, help="live 模式日线缓存有效小时数（默认 24）")
-    parser.add_argument("--max-workers", type=int, default=4, help="live 模式并发拉取线程数（默认 4）")
+    parser.add_argument("--max-workers", type=int, default=8, help="live 模式并发拉取线程数（默认 8）")
     parser.add_argument("--limit", type=int, default=0, help="限制池外候选最大扫描数量（0=不限制）")
     parser.add_argument("--out", type=str, default=None, help="输出 Markdown 报告路径")
     parser.add_argument("--json-out", type=str, default=None, help="输出 JSON 路径")

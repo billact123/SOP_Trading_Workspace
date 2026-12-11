@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from bot.core.strategy_us_v3b import StrategyUsV3B
 from bot.data.market_data import load_local_csv_bars
 
@@ -71,6 +73,8 @@ def _get_ref_portfolio(pid: str):
 
 def test_v3b_ideal_24h_vol25_exact_parity():
     """验证 V3B 理想 24H 挂单 (ATR%>=2.5%, 防合仓) 与既有 10 年验算 JSON 完全一致。"""
+    if not REF_JSON.exists() or not META_PATH.exists():
+        pytest.skip("Docker 精简镜像不含 backtest/ 参考 JSON")
     expected = _get_ref_portfolio("V3B_24H_NOSTACK_CHART_VOL25")
     actual = _load_universe_and_run(gap_slip_frac=0.0)
 
@@ -83,6 +87,8 @@ def test_v3b_ideal_24h_vol25_exact_parity():
 
 def test_v3b_slip30_vol25_exact_parity():
     """验证 V3B 含 30% 缺口滑点 (ATR%>=2.5%, 防合仓) 与既有 10 年验算 JSON 完全一致。"""
+    if not REF_JSON.exists() or not META_PATH.exists():
+        pytest.skip("Docker 精简镜像不含 backtest/ 参考 JSON")
     expected = _get_ref_portfolio("V3B_SLIP30_NOSTACK_CH_VOL25")
     actual = _load_universe_and_run(gap_slip_frac=0.30)
 

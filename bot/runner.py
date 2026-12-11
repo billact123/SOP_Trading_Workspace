@@ -2086,7 +2086,7 @@ class SopBotEngine:
                 scope=scope,
                 us_db_path=self.db.db_path,
                 proxy_url=proxy_url,
-                max_workers=4,
+                max_workers=8,
             )
             rep_path = BOT_DIR / "data" / "reports" / "universe_review_latest.md"
             rep_path.parent.mkdir(parents=True, exist_ok=True)

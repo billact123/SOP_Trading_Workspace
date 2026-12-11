@@ -351,3 +351,78 @@ def test_nasdaq_daily_fallback_when_yahoo_429_and_ohlcv_cache_reuse(tmp_path: Pa
     assert len(bars_nq) == 220
     assert bars_nq[0].date_str < bars_nq[-1].date_str
     assert bars_nq[-1].close == 200.0
+
+
+def test_binance_all_intersects_mainstream_pool_negative_cache_and_td_scope(tmp_path: Path, monkeypatch):
+    """验证币安全量 >300 只时自动与主流高流动性池取交集、负缓存免重拉且池外广扫不消耗 TwelveData。"""
+    import json
+    from bot.core.models import SymbolConfig
+    from bot.tools import universe_screener as us_mod
+
+    # 1) 负缓存与 <210 根短缓存均应直接命中缓存返回 []，不再打网络
+    c_dir = tmp_path / "neg_cache"
+    bars_dir = c_dir / "bars"
+    bars_dir.mkdir(parents=True, exist_ok=True)
+    (bars_dir / "EMPTYCO.json").write_text(json.dumps({"empty": True, "count": 0}), encoding="utf-8")
+    (bars_dir / "SHORTIPO.json").write_text(json.dumps([{"close": 10.0}] * 50), encoding="utf-8")
+
+    class _NeverCall:
+        twelvedata_api_key = "fake_key"
+        def fetch_yahoo_daily(self, ticker: str):
+            raise AssertionError("负缓存/短缓存不应触发 Yahoo 网络请求")
+        def fetch_twelvedata_daily(self, ticker: str):
+            raise AssertionError("负缓存/短缓存不应触发 TwelveData 网络请求")
+
+    monkeypatch.setattr(us_mod, "fetch_nasdaq_daily", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("不应触发 Nasdaq")))
+    assert fetch_yahoo_daily_cached(_NeverCall(), "EMPTYCO", c_dir, ttl_hours=24.0, allow_twelvedata=True) == []  # type: ignore[arg-type]
+    assert fetch_yahoo_daily_cached(_NeverCall(), "SHORTIPO", c_dir, ttl_hours=24.0, allow_twelvedata=True) == []  # type: ignore[arg-type]
+
+    # 2) 币安返回 400+ 只全美股时，binance_all 仅拉主流交集（不拉 400 只垃圾小票），且广扫候选 allow_twelvedata=False
+    fake_disc = [{"symbol": f"PENNY{i}USDT", "yahoo": f"PENNY{i}", "cn_name": f"Penny{i}", "category": "stock_cand", "sector": "其他"} for i in range(380)]
+    fake_disc.append({"symbol": "PANWUSDT", "yahoo": "PANW", "cn_name": "Palo Alto", "category": "stock_cand", "sector": "软件与网络安全"})
+    fake_disc.append({"symbol": "CRWDUSDT", "yahoo": "CRWD", "cn_name": "CrowdStrike", "category": "stock_cand", "sector": "软件与网络安全"})
+    fake_online = {d["yahoo"]: True for d in fake_disc}
+    fake_online["SPY"] = True
+    fake_online["NVDA"] = True
+    fake_online["UNLISTED"] = False
+
+    monkeypatch.setattr(us_mod, "BOT_DIR", tmp_path)
+    monkeypatch.setattr(us_mod, "discover_binance_equity_universe", lambda **kw: (fake_disc, fake_online))
+    monkeypatch.setattr(
+        us_mod,
+        "fetch_us_broad_constituents",
+        lambda *a, **kw: [
+            {"symbol": "CRWDUSDT", "yahoo": "CRWD", "cn_name": "CrowdStrike", "category": "stock_cand", "sector": "软件与网络安全"},
+            {"symbol": "UNLISTEDUSDT", "yahoo": "UNLISTED", "cn_name": "Unlisted", "category": "stock_cand", "sector": "其他"},
+        ],
+    )
+
+    seen_calls: list[tuple[str, bool]] = []
+    sample_bars = _make_bars([100.0 + i * 0.1 for i in range(220)])
+
+    def _fake_cached(fetcher, yahoo_ticker, *args, allow_twelvedata=False, **kwargs):
+        seen_calls.append((yahoo_ticker, allow_twelvedata))
+        return sample_bars
+
+    monkeypatch.setattr(us_mod, "fetch_yahoo_daily_cached", _fake_cached)
+
+    uni = [
+        SymbolConfig("SPYUSDT", "SPY", "spy.us", "标普500", "etf_pos"),
+        SymbolConfig("NVDAUSDT", "NVDA", "nvda.us", "英伟达", "tech_us"),
+    ]
+    aw = {
+        "extra_us_candidates": [
+            {"symbol": "PANWUSDT", "yahoo": "PANW", "cn_name": "Palo Alto", "sector": "软件与网络安全"},
+        ]
+    }
+    bars_map, spy_bars, out_cands, bn_meta = us_mod._load_live_us_bars(uni, aw, scope="binance_all", max_workers=2)
+    out_yhs = {c["yahoo"] for c in out_cands}
+    assert out_yhs == {"PANW", "CRWD"}  # 380 只小票和未上架的 UNLISTED 全部过滤
+    assert len(bars_map) == 4 and len(spy_bars) == 220
+    assert bn_meta["NVDAUSDT"]["online"] is True
+    assert bn_meta["CRWDUSDT"]["online"] is True
+    td_flags = dict(seen_calls)
+    assert td_flags["NVDA"] is True   # 34池内允许 TwelveData 兜底
+    assert td_flags["PANW"] is True   # 精选备选允许 TwelveData 兜底
+    assert td_flags["CRWD"] is False  # 广扫标普/纳指候选禁止消耗 TwelveData
+

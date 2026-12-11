@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from bot.core.strategy_us_v3b import StrategyUsV4
 from bot.data.market_data import load_local_csv_bars
 
@@ -62,6 +64,8 @@ def _run_v4_universe(gap_slip_frac: float = 0.30):
 
 def test_v4_slip30_exact_parity():
     """验证 SOP_US_v4 (C4_PLUS_CRSI3, 含30%缺口滑点) 与 C# 认证报告 0.00% 一致。"""
+    if not REF_JSON.exists() or not META_PATH.exists():
+        pytest.skip("Docker 精简镜像不含 backtest/ 参考 JSON")
     with open(REF_JSON, "r", encoding="utf-8") as f:
         ref = json.load(f)
     expected = next(x["full8"] for x in ref["sectionB"] if x["id"] == "C4_PLUS_CRSI3")
