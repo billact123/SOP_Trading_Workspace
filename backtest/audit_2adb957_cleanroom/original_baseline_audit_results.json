@@ -1,0 +1,4809 @@
+{
+  "generated_at_utc": "2026-12-11T16:40:43Z",
+  "elapsed_sec": 69.09,
+  "cleanroom_isolated": true,
+  "ef3b079_parity_and_distortions": {
+    "US_DEPLOYED_10Y_OLD34": {
+      "ef3b079": {
+        "ret_pct": 1528.0,
+        "cagr_pct": 32.53,
+        "maxdd_pct": 23.33,
+        "calmar": 1.39,
+        "trades": 206
+      },
+      "cleanroom": {
+        "ret_pct": 1528.0,
+        "cagr_pct": 32.53,
+        "maxdd_pct": 23.33,
+        "calmar": 1.39,
+        "trades": 206
+      },
+      "max_abs_diff": 0.0
+    },
+    "CR_DEPLOYED_MAIN": {
+      "ef3b079": {
+        "ret_pct": 693.04,
+        "cagr_pct": 41.86,
+        "maxdd_pct": 26.27,
+        "calmar": 1.59,
+        "trades": 862,
+        "net_funding_usd": 3529.54
+      },
+      "cleanroom": {
+        "ret_pct": 693.04,
+        "cagr_pct": 41.86,
+        "maxdd_pct": 26.27,
+        "calmar": 1.59,
+        "trades": 862,
+        "net_funding_usd": 3529.54
+      },
+      "max_abs_diff": 0.0
+    },
+    "JOINT_5Y_H5B_OLD34": {
+      "ef3b079": {
+        "ret_pct": 541.0,
+        "cagr_pct": 36.87,
+        "maxdd_pct": 17.58,
+        "calmar": 2.1,
+        "rebal_count": 3
+      },
+      "cleanroom": {
+        "ret_pct": 541.0,
+        "cagr_pct": 36.87,
+        "maxdd_pct": 17.58,
+        "calmar": 2.1,
+        "rebal_count": 3
+      },
+      "max_abs_diff": 0.0
+    },
+    "EF3B079_EXPOSED_DISTORTIONS": {
+      "us_crashmix_10y_reported_as_old34": {
+        "ef3b079_buggy_crashmix": {
+          "cagr_pct": 32.53,
+          "maxdd_pct": 23.33,
+          "calmar": 1.39,
+          "trades": 206
+        },
+        "cleanroom_true_crash51": {
+          "cagr_pct": 29.1,
+          "maxdd_pct": 26.48,
+          "calmar": 1.1,
+          "trades": 277
+        },
+        "cleanroom_q4_crash51": {
+          "cagr_pct": 25.34,
+          "maxdd_pct": 27.39,
+          "calmar": 0.93,
+          "trades": 287
+        }
+      },
+      "us_hyb27_reported_as_old34": {
+        "ef3b079_buggy_hyb27": {
+          "cagr_pct": 19.14,
+          "maxdd_pct": 29.89,
+          "calmar": 0.64,
+          "trades": 459
+        },
+        "cleanroom_true_hyb50_27y": {
+          "cagr_pct": 16.49,
+          "maxdd_pct": 28.4,
+          "calmar": 0.58,
+          "trades": 534
+        },
+        "ef3b079_buggy_oos_00_16": {
+          "cagr_pct": 12.0,
+          "maxdd_pct": 29.89,
+          "calmar": 0.4,
+          "trades": 251
+        },
+        "cleanroom_true_hyb50_00_16": {
+          "cagr_pct": 9.82,
+          "maxdd_pct": 28.4,
+          "calmar": 0.35,
+          "trades": 303
+        }
+      }
+    }
+  },
+  "physical_csv_truncation_v0": {
+    "crypto_v0": [
+      {
+        "cutoff": "2019-06-30",
+        "segment": "OOS18",
+        "compared_days": 545,
+        "compared_signals": 231,
+        "max_equity_abs_diff": 0.0,
+        "signal_mismatches": 0
+      },
+      {
+        "cutoff": "2022-06-30",
+        "segment": "MAIN",
+        "compared_days": 545,
+        "compared_signals": 266,
+        "max_equity_abs_diff": 0.0,
+        "signal_mismatches": 0
+      },
+      {
+        "cutoff": "2023-12-31",
+        "segment": "MAIN",
+        "compared_days": 1094,
+        "compared_signals": 521,
+        "max_equity_abs_diff": 0.0,
+        "signal_mismatches": 0
+      },
+      {
+        "cutoff": "2025-03-31",
+        "segment": "MAIN",
+        "compared_days": 1550,
+        "compared_signals": 786,
+        "max_equity_abs_diff": 0.0,
+        "signal_mismatches": 0
+      }
+    ],
+    "us_q4_v0": [
+      {
+        "cutoff": "2008-09-30",
+        "compared_days": 2199,
+        "compared_entries": 111,
+        "max_equity_abs_diff": 0.0,
+        "entry_mismatches": 0
+      },
+      {
+        "cutoff": "2020-03-31",
+        "compared_days": 5093,
+        "compared_entries": 303,
+        "max_equity_abs_diff": 0.0,
+        "entry_mismatches": 0
+      },
+      {
+        "cutoff": "2022-06-30",
+        "compared_days": 5660,
+        "compared_entries": 366,
+        "max_equity_abs_diff": 0.0,
+        "entry_mismatches": 0
+      },
+      {
+        "cutoff": "2025-03-31",
+        "compared_days": 6349,
+        "compared_entries": 428,
+        "max_equity_abs_diff": 0.0,
+        "entry_mismatches": 0
+      }
+    ]
+  },
+  "us_original_v0": {
+    "Q4_NEW34_10Y": {
+      "start_date": "2017-01-03",
+      "end_date": "2026-12-07",
+      "years": 9.9,
+      "ret_pct": 908.61,
+      "cagr_pct": 26.28,
+      "maxdd_pct": 23.78,
+      "calmar": 1.11,
+      "sharpe": 1.15,
+      "sortino": 1.1,
+      "ulcer": 11.22,
+      "maxuw_bars": 410,
+      "maxuw_months": 19.5,
+      "yearly": {
+        "2017": {
+          "ret_pct": 31.92,
+          "maxdd_pct": 10.17
+        },
+        "2018": {
+          "ret_pct": 4.08,
+          "maxdd_pct": 18.68
+        },
+        "2019": {
+          "ret_pct": 17.73,
+          "maxdd_pct": 11.8
+        },
+        "2020": {
+          "ret_pct": 82.57,
+          "maxdd_pct": 22.58
+        },
+        "2021": {
+          "ret_pct": 57.46,
+          "maxdd_pct": 11.11
+        },
+        "2022": {
+          "ret_pct": -11.89,
+          "maxdd_pct": 13.3
+        },
+        "2023": {
+          "ret_pct": 25.1,
+          "maxdd_pct": 16.55
+        },
+        "2024": {
+          "ret_pct": 39.77,
+          "maxdd_pct": 15.96
+        },
+        "2025": {
+          "ret_pct": 1.34,
+          "maxdd_pct": 18.4
+        },
+        "2026": {
+          "ret_pct": 39.02,
+          "maxdd_pct": 22.87
+        }
+      },
+      "code": "US_Q4_NEW34_10Y",
+      "trades": 239,
+      "win_rate_pct": 41.4,
+      "profit_factor": 1.88,
+      "trips": 0,
+      "avg_entry_risk_pct": 1.5,
+      "capped_by_50pct_cnt": 2,
+      "capped_by_100lev_cnt": 16,
+      "pnl_by_sym": {
+        "MUUSDT": 13747.29,
+        "TSLAUSDT": 10675.33,
+        "AMDUSDT": 8920.87,
+        "NVDAUSDT": 7950.6,
+        "MRVLUSDT": 14694.9,
+        "NFLXUSDT": -748.86,
+        "AVGOUSDT": -2700.73,
+        "QCOMUSDT": 2936.53,
+        "DELLUSDT": 11397.18,
+        "METAUSDT": 3952.43,
+        "PDDUSDT": -2704.3,
+        "MRNAUSDT": 2989.69,
+        "WMTUSDT": -174.79,
+        "AMZNUSDT": 1576.83,
+        "CRWDUSDT": -1758.59,
+        "AAPLUSDT": 421.87,
+        "TSMUSDT": -480.21,
+        "CCLUSDT": -3291.49,
+        "XOMUSDT": 1216.46,
+        "LLYUSDT": -2892.77,
+        "CATUSDT": 226.35,
+        "PLTRUSDT": 11614.68,
+        "RKTUSDT": -1516.46,
+        "GOOGLUSDT": -1625.55,
+        "ARMUSDT": 470.82,
+        "GSUSDT": -1723.79,
+        "MSFTUSDT": 1944.93
+      }
+    },
+    "Q4_NEW34_NOH1_10Y": {
+      "start_date": "2017-01-03",
+      "end_date": "2026-12-07",
+      "years": 9.9,
+      "ret_pct": 1008.21,
+      "cagr_pct": 27.49,
+      "maxdd_pct": 25.08,
+      "calmar": 1.1,
+      "sharpe": 1.16,
+      "sortino": 1.12,
+      "ulcer": 11.35,
+      "maxuw_bars": 394,
+      "maxuw_months": 18.8,
+      "yearly": {
+        "2017": {
+          "ret_pct": 31.92,
+          "maxdd_pct": 10.17
+        },
+        "2018": {
+          "ret_pct": 4.08,
+          "maxdd_pct": 18.68
+        },
+        "2019": {
+          "ret_pct": 19.38,
+          "maxdd_pct": 13.03
+        },
+        "2020": {
+          "ret_pct": 81.29,
+          "maxdd_pct": 22.97
+        },
+        "2021": {
+          "ret_pct": 57.46,
+          "maxdd_pct": 11.11
+        },
+        "2022": {
+          "ret_pct": -11.72,
+          "maxdd_pct": 13.14
+        },
+        "2023": {
+          "ret_pct": 28.94,
+          "maxdd_pct": 17.82
+        },
+        "2024": {
+          "ret_pct": 39.77,
+          "maxdd_pct": 15.96
+        },
+        "2025": {
+          "ret_pct": 1.05,
+          "maxdd_pct": 18.4
+        },
+        "2026": {
+          "ret_pct": 47.33,
+          "maxdd_pct": 23.92
+        }
+      },
+      "code": "US_Q4_NEW34_NOH1_10Y",
+      "trades": 239,
+      "win_rate_pct": 41.4,
+      "profit_factor": 1.96,
+      "trips": 0,
+      "avg_entry_risk_pct": 1.5,
+      "capped_by_50pct_cnt": 2,
+      "capped_by_100lev_cnt": 18,
+      "pnl_by_sym": {
+        "MUUSDT": 13879.91,
+        "TSLAUSDT": 10558.0,
+        "AMDUSDT": 8984.77,
+        "NVDAUSDT": 10512.65,
+        "MRVLUSDT": 23343.75,
+        "NFLXUSDT": -855.75,
+        "AVGOUSDT": -2727.04,
+        "QCOMUSDT": 3036.81,
+        "DELLUSDT": 12234.25,
+        "METAUSDT": 6239.54,
+        "PDDUSDT": -2155.57,
+        "MRNAUSDT": 2588.79,
+        "WMTUSDT": -272.68,
+        "AMZNUSDT": 1697.54,
+        "CRWDUSDT": -1614.47,
+        "AAPLUSDT": 424.81,
+        "TSMUSDT": -625.1,
+        "CCLUSDT": -3382.79,
+        "XOMUSDT": 1240.36,
+        "LLYUSDT": -3751.56,
+        "CATUSDT": 157.5,
+        "PLTRUSDT": 12055.42,
+        "RKTUSDT": -1788.07,
+        "GOOGLUSDT": -1897.04,
+        "ARMUSDT": 170.32,
+        "GSUSDT": -1895.46,
+        "MSFTUSDT": 2138.62
+      }
+    },
+    "Q4_NEW34_21_26": {
+      "start_date": "2021-01-04",
+      "end_date": "2026-12-07",
+      "years": 5.91,
+      "ret_pct": 227.69,
+      "cagr_pct": 22.25,
+      "maxdd_pct": 23.78,
+      "calmar": 0.94,
+      "sharpe": 0.98,
+      "sortino": 0.95,
+      "ulcer": 12.22,
+      "maxuw_bars": 410,
+      "maxuw_months": 19.5,
+      "yearly": {
+        "2021": {
+          "ret_pct": 50.97,
+          "maxdd_pct": 11.11
+        },
+        "2022": {
+          "ret_pct": -11.89,
+          "maxdd_pct": 13.3
+        },
+        "2023": {
+          "ret_pct": 25.1,
+          "maxdd_pct": 16.55
+        },
+        "2024": {
+          "ret_pct": 39.77,
+          "maxdd_pct": 15.96
+        },
+        "2025": {
+          "ret_pct": 1.34,
+          "maxdd_pct": 18.4
+        },
+        "2026": {
+          "ret_pct": 39.02,
+          "maxdd_pct": 22.87
+        }
+      },
+      "code": "US_Q4_NEW34_21_26",
+      "trades": 152,
+      "win_rate_pct": 40.8,
+      "profit_factor": 1.8,
+      "trips": 0,
+      "avg_entry_risk_pct": 1.5,
+      "capped_by_50pct_cnt": 2,
+      "capped_by_100lev_cnt": 11,
+      "pnl_by_sym": {
+        "PDDUSDT": -635.27,
+        "GSUSDT": -592.71,
+        "XOMUSDT": 366.8,
+        "MUUSDT": 4221.54,
+        "NVDAUSDT": 2595.69,
+        "TSMUSDT": -410.12,
+        "CCLUSDT": -688.75,
+        "CATUSDT": 62.57,
+        "DELLUSDT": 3614.12,
+        "MRNAUSDT": 413.29,
+        "METAUSDT": 1276.08,
+        "LLYUSDT": -1248.66,
+        "AMDUSDT": 2357.97,
+        "CRWDUSDT": -644.46,
+        "PLTRUSDT": 3695.74,
+        "TSLAUSDT": 278.22,
+        "NFLXUSDT": -195.42,
+        "MRVLUSDT": 4853.05,
+        "AVGOUSDT": -835.26,
+        "QCOMUSDT": 538.22,
+        "RKTUSDT": -482.53,
+        "GOOGLUSDT": -517.24,
+        "AMZNUSDT": -32.89,
+        "ARMUSDT": 149.81,
+        "MSFTUSDT": 618.87
+      }
+    },
+    "OLD34_10Y": {
+      "start_date": "2017-01-03",
+      "end_date": "2026-12-07",
+      "years": 9.9,
+      "ret_pct": 1528.0,
+      "cagr_pct": 32.53,
+      "maxdd_pct": 23.33,
+      "calmar": 1.39,
+      "sharpe": 1.38,
+      "sortino": 1.33,
+      "ulcer": 10.97,
+      "maxuw_bars": 410,
+      "maxuw_months": 19.5,
+      "yearly": {
+        "2017": {
+          "ret_pct": 29.55,
+          "maxdd_pct": 11.78
+        },
+        "2018": {
+          "ret_pct": 3.54,
+          "maxdd_pct": 18.68
+        },
+        "2019": {
+          "ret_pct": 16.95,
+          "maxdd_pct": 13.51
+        },
+        "2020": {
+          "ret_pct": 95.34,
+          "maxdd_pct": 22.53
+        },
+        "2021": {
+          "ret_pct": 46.1,
+          "maxdd_pct": 11.12
+        },
+        "2022": {
+          "ret_pct": -11.89,
+          "maxdd_pct": 13.3
+        },
+        "2023": {
+          "ret_pct": 29.47,
+          "maxdd_pct": 15.5
+        },
+        "2024": {
+          "ret_pct": 59.2,
+          "maxdd_pct": 15.3
+        },
+        "2025": {
+          "ret_pct": 30.89,
+          "maxdd_pct": 14.89
+        },
+        "2026": {
+          "ret_pct": 52.96,
+          "maxdd_pct": 23.33
+        }
+      },
+      "code": "US_OLD34_10Y",
+      "trades": 206,
+      "win_rate_pct": 44.7,
+      "profit_factor": 2.66,
+      "trips": 0,
+      "avg_entry_risk_pct": 1.5,
+      "capped_by_50pct_cnt": 2,
+      "capped_by_100lev_cnt": 19,
+      "pnl_by_sym": {
+        "MUUSDT": 19068.74,
+        "TSLAUSDT": 14675.24,
+        "AMDUSDT": -584.17,
+        "NVDAUSDT": 9230.93,
+        "MRVLUSDT": 36741.14,
+        "NFLXUSDT": -804.69,
+        "BABAUSDT": 5213.02,
+        "AVGOUSDT": -2555.16,
+        "QCOMUSDT": 2338.24,
+        "INTCUSDT": 6251.74,
+        "DELLUSDT": 20201.81,
+        "METAUSDT": 4453.04,
+        "WMTUSDT": -174.88,
+        "AMZNUSDT": 1751.71,
+        "TSMUSDT": -1939.82,
+        "JPMUSDT": 683.56,
+        "ORCLUSDT": 10799.22,
+        "XOMUSDT": 1497.8,
+        "CATUSDT": 413.57,
+        "LLYUSDT": -3533.46,
+        "PLTRUSDT": 14573.34,
+        "ARMUSDT": -917.12,
+        "GOOGLUSDT": -1743.5,
+        "GSUSDT": -2732.43,
+        "MSFTUSDT": 2009.61
+      }
+    },
+    "OLD34_NOH1_10Y": {
+      "start_date": "2017-01-03",
+      "end_date": "2026-12-07",
+      "years": 9.9,
+      "ret_pct": 1520.15,
+      "cagr_pct": 32.47,
+      "maxdd_pct": 24.4,
+      "calmar": 1.33,
+      "sharpe": 1.35,
+      "sortino": 1.3,
+      "ulcer": 11.19,
+      "maxuw_bars": 391,
+      "maxuw_months": 18.6,
+      "yearly": {
+        "2017": {
+          "ret_pct": 29.55,
+          "maxdd_pct": 11.78
+        },
+        "2018": {
+          "ret_pct": 3.54,
+          "maxdd_pct": 18.68
+        },
+        "2019": {
+          "ret_pct": 14.27,
+          "maxdd_pct": 16.43
+        },
+        "2020": {
+          "ret_pct": 93.11,
+          "maxdd_pct": 22.92
+        },
+        "2021": {
+          "ret_pct": 46.1,
+          "maxdd_pct": 11.12
+        },
+        "2022": {
+          "ret_pct": -11.72,
+          "maxdd_pct": 13.14
+        },
+        "2023": {
+          "ret_pct": 34.81,
+          "maxdd_pct": 16.43
+        },
+        "2024": {
+          "ret_pct": 59.2,
+          "maxdd_pct": 15.3
+        },
+        "2025": {
+          "ret_pct": 30.89,
+          "maxdd_pct": 14.89
+        },
+        "2026": {
+          "ret_pct": 51.07,
+          "maxdd_pct": 24.4
+        }
+      },
+      "code": "US_OLD34_NOH1_10Y",
+      "trades": 206,
+      "win_rate_pct": 44.7,
+      "profit_factor": 2.59,
+      "trips": 0,
+      "avg_entry_risk_pct": 1.5,
+      "capped_by_50pct_cnt": 2,
+      "capped_by_100lev_cnt": 20,
+      "pnl_by_sym": {
+        "MUUSDT": 19108.48,
+        "TSLAUSDT": 13659.42,
+        "AMDUSDT": -1042.29,
+        "NVDAUSDT": 10741.65,
+        "MRVLUSDT": 37012.11,
+        "NFLXUSDT": -876.98,
+        "BABAUSDT": 5272.45,
+        "AVGOUSDT": -2501.95,
+        "QCOMUSDT": 2763.09,
+        "INTCUSDT": 6217.03,
+        "DELLUSDT": 19698.8,
+        "METAUSDT": 6483.08,
+        "WMTUSDT": -262.88,
+        "AMZNUSDT": 1290.99,
+        "TSMUSDT": -1976.73,
+        "JPMUSDT": 660.26,
+        "ORCLUSDT": 10907.14,
+        "XOMUSDT": 1461.01,
+        "CATUSDT": 436.53,
+        "LLYUSDT": -4360.47,
+        "PLTRUSDT": 14521.94,
+        "ARMUSDT": -924.11,
+        "GOOGLUSDT": -1756.79,
+        "GSUSDT": -2753.25,
+        "MSFTUSDT": 3106.64
+      }
+    },
+    "TRUE_CRASH51_10Y": {
+      "start_date": "2017-01-03",
+      "end_date": "2026-12-07",
+      "years": 9.9,
+      "ret_pct": 1154.85,
+      "cagr_pct": 29.1,
+      "maxdd_pct": 26.48,
+      "calmar": 1.1,
+      "sharpe": 1.21,
+      "sortino": 1.16,
+      "ulcer": 12.78,
+      "maxuw_bars": 518,
+      "maxuw_months": 24.7,
+      "yearly": {
+        "2017": {
+          "ret_pct": 47.67,
+          "maxdd_pct": 11.54
+        },
+        "2018": {
+          "ret_pct": 0.82,
+          "maxdd_pct": 20.53
+        },
+        "2019": {
+          "ret_pct": 18.0,
+          "maxdd_pct": 10.7
+        },
+        "2020": {
+          "ret_pct": 102.39,
+          "maxdd_pct": 23.5
+        },
+        "2021": {
+          "ret_pct": 25.83,
+          "maxdd_pct": 16.08
+        },
+        "2022": {
+          "ret_pct": -11.93,
+          "maxdd_pct": 12.81
+        },
+        "2023": {
+          "ret_pct": 33.93,
+          "maxdd_pct": 12.42
+        },
+        "2024": {
+          "ret_pct": 57.22,
+          "maxdd_pct": 16.74
+        },
+        "2025": {
+          "ret_pct": 12.54,
+          "maxdd_pct": 21.05
+        },
+        "2026": {
+          "ret_pct": 34.41,
+          "maxdd_pct": 26.48
+        }
+      },
+      "code": "US_TRUE_CRASH51_10Y",
+      "trades": 277,
+      "win_rate_pct": 41.2,
+      "profit_factor": 1.83,
+      "trips": 0,
+      "avg_entry_risk_pct": 1.5,
+      "capped_by_50pct_cnt": 1,
+      "capped_by_100lev_cnt": 10,
+      "pnl_by_sym": {
+        "XYZUSDT": 2624.5,
+        "MUUSDT": 19004.79,
+        "TSLAUSDT": 7285.56,
+        "AMDUSDT": 5309.09,
+        "TDOCUSDT": -5109.61,
+        "NVDAUSDT": 6322.32,
+        "ETSYUSDT": 2636.71,
+        "NFLXUSDT": -1208.3,
+        "BABAUSDT": 5388.4,
+        "AVGOUSDT": -2419.23,
+        "QCOMUSDT": 1326.03,
+        "INTCUSDT": 4119.59,
+        "SNAPUSDT": 849.66,
+        "DELLUSDT": 17222.1,
+        "MRVLUSDT": 15443.34,
+        "METAUSDT": 3546.92,
+        "DOCUUSDT": -198.86,
+        "NIOUSDT": -956.63,
+        "MRNAUSDT": 6889.29,
+        "ZM_USDT": -3080.18,
+        "WMTUSDT": -104.5,
+        "CHWYUSDT": 697.48,
+        "AMZNUSDT": 2377.67,
+        "PYPLUSDT": -1262.6,
+        "TSMUSDT": 2250.99,
+        "BYNDUSDT": -296.07,
+        "GSUSDT": -2572.87,
+        "ORCLUSDT": 2554.13,
+        "XOMUSDT": 194.36,
+        "CATUSDT": 2333.12,
+        "LLYUSDT": 538.29,
+        "PLTRUSDT": 6477.32,
+        "U_USDT": -5173.47,
+        "LCIDUSDT": -2479.44,
+        "PTONUSDT": 1854.8,
+        "COINUSDT": -1898.2,
+        "RIVNUSDT": -5182.08,
+        "HOODUSDT": 7472.88,
+        "ARMUSDT": -1155.15,
+        "GOOGLUSDT": -1579.08,
+        "MSFTUSDT": 2589.59
+      }
+    },
+    "Q4_CRASH51_10Y": {
+      "start_date": "2017-01-03",
+      "end_date": "2026-12-07",
+      "years": 9.9,
+      "ret_pct": 836.66,
+      "cagr_pct": 25.34,
+      "maxdd_pct": 27.39,
+      "calmar": 0.93,
+      "sharpe": 1.08,
+      "sortino": 1.02,
+      "ulcer": 12.81,
+      "maxuw_bars": 518,
+      "maxuw_months": 24.7,
+      "yearly": {
+        "2017": {
+          "ret_pct": 50.26,
+          "maxdd_pct": 11.06
+        },
+        "2018": {
+          "ret_pct": 1.34,
+          "maxdd_pct": 20.53
+        },
+        "2019": {
+          "ret_pct": 19.05,
+          "maxdd_pct": 9.79
+        },
+        "2020": {
+          "ret_pct": 105.71,
+          "maxdd_pct": 23.68
+        },
+        "2021": {
+          "ret_pct": 23.03,
+          "maxdd_pct": 17.5
+        },
+        "2022": {
+          "ret_pct": -11.93,
+          "maxdd_pct": 12.81
+        },
+        "2023": {
+          "ret_pct": 28.68,
+          "maxdd_pct": 13.71
+        },
+        "2024": {
+          "ret_pct": 46.67,
+          "maxdd_pct": 16.82
+        },
+        "2025": {
+          "ret_pct": -7.58,
+          "maxdd_pct": 21.9
+        },
+        "2026": {
+          "ret_pct": 32.89,
+          "maxdd_pct": 27.39
+        }
+      },
+      "code": "US_Q4_CRASH51_10Y",
+      "trades": 287,
+      "win_rate_pct": 40.4,
+      "profit_factor": 1.61,
+      "trips": 0,
+      "avg_entry_risk_pct": 1.5,
+      "capped_by_50pct_cnt": 2,
+      "capped_by_100lev_cnt": 11,
+      "pnl_by_sym": {
+        "XYZUSDT": 1819.7,
+        "MUUSDT": 3195.09,
+        "TSLAUSDT": 13225.06,
+        "AMDUSDT": 10765.09,
+        "TDOCUSDT": -3177.67,
+        "NVDAUSDT": 5830.25,
+        "ETSYUSDT": -342.09,
+        "NFLXUSDT": -1117.4,
+        "AVGOUSDT": -2014.87,
+        "QCOMUSDT": 2826.52,
+        "SNAPUSDT": 2514.84,
+        "DELLUSDT": 13267.76,
+        "MRVLUSDT": 11147.71,
+        "METAUSDT": 3573.42,
+        "DOCUUSDT": 1175.5,
+        "PDDUSDT": -1923.91,
+        "MRNAUSDT": 4300.54,
+        "NIOUSDT": 327.79,
+        "ZM_USDT": -330.87,
+        "WMTUSDT": -108.44,
+        "CHWYUSDT": 269.45,
+        "AMZNUSDT": 545.85,
+        "PYPLUSDT": -5665.2,
+        "TSMUSDT": 2530.31,
+        "BYNDUSDT": -303.86,
+        "CCLUSDT": -3497.73,
+        "AAPLUSDT": -405.82,
+        "XOMUSDT": -624.04,
+        "CRWDUSDT": 1381.89,
+        "CATUSDT": 1606.17,
+        "LLYUSDT": -1293.3,
+        "PLTRUSDT": 5798.6,
+        "U_USDT": -4208.06,
+        "LCIDUSDT": -1991.81,
+        "PTONUSDT": 4715.15,
+        "GOOGLUSDT": -1397.6,
+        "COINUSDT": -1771.34,
+        "RKTUSDT": 8.52,
+        "RIVNUSDT": -4067.62,
+        "HOODUSDT": 6053.27,
+        "ARMUSDT": 368.64,
+        "GSUSDT": -1880.64,
+        "MSFTUSDT": 2007.09
+      }
+    },
+    "TRUE_HYB50_27Y": {
+      "start_date": "2000-01-03",
+      "end_date": "2026-12-07",
+      "years": 26.88,
+      "ret_pct": 5955.23,
+      "cagr_pct": 16.49,
+      "maxdd_pct": 28.4,
+      "calmar": 0.58,
+      "sharpe": 0.87,
+      "sortino": 0.79,
+      "ulcer": 13.94,
+      "maxuw_bars": 949,
+      "maxuw_months": 45.2,
+      "yearly": {
+        "2000": {
+          "ret_pct": 4.73,
+          "maxdd_pct": 28.4
+        },
+        "2001": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2002": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2003": {
+          "ret_pct": 24.81,
+          "maxdd_pct": 9.47
+        },
+        "2004": {
+          "ret_pct": 15.26,
+          "maxdd_pct": 18.67
+        },
+        "2005": {
+          "ret_pct": -1.58,
+          "maxdd_pct": 16.74
+        },
+        "2006": {
+          "ret_pct": 14.22,
+          "maxdd_pct": 12.43
+        },
+        "2007": {
+          "ret_pct": 6.88,
+          "maxdd_pct": 13.19
+        },
+        "2008": {
+          "ret_pct": -13.31,
+          "maxdd_pct": 13.51
+        },
+        "2009": {
+          "ret_pct": 23.62,
+          "maxdd_pct": 6.69
+        },
+        "2010": {
+          "ret_pct": 16.09,
+          "maxdd_pct": 20.43
+        },
+        "2011": {
+          "ret_pct": -5.68,
+          "maxdd_pct": 26.17
+        },
+        "2012": {
+          "ret_pct": 1.69,
+          "maxdd_pct": 13.0
+        },
+        "2013": {
+          "ret_pct": 32.83,
+          "maxdd_pct": 7.71
+        },
+        "2014": {
+          "ret_pct": 8.66,
+          "maxdd_pct": 13.66
+        },
+        "2015": {
+          "ret_pct": 28.71,
+          "maxdd_pct": 10.17
+        },
+        "2016": {
+          "ret_pct": 22.18,
+          "maxdd_pct": 9.12
+        },
+        "2017": {
+          "ret_pct": 31.73,
+          "maxdd_pct": 11.78
+        },
+        "2018": {
+          "ret_pct": -0.05,
+          "maxdd_pct": 18.68
+        },
+        "2019": {
+          "ret_pct": 19.43,
+          "maxdd_pct": 10.61
+        },
+        "2020": {
+          "ret_pct": 82.16,
+          "maxdd_pct": 22.75
+        },
+        "2021": {
+          "ret_pct": 43.69,
+          "maxdd_pct": 8.22
+        },
+        "2022": {
+          "ret_pct": -9.35,
+          "maxdd_pct": 14.79
+        },
+        "2023": {
+          "ret_pct": 24.64,
+          "maxdd_pct": 18.01
+        },
+        "2024": {
+          "ret_pct": 48.91,
+          "maxdd_pct": 16.14
+        },
+        "2025": {
+          "ret_pct": 26.69,
+          "maxdd_pct": 14.46
+        },
+        "2026": {
+          "ret_pct": 40.84,
+          "maxdd_pct": 24.59
+        }
+      },
+      "code": "US_TRUE_HYB50_27Y",
+      "trades": 534,
+      "win_rate_pct": 41.2,
+      "profit_factor": 2.31,
+      "trips": 0,
+      "avg_entry_risk_pct": 1.5,
+      "capped_by_50pct_cnt": 4,
+      "capped_by_100lev_cnt": 54,
+      "pnl_by_sym": {
+        "INTCUSDT": 22739.52,
+        "AMDUSDT": 20932.3,
+        "TSMUSDT": 6633.68,
+        "KLACUSDT": -7624.82,
+        "ADBEUSDT": -11694.84,
+        "TXNUSDT": -169.36,
+        "NOKUSDT": 24091.27,
+        "CSCOUSDT": -181.55,
+        "JPMUSDT": -153.03,
+        "COSTUSDT": -188.98,
+        "AIGUSDT": 659.04,
+        "LLYUSDT": -8620.55,
+        "C_USDT": -361.77,
+        "NVDAUSDT": 43307.83,
+        "MUUSDT": 79257.83,
+        "WMTUSDT": -630.56,
+        "IBM_USDT": -5097.28,
+        "AAPLUSDT": 2463.7,
+        "GSUSDT": -11027.16,
+        "QCOMUSDT": 14167.99,
+        "T_USDT": -56.84,
+        "AMZNUSDT": 15196.97,
+        "NFLXUSDT": -2755.69,
+        "CATUSDT": -6011.12,
+        "MRVLUSDT": 99581.91,
+        "F_USDT": 15086.27,
+        "LRCXUSDT": 2372.79,
+        "ORCLUSDT": 45897.55,
+        "XRXUSDT": -9516.3,
+        "GOOGLUSDT": -6836.34,
+        "AMATUSDT": 21916.38,
+        "HPQUSDT": -283.1,
+        "AVGOUSDT": -7854.59,
+        "TSLAUSDT": 58990.63,
+        "BRKBUSDT": -236.43,
+        "METAUSDT": 24909.01,
+        "BABAUSDT": 30116.94,
+        "DELLUSDT": 4508.96,
+        "GE_USDT": -2994.77,
+        "XOMUSDT": 6810.13,
+        "PLTRUSDT": 59920.05,
+        "ARMUSDT": -3805.82,
+        "MSFTUSDT": 7575.67
+      }
+    },
+    "TRUE_HYB50_00_16_OOS": {
+      "start_date": "2000-01-03",
+      "end_date": "2016-12-30",
+      "years": 16.97,
+      "ret_pct": 390.13,
+      "cagr_pct": 9.82,
+      "maxdd_pct": 28.4,
+      "calmar": 0.35,
+      "sharpe": 0.62,
+      "sortino": 0.54,
+      "ulcer": 15.73,
+      "maxuw_bars": 949,
+      "maxuw_months": 45.2,
+      "yearly": {
+        "2000": {
+          "ret_pct": 4.73,
+          "maxdd_pct": 28.4
+        },
+        "2001": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2002": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2003": {
+          "ret_pct": 24.81,
+          "maxdd_pct": 9.47
+        },
+        "2004": {
+          "ret_pct": 15.26,
+          "maxdd_pct": 18.67
+        },
+        "2005": {
+          "ret_pct": -1.58,
+          "maxdd_pct": 16.74
+        },
+        "2006": {
+          "ret_pct": 14.22,
+          "maxdd_pct": 12.43
+        },
+        "2007": {
+          "ret_pct": 6.88,
+          "maxdd_pct": 13.19
+        },
+        "2008": {
+          "ret_pct": -13.31,
+          "maxdd_pct": 13.51
+        },
+        "2009": {
+          "ret_pct": 23.62,
+          "maxdd_pct": 6.69
+        },
+        "2010": {
+          "ret_pct": 16.09,
+          "maxdd_pct": 20.43
+        },
+        "2011": {
+          "ret_pct": -5.68,
+          "maxdd_pct": 26.17
+        },
+        "2012": {
+          "ret_pct": 1.69,
+          "maxdd_pct": 13.0
+        },
+        "2013": {
+          "ret_pct": 32.83,
+          "maxdd_pct": 7.71
+        },
+        "2014": {
+          "ret_pct": 8.66,
+          "maxdd_pct": 13.66
+        },
+        "2015": {
+          "ret_pct": 28.71,
+          "maxdd_pct": 10.17
+        },
+        "2016": {
+          "ret_pct": 22.18,
+          "maxdd_pct": 9.12
+        }
+      },
+      "code": "US_TRUE_HYB50_00_16",
+      "trades": 303,
+      "win_rate_pct": 39.3,
+      "profit_factor": 1.56,
+      "trips": 0,
+      "avg_entry_risk_pct": 1.5,
+      "capped_by_50pct_cnt": 1,
+      "capped_by_100lev_cnt": 27,
+      "pnl_by_sym": {
+        "INTCUSDT": 744.53,
+        "AMDUSDT": 5654.95,
+        "TSMUSDT": -29.43,
+        "KLACUSDT": -1458.08,
+        "ADBEUSDT": -1354.68,
+        "TXNUSDT": -169.36,
+        "NOKUSDT": -719.81,
+        "CSCOUSDT": -181.55,
+        "JPMUSDT": -153.03,
+        "COSTUSDT": -188.98,
+        "AIGUSDT": 659.04,
+        "LLYUSDT": -309.35,
+        "C_USDT": -647.2,
+        "NVDAUSDT": 8057.29,
+        "MUUSDT": 117.58,
+        "WMTUSDT": 164.84,
+        "IBM_USDT": -25.48,
+        "AAPLUSDT": 3310.83,
+        "GSUSDT": -611.07,
+        "QCOMUSDT": 288.65,
+        "T_USDT": -56.84,
+        "AMZNUSDT": 3680.41,
+        "NFLXUSDT": 2131.31,
+        "CATUSDT": -100.61,
+        "MRVLUSDT": -397.98,
+        "F_USDT": 633.11,
+        "LRCXUSDT": -1420.55,
+        "ORCLUSDT": -153.89,
+        "XRXUSDT": 863.9,
+        "GOOGLUSDT": 100.81,
+        "AMATUSDT": -568.29,
+        "HPQUSDT": 635.98,
+        "AVGOUSDT": 1523.61,
+        "TSLAUSDT": 43.85,
+        "BRKBUSDT": -236.43,
+        "METAUSDT": 2605.82
+      }
+    },
+    "BUGGY_OLD34_27Y": {
+      "start_date": "2000-01-03",
+      "end_date": "2026-12-07",
+      "years": 26.88,
+      "ret_pct": 10967.98,
+      "cagr_pct": 19.14,
+      "maxdd_pct": 29.89,
+      "calmar": 0.64,
+      "sharpe": 1.0,
+      "sortino": 0.9,
+      "ulcer": 14.08,
+      "maxuw_bars": 949,
+      "maxuw_months": 45.2,
+      "yearly": {
+        "2000": {
+          "ret_pct": 6.06,
+          "maxdd_pct": 29.89
+        },
+        "2001": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2002": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2003": {
+          "ret_pct": 26.57,
+          "maxdd_pct": 9.58
+        },
+        "2004": {
+          "ret_pct": 19.47,
+          "maxdd_pct": 16.99
+        },
+        "2005": {
+          "ret_pct": -0.9,
+          "maxdd_pct": 16.09
+        },
+        "2006": {
+          "ret_pct": 13.69,
+          "maxdd_pct": 12.37
+        },
+        "2007": {
+          "ret_pct": 12.2,
+          "maxdd_pct": 13.19
+        },
+        "2008": {
+          "ret_pct": -12.48,
+          "maxdd_pct": 12.96
+        },
+        "2009": {
+          "ret_pct": 32.92,
+          "maxdd_pct": 5.9
+        },
+        "2010": {
+          "ret_pct": 8.07,
+          "maxdd_pct": 19.66
+        },
+        "2011": {
+          "ret_pct": -0.68,
+          "maxdd_pct": 22.23
+        },
+        "2012": {
+          "ret_pct": -1.82,
+          "maxdd_pct": 14.79
+        },
+        "2013": {
+          "ret_pct": 58.27,
+          "maxdd_pct": 6.97
+        },
+        "2014": {
+          "ret_pct": 8.65,
+          "maxdd_pct": 13.66
+        },
+        "2015": {
+          "ret_pct": 33.78,
+          "maxdd_pct": 10.17
+        },
+        "2016": {
+          "ret_pct": 19.62,
+          "maxdd_pct": 9.63
+        },
+        "2017": {
+          "ret_pct": 28.76,
+          "maxdd_pct": 11.78
+        },
+        "2018": {
+          "ret_pct": 3.54,
+          "maxdd_pct": 18.68
+        },
+        "2019": {
+          "ret_pct": 16.95,
+          "maxdd_pct": 13.51
+        },
+        "2020": {
+          "ret_pct": 95.34,
+          "maxdd_pct": 22.53
+        },
+        "2021": {
+          "ret_pct": 46.1,
+          "maxdd_pct": 11.12
+        },
+        "2022": {
+          "ret_pct": -11.89,
+          "maxdd_pct": 13.3
+        },
+        "2023": {
+          "ret_pct": 29.47,
+          "maxdd_pct": 15.5
+        },
+        "2024": {
+          "ret_pct": 59.2,
+          "maxdd_pct": 15.3
+        },
+        "2025": {
+          "ret_pct": 30.89,
+          "maxdd_pct": 14.89
+        },
+        "2026": {
+          "ret_pct": 52.96,
+          "maxdd_pct": 23.33
+        }
+      },
+      "code": "US_BUGGY_OLD34_27Y",
+      "trades": 459,
+      "win_rate_pct": 43.6,
+      "profit_factor": 2.6,
+      "trips": 0,
+      "avg_entry_risk_pct": 1.5,
+      "capped_by_50pct_cnt": 2,
+      "capped_by_100lev_cnt": 28,
+      "pnl_by_sym": {
+        "INTCUSDT": 42360.79,
+        "AMDUSDT": 8486.04,
+        "COSTUSDT": -691.6,
+        "TSMUSDT": -13223.08,
+        "NVDAUSDT": 72007.68,
+        "ORCLUSDT": 72005.45,
+        "MUUSDT": 127983.84,
+        "LLYUSDT": -24228.49,
+        "WMTUSDT": -972.89,
+        "JPMUSDT": 4505.91,
+        "AAPLUSDT": 3487.7,
+        "GSUSDT": -19858.64,
+        "QCOMUSDT": 15546.72,
+        "AMZNUSDT": 16478.31,
+        "NFLXUSDT": -3044.42,
+        "CATUSDT": 2466.32,
+        "MRVLUSDT": 245244.64,
+        "GOOGLUSDT": -11558.22,
+        "MSFTUSDT": 13171.64,
+        "AVGOUSDT": -14156.98,
+        "TSLAUSDT": 100782.07,
+        "BRKBUSDT": -275.27,
+        "METAUSDT": 33173.41,
+        "BABAUSDT": 33619.98,
+        "DELLUSDT": 134984.46,
+        "XOMUSDT": 10007.99,
+        "PLTRUSDT": 97376.17,
+        "ARMUSDT": -6128.04
+      }
+    },
+    "INDEP34_10Y": {
+      "start_date": "2017-01-03",
+      "end_date": "2026-12-07",
+      "years": 9.9,
+      "ret_pct": 206.72,
+      "cagr_pct": 11.98,
+      "maxdd_pct": 20.34,
+      "calmar": 0.59,
+      "sharpe": 0.84,
+      "sortino": 0.75,
+      "ulcer": 7.92,
+      "maxuw_bars": 413,
+      "maxuw_months": 19.7,
+      "yearly": {
+        "2017": {
+          "ret_pct": 27.68,
+          "maxdd_pct": 4.9
+        },
+        "2018": {
+          "ret_pct": 0.86,
+          "maxdd_pct": 10.67
+        },
+        "2019": {
+          "ret_pct": 14.35,
+          "maxdd_pct": 10.76
+        },
+        "2020": {
+          "ret_pct": 27.82,
+          "maxdd_pct": 20.34
+        },
+        "2021": {
+          "ret_pct": 21.18,
+          "maxdd_pct": 7.41
+        },
+        "2022": {
+          "ret_pct": -13.84,
+          "maxdd_pct": 13.84
+        },
+        "2023": {
+          "ret_pct": 27.04,
+          "maxdd_pct": 8.63
+        },
+        "2024": {
+          "ret_pct": 15.75,
+          "maxdd_pct": 13.29
+        },
+        "2025": {
+          "ret_pct": -3.05,
+          "maxdd_pct": 13.26
+        },
+        "2026": {
+          "ret_pct": 9.47,
+          "maxdd_pct": 12.01
+        }
+      },
+      "code": "US_INDEP34_10Y",
+      "trades": 63,
+      "win_rate_pct": 39.7,
+      "profit_factor": 1.05,
+      "trips": 0,
+      "avg_entry_risk_pct": 1.5,
+      "capped_by_50pct_cnt": 0,
+      "capped_by_100lev_cnt": 8,
+      "pnl_by_sym": {
+        "DE_USDT": 1366.46,
+        "SBUXUSDT": -366.7,
+        "COPUSDT": -63.01,
+        "GILDUSDT": -968.39,
+        "NKEUSDT": -96.39,
+        "UNPUSDT": -331.08,
+        "TMOUSDT": 70.19,
+        "UPSUSDT": 232.31,
+        "DISUSDT": -248.79,
+        "AXPUSDT": -141.76,
+        "HONUSDT": 977.88,
+        "SLBUSDT": -583.93,
+        "MDTUSDT": 7.06,
+        "BACUSDT": -122.58,
+        "WFCUSDT": 2020.06,
+        "LOWUSDT": 975.28,
+        "PFEUSDT": -351.8,
+        "MA_USDT": -410.67,
+        "RTXUSDT": -669.51,
+        "CVXUSDT": 800.11,
+        "MMMUSDT": -405.36,
+        "BA_USDT": -767.9,
+        "UNHUSDT": 36.55,
+        "MRKUSDT": -784.4,
+        "ABBVUSDT": 327.51
+      }
+    },
+    "INDEP34_27Y": {
+      "start_date": "2000-01-03",
+      "end_date": "2026-12-07",
+      "years": 26.88,
+      "ret_pct": 277.23,
+      "cagr_pct": 5.06,
+      "maxdd_pct": 29.63,
+      "calmar": 0.17,
+      "sharpe": 0.43,
+      "sortino": 0.37,
+      "ulcer": 14.8,
+      "maxuw_bars": 2736,
+      "maxuw_months": 130.3,
+      "yearly": {
+        "2000": {
+          "ret_pct": -18.61,
+          "maxdd_pct": 26.9
+        },
+        "2001": {
+          "ret_pct": -1.8,
+          "maxdd_pct": 1.8
+        },
+        "2002": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2003": {
+          "ret_pct": 12.53,
+          "maxdd_pct": 7.4
+        },
+        "2004": {
+          "ret_pct": -1.6,
+          "maxdd_pct": 14.02
+        },
+        "2005": {
+          "ret_pct": -6.62,
+          "maxdd_pct": 9.36
+        },
+        "2006": {
+          "ret_pct": 2.67,
+          "maxdd_pct": 8.11
+        },
+        "2007": {
+          "ret_pct": 5.3,
+          "maxdd_pct": 10.31
+        },
+        "2008": {
+          "ret_pct": -13.62,
+          "maxdd_pct": 14.3
+        },
+        "2009": {
+          "ret_pct": 13.69,
+          "maxdd_pct": 6.87
+        },
+        "2010": {
+          "ret_pct": 16.41,
+          "maxdd_pct": 12.48
+        },
+        "2011": {
+          "ret_pct": -14.69,
+          "maxdd_pct": 22.5
+        },
+        "2012": {
+          "ret_pct": 13.28,
+          "maxdd_pct": 10.81
+        },
+        "2013": {
+          "ret_pct": 21.61,
+          "maxdd_pct": 6.6
+        },
+        "2014": {
+          "ret_pct": 7.42,
+          "maxdd_pct": 7.69
+        },
+        "2015": {
+          "ret_pct": -1.16,
+          "maxdd_pct": 11.4
+        },
+        "2016": {
+          "ret_pct": -3.32,
+          "maxdd_pct": 12.04
+        },
+        "2017": {
+          "ret_pct": 27.46,
+          "maxdd_pct": 4.9
+        },
+        "2018": {
+          "ret_pct": 0.86,
+          "maxdd_pct": 10.67
+        },
+        "2019": {
+          "ret_pct": 14.35,
+          "maxdd_pct": 10.76
+        },
+        "2020": {
+          "ret_pct": 27.82,
+          "maxdd_pct": 20.34
+        },
+        "2021": {
+          "ret_pct": 21.18,
+          "maxdd_pct": 7.41
+        },
+        "2022": {
+          "ret_pct": -13.84,
+          "maxdd_pct": 13.84
+        },
+        "2023": {
+          "ret_pct": 27.04,
+          "maxdd_pct": 8.63
+        },
+        "2024": {
+          "ret_pct": 15.75,
+          "maxdd_pct": 13.29
+        },
+        "2025": {
+          "ret_pct": -3.05,
+          "maxdd_pct": 13.26
+        },
+        "2026": {
+          "ret_pct": 9.47,
+          "maxdd_pct": 12.01
+        }
+      },
+      "code": "US_INDEP34_27Y",
+      "trades": 211,
+      "win_rate_pct": 35.5,
+      "profit_factor": 0.94,
+      "trips": 0,
+      "avg_entry_risk_pct": 1.5,
+      "capped_by_50pct_cnt": 1,
+      "capped_by_100lev_cnt": 12,
+      "pnl_by_sym": {
+        "PG_USDT": -184.96,
+        "UNHUSDT": -214.17,
+        "DE_USDT": 1613.16,
+        "PFEUSDT": -772.16,
+        "TMOUSDT": 303.49,
+        "DISUSDT": -265.48,
+        "SLBUSDT": 427.35,
+        "BACUSDT": -435.21,
+        "SBUXUSDT": -366.12,
+        "CVXUSDT": 423.55,
+        "LOWUSDT": 1273.99,
+        "DHRUSDT": 89.83,
+        "JNJUSDT": -4.21,
+        "WFCUSDT": 2450.25,
+        "PEPUSDT": 50.42,
+        "GILDUSDT": -1799.84,
+        "AXPUSDT": -387.36,
+        "BA_USDT": -787.13,
+        "KO_USDT": -81.27,
+        "NKEUSDT": -254.74,
+        "COPUSDT": -337.55,
+        "RTXUSDT": -888.84,
+        "MCDUSDT": -132.07,
+        "HD_USDT": 62.63,
+        "HONUSDT": 955.63,
+        "BLKUSDT": -93.89,
+        "MRKUSDT": -897.25,
+        "UNPUSDT": -909.46,
+        "MA_USDT": -485.53,
+        "V_USDT": 199.17,
+        "MDTUSDT": -75.69,
+        "UPSUSDT": 280.8,
+        "MMMUSDT": -489.98,
+        "ABBVUSDT": 395.87
+      }
+    },
+    "PIT_TOP30_27Y": {
+      "start_date": "2000-01-03",
+      "end_date": "2026-12-07",
+      "years": 26.88,
+      "ret_pct": 2290.46,
+      "cagr_pct": 12.54,
+      "maxdd_pct": 33.79,
+      "calmar": 0.37,
+      "sharpe": 0.79,
+      "sortino": 0.7,
+      "ulcer": 17.96,
+      "maxuw_bars": 2697,
+      "maxuw_months": 128.4,
+      "yearly": {
+        "2000": {
+          "ret_pct": -12.27,
+          "maxdd_pct": 33.79
+        },
+        "2001": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2002": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2003": {
+          "ret_pct": 14.35,
+          "maxdd_pct": 5.68
+        },
+        "2004": {
+          "ret_pct": -3.24,
+          "maxdd_pct": 14.85
+        },
+        "2005": {
+          "ret_pct": -0.17,
+          "maxdd_pct": 6.98
+        },
+        "2006": {
+          "ret_pct": 1.82,
+          "maxdd_pct": 7.94
+        },
+        "2007": {
+          "ret_pct": 3.84,
+          "maxdd_pct": 9.42
+        },
+        "2008": {
+          "ret_pct": -10.75,
+          "maxdd_pct": 11.33
+        },
+        "2009": {
+          "ret_pct": 16.68,
+          "maxdd_pct": 5.63
+        },
+        "2010": {
+          "ret_pct": 25.24,
+          "maxdd_pct": 14.36
+        },
+        "2011": {
+          "ret_pct": -13.63,
+          "maxdd_pct": 20.85
+        },
+        "2012": {
+          "ret_pct": 13.02,
+          "maxdd_pct": 13.9
+        },
+        "2013": {
+          "ret_pct": 38.74,
+          "maxdd_pct": 6.91
+        },
+        "2014": {
+          "ret_pct": 7.99,
+          "maxdd_pct": 11.23
+        },
+        "2015": {
+          "ret_pct": 13.43,
+          "maxdd_pct": 10.72
+        },
+        "2016": {
+          "ret_pct": -5.26,
+          "maxdd_pct": 13.11
+        },
+        "2017": {
+          "ret_pct": 29.71,
+          "maxdd_pct": 9.95
+        },
+        "2018": {
+          "ret_pct": 8.7,
+          "maxdd_pct": 13.51
+        },
+        "2019": {
+          "ret_pct": 8.71,
+          "maxdd_pct": 14.38
+        },
+        "2020": {
+          "ret_pct": 94.57,
+          "maxdd_pct": 22.38
+        },
+        "2021": {
+          "ret_pct": 52.5,
+          "maxdd_pct": 10.52
+        },
+        "2022": {
+          "ret_pct": -12.45,
+          "maxdd_pct": 12.89
+        },
+        "2023": {
+          "ret_pct": 23.95,
+          "maxdd_pct": 18.53
+        },
+        "2024": {
+          "ret_pct": 58.6,
+          "maxdd_pct": 13.7
+        },
+        "2025": {
+          "ret_pct": 21.61,
+          "maxdd_pct": 18.44
+        },
+        "2026": {
+          "ret_pct": 19.57,
+          "maxdd_pct": 20.85
+        }
+      },
+      "code": "US_PIT_TOP30_27Y",
+      "trades": 352,
+      "win_rate_pct": 42.9,
+      "profit_factor": 2.52,
+      "trips": 0,
+      "avg_entry_risk_pct": 1.5,
+      "capped_by_50pct_cnt": 5,
+      "capped_by_100lev_cnt": 20,
+      "pnl_by_sym": {
+        "INTCUSDT": 10139.81,
+        "PG_USDT": -124.15,
+        "TXNUSDT": -112.55,
+        "DISUSDT": 2390.81,
+        "AMATUSDT": 6639.16,
+        "CSCOUSDT": -606.37,
+        "COSTUSDT": -168.69,
+        "AIGUSDT": 416.76,
+        "JNJUSDT": -196.46,
+        "MRKUSDT": -81.34,
+        "C_USDT": -325.23,
+        "T_USDT": -146.02,
+        "PFEUSDT": -1178.44,
+        "MUUSDT": 33055.85,
+        "HD_USDT": -57.85,
+        "KO_USDT": 9.91,
+        "JPMUSDT": 1366.98,
+        "IBM_USDT": -11.42,
+        "AAPLUSDT": 1959.19,
+        "QCOMUSDT": -980.81,
+        "AXPUSDT": -47.88,
+        "KLACUSDT": -213.74,
+        "LLYUSDT": 3381.41,
+        "UNHUSDT": 167.26,
+        "ORCLUSDT": 670.94,
+        "AMZNUSDT": 4463.43,
+        "COPUSDT": -152.5,
+        "SLBUSDT": 1022.98,
+        "HPQUSDT": 266.03,
+        "GSUSDT": -642.68,
+        "MSFTUSDT": 3545.15,
+        "WMTUSDT": 85.54,
+        "MA_USDT": -1051.94,
+        "BACUSDT": 191.91,
+        "V_USDT": -9.33,
+        "WFCUSDT": -1291.14,
+        "GE_USDT": -52.06,
+        "F_USDT": 322.5,
+        "NFLXUSDT": 4843.21,
+        "GOOGLUSDT": -2862.99,
+        "CVXUSDT": 1561.78,
+        "TSLAUSDT": 26758.12,
+        "METAUSDT": 8644.71,
+        "BABAUSDT": 10468.84,
+        "NVDAUSDT": 23814.8,
+        "AMDUSDT": 39714.41,
+        "XYZUSDT": -1113.7,
+        "AVGOUSDT": -9217.6,
+        "BA_USDT": -810.72,
+        "PYPLUSDT": -482.87,
+        "XOMUSDT": 2760.2,
+        "MRNAUSDT": 7798.15,
+        "NIOUSDT": -654.57,
+        "PTONUSDT": -964.26,
+        "ADBEUSDT": -117.93,
+        "PLTRUSDT": 28476.95,
+        "TSMUSDT": -3850.36,
+        "CRWDUSDT": -1217.61,
+        "HOODUSDT": -6545.49
+      }
+    },
+    "PIT_TOP30_NOH1_27Y": {
+      "start_date": "2000-01-03",
+      "end_date": "2026-12-07",
+      "years": 26.88,
+      "ret_pct": -17.33,
+      "cagr_pct": -0.71,
+      "maxdd_pct": 35.44,
+      "calmar": -0.02,
+      "sharpe": -0.09,
+      "sortino": -0.02,
+      "ulcer": 35.1,
+      "maxuw_bars": 6714,
+      "maxuw_months": 319.7,
+      "yearly": {
+        "2000": {
+          "ret_pct": -17.33,
+          "maxdd_pct": 35.44
+        },
+        "2001": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2002": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2003": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2004": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2005": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2006": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2007": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2008": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2009": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2010": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2011": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2012": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2013": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2014": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2015": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2016": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2017": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2018": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2019": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2020": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2021": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2022": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2023": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2024": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2025": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2026": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        }
+      },
+      "code": "US_PIT_TOP30_NOH1_27Y",
+      "trades": 25,
+      "win_rate_pct": 32.0,
+      "profit_factor": 0.95,
+      "trips": 1,
+      "avg_entry_risk_pct": 1.5,
+      "capped_by_50pct_cnt": 1,
+      "capped_by_100lev_cnt": 3,
+      "pnl_by_sym": {
+        "INTCUSDT": 425.85,
+        "PG_USDT": -145.57,
+        "TXNUSDT": 3.87,
+        "DISUSDT": 178.83,
+        "AMATUSDT": 512.02,
+        "CSCOUSDT": 249.48,
+        "COSTUSDT": -168.69,
+        "AIGUSDT": -156.82,
+        "JNJUSDT": -298.72,
+        "MRKUSDT": -125.74,
+        "C_USDT": -117.36,
+        "T_USDT": -150.26,
+        "PFEUSDT": 259.29,
+        "MUUSDT": -7.07,
+        "HD_USDT": -288.99,
+        "KO_USDT": 27.8,
+        "JPMUSDT": -73.15,
+        "IBM_USDT": -31.06,
+        "AAPLUSDT": -71.23,
+        "QCOMUSDT": -132.49
+      }
+    },
+    "PIT_TOP30_00_16_OOS": {
+      "start_date": "2000-01-03",
+      "end_date": "2016-12-30",
+      "years": 16.97,
+      "ret_pct": 110.02,
+      "cagr_pct": 4.47,
+      "maxdd_pct": 33.79,
+      "calmar": 0.13,
+      "sharpe": 0.39,
+      "sortino": 0.33,
+      "ulcer": 21.06,
+      "maxuw_bars": 2697,
+      "maxuw_months": 128.4,
+      "yearly": {
+        "2000": {
+          "ret_pct": -12.27,
+          "maxdd_pct": 33.79
+        },
+        "2001": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2002": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2003": {
+          "ret_pct": 14.35,
+          "maxdd_pct": 5.68
+        },
+        "2004": {
+          "ret_pct": -3.24,
+          "maxdd_pct": 14.85
+        },
+        "2005": {
+          "ret_pct": -0.17,
+          "maxdd_pct": 6.98
+        },
+        "2006": {
+          "ret_pct": 1.82,
+          "maxdd_pct": 7.94
+        },
+        "2007": {
+          "ret_pct": 3.84,
+          "maxdd_pct": 9.42
+        },
+        "2008": {
+          "ret_pct": -10.75,
+          "maxdd_pct": 11.33
+        },
+        "2009": {
+          "ret_pct": 16.68,
+          "maxdd_pct": 5.63
+        },
+        "2010": {
+          "ret_pct": 25.24,
+          "maxdd_pct": 14.36
+        },
+        "2011": {
+          "ret_pct": -13.63,
+          "maxdd_pct": 20.85
+        },
+        "2012": {
+          "ret_pct": 13.02,
+          "maxdd_pct": 13.9
+        },
+        "2013": {
+          "ret_pct": 38.74,
+          "maxdd_pct": 6.91
+        },
+        "2014": {
+          "ret_pct": 7.99,
+          "maxdd_pct": 11.23
+        },
+        "2015": {
+          "ret_pct": 13.43,
+          "maxdd_pct": 10.72
+        },
+        "2016": {
+          "ret_pct": -5.26,
+          "maxdd_pct": 13.11
+        }
+      },
+      "code": "US_PIT_TOP30_00_16",
+      "trades": 176,
+      "win_rate_pct": 36.9,
+      "profit_factor": 1.46,
+      "trips": 0,
+      "avg_entry_risk_pct": 1.5,
+      "capped_by_50pct_cnt": 2,
+      "capped_by_100lev_cnt": 4,
+      "pnl_by_sym": {
+        "INTCUSDT": 856.18,
+        "PG_USDT": -124.15,
+        "TXNUSDT": -112.55,
+        "DISUSDT": 178.83,
+        "AMATUSDT": 471.85,
+        "CSCOUSDT": 31.08,
+        "COSTUSDT": -168.69,
+        "AIGUSDT": 416.76,
+        "JNJUSDT": -196.46,
+        "MRKUSDT": -81.34,
+        "C_USDT": -775.35,
+        "T_USDT": -146.02,
+        "PFEUSDT": 259.29,
+        "MUUSDT": -288.0,
+        "HD_USDT": -57.85,
+        "KO_USDT": 9.91,
+        "JPMUSDT": -0.82,
+        "IBM_USDT": -11.42,
+        "AAPLUSDT": 478.74,
+        "QCOMUSDT": -55.71,
+        "AXPUSDT": -47.88,
+        "KLACUSDT": -213.74,
+        "LLYUSDT": -49.55,
+        "UNHUSDT": -49.51,
+        "ORCLUSDT": 14.05,
+        "AMZNUSDT": 1343.49,
+        "COPUSDT": -152.5,
+        "SLBUSDT": 1022.98,
+        "HPQUSDT": 266.03,
+        "GSUSDT": -642.68,
+        "MSFTUSDT": -210.96,
+        "WMTUSDT": 85.54,
+        "MA_USDT": 44.79,
+        "BACUSDT": 191.91,
+        "V_USDT": -9.33,
+        "WFCUSDT": 56.58,
+        "GE_USDT": -2.47,
+        "F_USDT": 322.5,
+        "NFLXUSDT": 2256.15,
+        "GOOGLUSDT": -107.24,
+        "CVXUSDT": -595.12,
+        "TSLAUSDT": 1161.72,
+        "METAUSDT": 113.03,
+        "BABAUSDT": -384.0
+      }
+    },
+    "PIT_TOP30_10Y": {
+      "start_date": "2017-01-03",
+      "end_date": "2026-12-07",
+      "years": 9.9,
+      "ret_pct": 1017.01,
+      "cagr_pct": 27.59,
+      "maxdd_pct": 22.38,
+      "calmar": 1.23,
+      "sharpe": 1.26,
+      "sortino": 1.2,
+      "ulcer": 10.72,
+      "maxuw_bars": 391,
+      "maxuw_months": 18.6,
+      "yearly": {
+        "2017": {
+          "ret_pct": 27.3,
+          "maxdd_pct": 9.95
+        },
+        "2018": {
+          "ret_pct": 8.7,
+          "maxdd_pct": 13.51
+        },
+        "2019": {
+          "ret_pct": 8.71,
+          "maxdd_pct": 14.38
+        },
+        "2020": {
+          "ret_pct": 94.57,
+          "maxdd_pct": 22.38
+        },
+        "2021": {
+          "ret_pct": 52.5,
+          "maxdd_pct": 10.52
+        },
+        "2022": {
+          "ret_pct": -12.45,
+          "maxdd_pct": 12.89
+        },
+        "2023": {
+          "ret_pct": 23.95,
+          "maxdd_pct": 18.53
+        },
+        "2024": {
+          "ret_pct": 58.6,
+          "maxdd_pct": 13.7
+        },
+        "2025": {
+          "ret_pct": 21.61,
+          "maxdd_pct": 18.44
+        },
+        "2026": {
+          "ret_pct": 19.57,
+          "maxdd_pct": 20.85
+        }
+      },
+      "code": "US_PIT_TOP30_10Y",
+      "trades": 176,
+      "win_rate_pct": 48.9,
+      "profit_factor": 2.62,
+      "trips": 0,
+      "avg_entry_risk_pct": 1.5,
+      "capped_by_50pct_cnt": 3,
+      "capped_by_100lev_cnt": 16,
+      "pnl_by_sym": {
+        "TSLAUSDT": 12143.65,
+        "NVDAUSDT": 11322.54,
+        "NFLXUSDT": 1229.99,
+        "BABAUSDT": 5159.89,
+        "INTCUSDT": 4413.82,
+        "AMDUSDT": 18881.87,
+        "MUUSDT": 15853.04,
+        "XYZUSDT": -529.5,
+        "METAUSDT": 4056.31,
+        "AVGOUSDT": -4382.43,
+        "QCOMUSDT": -439.83,
+        "GE_USDT": -23.58,
+        "CSCOUSDT": -303.07,
+        "AMZNUSDT": 1483.35,
+        "MSFTUSDT": 1785.81,
+        "AAPLUSDT": 703.87,
+        "BA_USDT": -385.45,
+        "C_USDT": 214.01,
+        "JPMUSDT": 650.31,
+        "DISUSDT": 1051.66,
+        "PYPLUSDT": -229.57,
+        "XOMUSDT": 1312.31,
+        "MRNAUSDT": 3707.56,
+        "NIOUSDT": -311.21,
+        "PTONUSDT": -458.45,
+        "PFEUSDT": -683.56,
+        "WFCUSDT": -640.76,
+        "MA_USDT": -521.43,
+        "CVXUSDT": 1025.48,
+        "GOOGLUSDT": -1310.19,
+        "ADBEUSDT": -56.07,
+        "PLTRUSDT": 13539.12,
+        "TSMUSDT": -1830.62,
+        "CRWDUSDT": -578.9,
+        "LLYUSDT": 1631.22,
+        "UNHUSDT": 103.06,
+        "AMATUSDT": 2932.19,
+        "ORCLUSDT": 312.31,
+        "HOODUSDT": -3112.0
+      }
+    },
+    "PIT_TOP30_VOL_27Y": {
+      "start_date": "2000-01-03",
+      "end_date": "2026-12-07",
+      "years": 26.88,
+      "ret_pct": 4444.08,
+      "cagr_pct": 15.26,
+      "maxdd_pct": 33.79,
+      "calmar": 0.45,
+      "sharpe": 0.86,
+      "sortino": 0.78,
+      "ulcer": 18.28,
+      "maxuw_bars": 2689,
+      "maxuw_months": 128.0,
+      "yearly": {
+        "2000": {
+          "ret_pct": -12.27,
+          "maxdd_pct": 33.79
+        },
+        "2001": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2002": {
+          "ret_pct": 0.0,
+          "maxdd_pct": 0.0
+        },
+        "2003": {
+          "ret_pct": 14.35,
+          "maxdd_pct": 5.68
+        },
+        "2004": {
+          "ret_pct": -1.39,
+          "maxdd_pct": 16.16
+        },
+        "2005": {
+          "ret_pct": -1.85,
+          "maxdd_pct": 8.47
+        },
+        "2006": {
+          "ret_pct": 1.39,
+          "maxdd_pct": 9.14
+        },
+        "2007": {
+          "ret_pct": 10.38,
+          "maxdd_pct": 11.91
+        },
+        "2008": {
+          "ret_pct": -14.21,
+          "maxdd_pct": 14.77
+        },
+        "2009": {
+          "ret_pct": 16.44,
+          "maxdd_pct": 5.63
+        },
+        "2010": {
+          "ret_pct": 20.67,
+          "maxdd_pct": 15.38
+        },
+        "2011": {
+          "ret_pct": -8.5,
+          "maxdd_pct": 25.2
+        },
+        "2012": {
+          "ret_pct": 8.47,
+          "maxdd_pct": 12.8
+        },
+        "2013": {
+          "ret_pct": 42.12,
+          "maxdd_pct": 9.93
+        },
+        "2014": {
+          "ret_pct": 8.72,
+          "maxdd_pct": 13.66
+        },
+        "2015": {
+          "ret_pct": 32.51,
+          "maxdd_pct": 9.29
+        },
+        "2016": {
+          "ret_pct": -10.74,
+          "maxdd_pct": 17.18
+        },
+        "2017": {
+          "ret_pct": 50.1,
+          "maxdd_pct": 11.55
+        },
+        "2018": {
+          "ret_pct": 13.26,
+          "maxdd_pct": 16.3
+        },
+        "2019": {
+          "ret_pct": 11.65,
+          "maxdd_pct": 12.69
+        },
+        "2020": {
+          "ret_pct": 105.07,
+          "maxdd_pct": 24.27
+        },
+        "2021": {
+          "ret_pct": 70.81,
+          "maxdd_pct": 8.4
+        },
+        "2022": {
+          "ret_pct": -15.43,
+          "maxdd_pct": 15.5
+        },
+        "2023": {
+          "ret_pct": 22.81,
+          "maxdd_pct": 18.32
+        },
+        "2024": {
+          "ret_pct": 41.41,
+          "maxdd_pct": 17.62
+        },
+        "2025": {
+          "ret_pct": 36.3,
+          "maxdd_pct": 18.79
+        },
+        "2026": {
+          "ret_pct": 43.69,
+          "maxdd_pct": 26.49
+        }
+      },
+      "code": "US_PIT_TOP30_VOL_27Y",
+      "trades": 499,
+      "win_rate_pct": 41.5,
+      "profit_factor": 2.56,
+      "trips": 0,
+      "avg_entry_risk_pct": 1.5,
+      "capped_by_50pct_cnt": 2,
+      "capped_by_100lev_cnt": 38,
+      "pnl_by_sym": {
+        "INTCUSDT": 13864.75,
+        "PG_USDT": -124.15,
+        "TXNUSDT": -141.56,
+        "DISUSDT": -1615.15,
+        "AMATUSDT": 21889.19,
+        "CSCOUSDT": 183.25,
+        "COSTUSDT": -168.69,
+        "AIGUSDT": 231.64,
+        "JNJUSDT": -196.46,
+        "MRKUSDT": -19.92,
+        "C_USDT": -1403.67,
+        "T_USDT": -146.02,
+        "PFEUSDT": -2139.97,
+        "MUUSDT": 50059.98,
+        "HD_USDT": -57.85,
+        "KO_USDT": 9.91,
+        "JPMUSDT": -0.82,
+        "IBM_USDT": -11.42,
+        "AAPLUSDT": 517.05,
+        "QCOMUSDT": -2613.14,
+        "AXPUSDT": -154.64,
+        "KLACUSDT": -164.13,
+        "LLYUSDT": 6579.57,
+        "UNHUSDT": 15.95,
+        "ORCLUSDT": 31362.93,
+        "NVDAUSDT": 32305.14,
+        "SLBUSDT": 1208.61,
+        "AMDUSDT": 63236.91,
+        "ADBEUSDT": -7849.9,
+        "F_USDT": -600.93,
+        "MRVLUSDT": 97616.57,
+        "AMZNUSDT": 2262.77,
+        "LRCXUSDT": 2397.02,
+        "NFLXUSDT": -3637.05,
+        "HPQUSDT": 500.53,
+        "GILDUSDT": -161.51,
+        "SBUXUSDT": -296.45,
+        "LOWUSDT": 21.7,
+        "BLKUSDT": -70.69,
+        "DE_USDT": -12.55,
+        "CATUSDT": -5185.53,
+        "WMTUSDT": 88.73,
+        "MA_USDT": -1979.28,
+        "BACUSDT": 31.29,
+        "V_USDT": 74.78,
+        "WFCUSDT": 2638.3,
+        "MSFTUSDT": -47.57,
+        "GSUSDT": -8359.28,
+        "GE_USDT": -1343.23,
+        "BA_USDT": -363.14,
+        "COPUSDT": -531.28,
+        "NOKUSDT": -979.05,
+        "TSLAUSDT": 49651.03,
+        "METAUSDT": 7969.85,
+        "AVGOUSDT": -11430.4,
+        "UNPUSDT": -367.51,
+        "BABAUSDT": 13311.88,
+        "XYZUSDT": 4254.09,
+        "TDOCUSDT": -2199.32,
+        "ETSYUSDT": 2802.39,
+        "SNAPUSDT": 6204.87,
+        "PDDUSDT": -7186.01,
+        "DELLUSDT": 1932.02,
+        "PYPLUSDT": -5339.97,
+        "DOCUUSDT": 4600.81,
+        "NIOUSDT": 2164.23,
+        "XOMUSDT": 4483.92,
+        "MRNAUSDT": 12987.51,
+        "PTONUSDT": -1573.02,
+        "GOOGLUSDT": -4632.14,
+        "PLTRUSDT": 41624.21,
+        "TSMUSDT": 1751.51,
+        "COINUSDT": 298.3,
+        "CRWDUSDT": -1982.45,
+        "HOODUSDT": -10264.71
+      }
+    },
+    "PIT_TOP30_VOL_10Y": {
+      "start_date": "2017-01-03",
+      "end_date": "2026-12-07",
+      "years": 9.9,
+      "ret_pct": 1820.31,
+      "cagr_pct": 34.76,
+      "maxdd_pct": 26.49,
+      "calmar": 1.31,
+      "sharpe": 1.4,
+      "sortino": 1.33,
+      "ulcer": 11.75,
+      "maxuw_bars": 410,
+      "maxuw_months": 19.5,
+      "yearly": {
+        "2017": {
+          "ret_pct": 50.7,
+          "maxdd_pct": 11.55
+        },
+        "2018": {
+          "ret_pct": 13.26,
+          "maxdd_pct": 16.3
+        },
+        "2019": {
+          "ret_pct": 11.65,
+          "maxdd_pct": 12.69
+        },
+        "2020": {
+          "ret_pct": 105.07,
+          "maxdd_pct": 24.27
+        },
+        "2021": {
+          "ret_pct": 70.81,
+          "maxdd_pct": 8.4
+        },
+        "2022": {
+          "ret_pct": -15.43,
+          "maxdd_pct": 15.5
+        },
+        "2023": {
+          "ret_pct": 22.81,
+          "maxdd_pct": 18.32
+        },
+        "2024": {
+          "ret_pct": 41.41,
+          "maxdd_pct": 17.62
+        },
+        "2025": {
+          "ret_pct": 36.3,
+          "maxdd_pct": 18.79
+        },
+        "2026": {
+          "ret_pct": 43.69,
+          "maxdd_pct": 26.49
+        }
+      },
+      "code": "US_PIT_TOP30_VOL_10Y",
+      "trades": 228,
+      "win_rate_pct": 46.1,
+      "profit_factor": 2.67,
+      "trips": 0,
+      "avg_entry_risk_pct": 1.5,
+      "capped_by_50pct_cnt": 1,
+      "capped_by_100lev_cnt": 28,
+      "pnl_by_sym": {
+        "XYZUSDT": 1831.27,
+        "MUUSDT": 21381.2,
+        "TSLAUSDT": 20816.99,
+        "AMDUSDT": 27524.02,
+        "TDOCUSDT": -945.87,
+        "NVDAUSDT": 12889.17,
+        "ETSYUSDT": 1204.97,
+        "NFLXUSDT": -2142.44,
+        "BABAUSDT": 5916.53,
+        "LRCXUSDT": 1240.31,
+        "QCOMUSDT": -1101.26,
+        "SNAPUSDT": 2667.96,
+        "NOKUSDT": -373.91,
+        "METAUSDT": 3378.01,
+        "AVGOUSDT": -5606.98,
+        "GE_USDT": -576.47,
+        "PDDUSDT": -3089.83,
+        "DELLUSDT": 830.73,
+        "MRVLUSDT": 42086.85,
+        "PYPLUSDT": -2296.08,
+        "DOCUUSDT": 1978.25,
+        "NIOUSDT": 930.57,
+        "BA_USDT": -119.98,
+        "C_USDT": -332.27,
+        "AMATUSDT": 9288.21,
+        "DISUSDT": -771.38,
+        "XOMUSDT": 1927.99,
+        "MRNAUSDT": 5584.35,
+        "WFCUSDT": 1094.52,
+        "PTONUSDT": -676.37,
+        "PFEUSDT": -1031.63,
+        "F_USDT": -296.24,
+        "MA_USDT": -773.69,
+        "INTCUSDT": 5592.94,
+        "GOOGLUSDT": -1991.72,
+        "AMZNUSDT": 338.55,
+        "ADBEUSDT": -3371.83,
+        "PLTRUSDT": 17897.53,
+        "TSMUSDT": 753.11,
+        "COINUSDT": 128.26,
+        "ORCLUSDT": 13480.1,
+        "CRWDUSDT": -852.41,
+        "LLYUSDT": 2850.38,
+        "UNHUSDT": 148.79,
+        "CATUSDT": -2207.01,
+        "HOODUSDT": -4413.61,
+        "GSUSDT": -3476.69
+      }
+    },
+    "QQQ_BH_10Y": {
+      "start_date": "2017-01-03",
+      "end_date": "2026-12-07",
+      "years": 9.9,
+      "ret_pct": 438.87,
+      "cagr_pct": 18.54,
+      "maxdd_pct": 35.62,
+      "calmar": 0.52,
+      "sharpe": 0.85,
+      "sortino": 0.8,
+      "ulcer": 10.71,
+      "maxuw_bars": 519,
+      "maxuw_months": 24.7,
+      "yearly": {
+        "2017": {
+          "ret_pct": 30.3,
+          "maxdd_pct": 5.14
+        },
+        "2018": {
+          "ret_pct": -0.96,
+          "maxdd_pct": 23.16
+        },
+        "2019": {
+          "ret_pct": 37.83,
+          "maxdd_pct": 10.98
+        },
+        "2020": {
+          "ret_pct": 47.57,
+          "maxdd_pct": 28.56
+        },
+        "2021": {
+          "ret_pct": 26.81,
+          "maxdd_pct": 10.85
+        },
+        "2022": {
+          "ret_pct": -33.07,
+          "maxdd_pct": 35.25
+        },
+        "2023": {
+          "ret_pct": 53.79,
+          "maxdd_pct": 10.91
+        },
+        "2024": {
+          "ret_pct": 24.84,
+          "maxdd_pct": 13.56
+        },
+        "2025": {
+          "ret_pct": 20.16,
+          "maxdd_pct": 22.88
+        },
+        "2026": {
+          "ret_pct": 4.86,
+          "maxdd_pct": 19.9
+        }
+      },
+      "code": "QQQ_BH"
+    },
+    "QQQ_BH_27Y": {
+      "start_date": "2000-01-03",
+      "end_date": "2026-12-07",
+      "years": 26.88,
+      "ret_pct": 579.85,
+      "cagr_pct": 7.39,
+      "maxdd_pct": 82.96,
+      "calmar": 0.09,
+      "sharpe": 0.4,
+      "sortino": 0.38,
+      "ulcer": 44.49,
+      "maxuw_bars": 4136,
+      "maxuw_months": 197.0,
+      "yearly": {
+        "2000": {
+          "ret_pct": -38.39,
+          "maxdd_pct": 52.67
+        },
+        "2001": {
+          "ret_pct": -33.34,
+          "maxdd_pct": 58.4
+        },
+        "2002": {
+          "ret_pct": -37.37,
+          "maxdd_pct": 51.86
+        },
+        "2003": {
+          "ret_pct": 49.61,
+          "maxdd_pct": 12.18
+        },
+        "2004": {
+          "ret_pct": 9.49,
+          "maxdd_pct": 15.86
+        },
+        "2005": {
+          "ret_pct": 1.23,
+          "maxdd_pct": 13.08
+        },
+        "2006": {
+          "ret_pct": 6.81,
+          "maxdd_pct": 17.38
+        },
+        "2007": {
+          "ret_pct": 18.67,
+          "maxdd_pct": 11.45
+        },
+        "2008": {
+          "ret_pct": -41.94,
+          "maxdd_pct": 50.1
+        },
+        "2009": {
+          "ret_pct": 53.83,
+          "maxdd_pct": 18.29
+        },
+        "2010": {
+          "ret_pct": 19.04,
+          "maxdd_pct": 15.93
+        },
+        "2011": {
+          "ret_pct": 2.52,
+          "maxdd_pct": 16.1
+        },
+        "2012": {
+          "ret_pct": 16.66,
+          "maxdd_pct": 11.89
+        },
+        "2013": {
+          "ret_pct": 35.05,
+          "maxdd_pct": 6.15
+        },
+        "2014": {
+          "ret_pct": 17.38,
+          "maxdd_pct": 8.47
+        },
+        "2015": {
+          "ret_pct": 8.34,
+          "maxdd_pct": 13.94
+        },
+        "2016": {
+          "ret_pct": 5.92,
+          "maxdd_pct": 13.89
+        },
+        "2017": {
+          "ret_pct": 31.47,
+          "maxdd_pct": 5.14
+        },
+        "2018": {
+          "ret_pct": -0.96,
+          "maxdd_pct": 23.16
+        },
+        "2019": {
+          "ret_pct": 37.83,
+          "maxdd_pct": 10.98
+        },
+        "2020": {
+          "ret_pct": 47.57,
+          "maxdd_pct": 28.56
+        },
+        "2021": {
+          "ret_pct": 26.81,
+          "maxdd_pct": 10.85
+        },
+        "2022": {
+          "ret_pct": -33.07,
+          "maxdd_pct": 35.25
+        },
+        "2023": {
+          "ret_pct": 53.79,
+          "maxdd_pct": 10.91
+        },
+        "2024": {
+          "ret_pct": 24.84,
+          "maxdd_pct": 13.56
+        },
+        "2025": {
+          "ret_pct": 20.16,
+          "maxdd_pct": 22.88
+        },
+        "2026": {
+          "ret_pct": 4.86,
+          "maxdd_pct": 19.9
+        }
+      },
+      "code": "QQQ_BH"
+    },
+    "QQQ_BH_00_16": {
+      "start_date": "2000-01-03",
+      "end_date": "2016-12-30",
+      "years": 16.97,
+      "ret_pct": 25.04,
+      "cagr_pct": 1.33,
+      "maxdd_pct": 82.96,
+      "calmar": 0.02,
+      "sharpe": 0.19,
+      "sortino": 0.18,
+      "ulcer": 55.39,
+      "maxuw_bars": 4136,
+      "maxuw_months": 197.0,
+      "yearly": {
+        "2000": {
+          "ret_pct": -38.39,
+          "maxdd_pct": 52.67
+        },
+        "2001": {
+          "ret_pct": -33.34,
+          "maxdd_pct": 58.4
+        },
+        "2002": {
+          "ret_pct": -37.37,
+          "maxdd_pct": 51.86
+        },
+        "2003": {
+          "ret_pct": 49.61,
+          "maxdd_pct": 12.18
+        },
+        "2004": {
+          "ret_pct": 9.49,
+          "maxdd_pct": 15.86
+        },
+        "2005": {
+          "ret_pct": 1.23,
+          "maxdd_pct": 13.08
+        },
+        "2006": {
+          "ret_pct": 6.81,
+          "maxdd_pct": 17.38
+        },
+        "2007": {
+          "ret_pct": 18.67,
+          "maxdd_pct": 11.45
+        },
+        "2008": {
+          "ret_pct": -41.94,
+          "maxdd_pct": 50.1
+        },
+        "2009": {
+          "ret_pct": 53.83,
+          "maxdd_pct": 18.29
+        },
+        "2010": {
+          "ret_pct": 19.04,
+          "maxdd_pct": 15.93
+        },
+        "2011": {
+          "ret_pct": 2.52,
+          "maxdd_pct": 16.1
+        },
+        "2012": {
+          "ret_pct": 16.66,
+          "maxdd_pct": 11.89
+        },
+        "2013": {
+          "ret_pct": 35.05,
+          "maxdd_pct": 6.15
+        },
+        "2014": {
+          "ret_pct": 17.38,
+          "maxdd_pct": 8.47
+        },
+        "2015": {
+          "ret_pct": 8.34,
+          "maxdd_pct": 13.94
+        },
+        "2016": {
+          "ret_pct": 5.92,
+          "maxdd_pct": 13.89
+        }
+      },
+      "code": "QQQ_BH"
+    },
+    "Q4_LEAVE_TOP_OUT_10Y": {
+      "top5_contributors_usd": [
+        [
+          "MRVLUSDT",
+          14694.9
+        ],
+        [
+          "MUUSDT",
+          13747.29
+        ],
+        [
+          "PLTRUSDT",
+          11614.68
+        ],
+        [
+          "DELLUSDT",
+          11397.18
+        ],
+        [
+          "TSLAUSDT",
+          10675.33
+        ]
+      ],
+      "EX_TOP1": {
+        "cagr_pct": 25.9,
+        "maxdd_pct": 22.99,
+        "calmar": 1.13,
+        "sharpe": 1.14,
+        "trades": 233
+      },
+      "EX_TOP2": {
+        "cagr_pct": 23.18,
+        "maxdd_pct": 23.55,
+        "calmar": 0.98,
+        "sharpe": 1.09,
+        "trades": 220
+      },
+      "EX_TOP5": {
+        "cagr_pct": 14.37,
+        "maxdd_pct": 23.36,
+        "calmar": 0.62,
+        "sharpe": 0.78,
+        "trades": 194
+      }
+    },
+    "small_capital_017_min_fee_audit": [
+      {
+        "us_subaccount_init_usd": 1000,
+        "implied_total_portfolio_65_35_usd": 1538,
+        "cagr_pct": 26.21,
+        "cagr_drag_vs_no_minfee_pct": -0.07,
+        "ret_pct": 902.83,
+        "maxdd_pct": 23.79,
+        "calmar": 1.1
+      },
+      {
+        "us_subaccount_init_usd": 2000,
+        "implied_total_portfolio_65_35_usd": 3077,
+        "cagr_pct": 26.27,
+        "cagr_drag_vs_no_minfee_pct": -0.01,
+        "ret_pct": 908.01,
+        "maxdd_pct": 23.78,
+        "calmar": 1.1
+      },
+      {
+        "us_subaccount_init_usd": 3000,
+        "implied_total_portfolio_65_35_usd": 4615,
+        "cagr_pct": 26.28,
+        "cagr_drag_vs_no_minfee_pct": 0.0,
+        "ret_pct": 908.47,
+        "maxdd_pct": 23.78,
+        "calmar": 1.11
+      },
+      {
+        "us_subaccount_init_usd": 5000,
+        "implied_total_portfolio_65_35_usd": 7692,
+        "cagr_pct": 26.28,
+        "cagr_drag_vs_no_minfee_pct": 0.0,
+        "ret_pct": 908.58,
+        "maxdd_pct": 23.78,
+        "calmar": 1.11
+      },
+      {
+        "us_subaccount_init_usd": 13000,
+        "implied_total_portfolio_65_35_usd": 20000,
+        "cagr_pct": 26.28,
+        "cagr_drag_vs_no_minfee_pct": 0.0,
+        "ret_pct": 908.61,
+        "maxdd_pct": 23.78,
+        "calmar": 1.11
+      },
+      {
+        "us_subaccount_init_usd": 32500,
+        "implied_total_portfolio_65_35_usd": 50000,
+        "cagr_pct": 26.28,
+        "cagr_drag_vs_no_minfee_pct": 0.0,
+        "ret_pct": 908.61,
+        "maxdd_pct": 23.78,
+        "calmar": 1.11
+      },
+      {
+        "us_subaccount_init_usd": 65000,
+        "implied_total_portfolio_65_35_usd": 100000,
+        "cagr_pct": 26.28,
+        "cagr_drag_vs_no_minfee_pct": 0.0,
+        "ret_pct": 908.61,
+        "maxdd_pct": 23.78,
+        "calmar": 1.11
+      }
+    ],
+    "slippage_fee_matrix_q4_10y": [
+      {
+        "fee_mult": 1.0,
+        "per_side_slip_bps": 0,
+        "cagr_pct": 26.28,
+        "maxdd_pct": 23.78,
+        "calmar": 1.11,
+        "sharpe": 1.15
+      },
+      {
+        "fee_mult": 1.0,
+        "per_side_slip_bps": 10,
+        "cagr_pct": 22.89,
+        "maxdd_pct": 24.84,
+        "calmar": 0.92,
+        "sharpe": 1.04
+      },
+      {
+        "fee_mult": 1.0,
+        "per_side_slip_bps": 20,
+        "cagr_pct": 19.75,
+        "maxdd_pct": 25.79,
+        "calmar": 0.77,
+        "sharpe": 0.93
+      },
+      {
+        "fee_mult": 2.0,
+        "per_side_slip_bps": 20,
+        "cagr_pct": 17.19,
+        "maxdd_pct": 26.37,
+        "calmar": 0.65,
+        "sharpe": 0.84
+      },
+      {
+        "fee_mult": 2.0,
+        "per_side_slip_bps": 35,
+        "cagr_pct": 14.54,
+        "maxdd_pct": 27.55,
+        "calmar": 0.53,
+        "sharpe": 0.75
+      }
+    ]
+  },
+  "crypto_original_v0": {
+    "MAIN_5Y_143_H1A": {
+      "start_date": "2021-01-01",
+      "end_date": "2026-12-03",
+      "years": 5.92,
+      "ret_pct": 693.04,
+      "cagr_pct": 41.86,
+      "maxdd_pct": 26.27,
+      "calmar": 1.59,
+      "sharpe": 1.17,
+      "sortino": 1.25,
+      "ulcer": 13.92,
+      "maxuw_bars": 499,
+      "maxuw_months": 16.4,
+      "yearly": {
+        "2021": {
+          "ret_pct": 14.72,
+          "maxdd_pct": 24.99
+        },
+        "2022": {
+          "ret_pct": 12.7,
+          "maxdd_pct": 26.27
+        },
+        "2023": {
+          "ret_pct": 70.94,
+          "maxdd_pct": 17.82
+        },
+        "2024": {
+          "ret_pct": 60.18,
+          "maxdd_pct": 16.08
+        },
+        "2025": {
+          "ret_pct": 42.2,
+          "maxdd_pct": 16.7
+        },
+        "2026": {
+          "ret_pct": 57.55,
+          "maxdd_pct": 25.97
+        }
+      },
+      "code": "CR_V0_MAIN",
+      "trades": 862,
+      "win_rate_pct": 42.2,
+      "profit_factor": 1.42,
+      "trips": 0,
+      "net_funding_usd": 3529.54,
+      "be_armed_trades": 0,
+      "be_immediate_breach_bars": 0,
+      "pnl_by_sym": {
+        "BTCUSDT": 18760.06,
+        "ETHUSDT": 7391.95,
+        "SOLUSDT": 16282.77,
+        "BNBUSDT": 8364.49,
+        "LINKUSDT": 12632.68,
+        "SUIUSDT": 5783.13
+      },
+      "trades_by_sym": {
+        "BTCUSDT": 154,
+        "ETHUSDT": 165,
+        "SOLUSDT": 174,
+        "BNBUSDT": 139,
+        "LINKUSDT": 140,
+        "SUIUSDT": 90
+      }
+    },
+    "MAIN_5Y_143_NOH1": {
+      "start_date": "2021-01-01",
+      "end_date": "2026-12-03",
+      "years": 5.92,
+      "ret_pct": 962.0,
+      "cagr_pct": 49.03,
+      "maxdd_pct": 30.76,
+      "calmar": 1.59,
+      "sharpe": 1.23,
+      "sortino": 1.34,
+      "ulcer": 14.46,
+      "maxuw_bars": 500,
+      "maxuw_months": 16.4,
+      "yearly": {
+        "2021": {
+          "ret_pct": 10.54,
+          "maxdd_pct": 28.63
+        },
+        "2022": {
+          "ret_pct": 23.68,
+          "maxdd_pct": 30.76
+        },
+        "2023": {
+          "ret_pct": 72.13,
+          "maxdd_pct": 20.66
+        },
+        "2024": {
+          "ret_pct": 70.63,
+          "maxdd_pct": 15.77
+        },
+        "2025": {
+          "ret_pct": 56.97,
+          "maxdd_pct": 19.24
+        },
+        "2026": {
+          "ret_pct": 68.48,
+          "maxdd_pct": 28.91
+        }
+      },
+      "code": "CR_NOH1_MAIN",
+      "trades": 862,
+      "win_rate_pct": 42.2,
+      "profit_factor": 1.47,
+      "trips": 0,
+      "net_funding_usd": 4111.77,
+      "be_armed_trades": 0,
+      "be_immediate_breach_bars": 0,
+      "pnl_by_sym": {
+        "BTCUSDT": 24614.48,
+        "ETHUSDT": 13389.82,
+        "SOLUSDT": 22178.41,
+        "BNBUSDT": 7496.91,
+        "LINKUSDT": 20994.85,
+        "SUIUSDT": 7406.11
+      },
+      "trades_by_sym": {
+        "BTCUSDT": 154,
+        "ETHUSDT": 165,
+        "SOLUSDT": 174,
+        "BNBUSDT": 139,
+        "LINKUSDT": 140,
+        "SUIUSDT": 90
+      }
+    },
+    "MAIN_5Y_115_H1B": {
+      "start_date": "2021-01-01",
+      "end_date": "2026-12-03",
+      "years": 5.92,
+      "ret_pct": 470.39,
+      "cagr_pct": 34.18,
+      "maxdd_pct": 22.99,
+      "calmar": 1.49,
+      "sharpe": 1.15,
+      "sortino": 1.23,
+      "ulcer": 12.15,
+      "maxuw_bars": 499,
+      "maxuw_months": 16.4,
+      "yearly": {
+        "2021": {
+          "ret_pct": 11.12,
+          "maxdd_pct": 21.51
+        },
+        "2022": {
+          "ret_pct": 12.94,
+          "maxdd_pct": 22.99
+        },
+        "2023": {
+          "ret_pct": 57.14,
+          "maxdd_pct": 14.53
+        },
+        "2024": {
+          "ret_pct": 56.4,
+          "maxdd_pct": 12.94
+        },
+        "2025": {
+          "ret_pct": 28.98,
+          "maxdd_pct": 15.47
+        },
+        "2026": {
+          "ret_pct": 43.38,
+          "maxdd_pct": 22.58
+        }
+      },
+      "code": "CR_115_H1B_MAIN",
+      "trades": 862,
+      "win_rate_pct": 42.2,
+      "profit_factor": 1.4,
+      "trips": 0,
+      "net_funding_usd": 2633.36,
+      "be_armed_trades": 0,
+      "be_immediate_breach_bars": 0,
+      "pnl_by_sym": {
+        "BTCUSDT": 13376.17,
+        "ETHUSDT": 5219.52,
+        "SOLUSDT": 10596.85,
+        "BNBUSDT": 5329.7,
+        "LINKUSDT": 8268.22,
+        "SUIUSDT": 4196.61
+      },
+      "trades_by_sym": {
+        "BTCUSDT": 154,
+        "ETHUSDT": 165,
+        "SOLUSDT": 174,
+        "BNBUSDT": 139,
+        "LINKUSDT": 140,
+        "SUIUSDT": 90
+      }
+    },
+    "BTC_BH_MAIN": {
+      "start_date": "2021-01-01",
+      "end_date": "2026-12-03",
+      "years": 5.92,
+      "ret_pct": 102.32,
+      "cagr_pct": 12.64,
+      "maxdd_pct": 76.67,
+      "calmar": 0.16,
+      "sharpe": 0.49,
+      "sortino": 0.51,
+      "ulcer": 40.68,
+      "maxuw_bars": 846,
+      "maxuw_months": 27.8,
+      "yearly": {
+        "2021": {
+          "ret_pct": 57.52,
+          "maxdd_pct": 53.22
+        },
+        "2022": {
+          "ret_pct": -64.21,
+          "maxdd_pct": 66.94
+        },
+        "2023": {
+          "ret_pct": 155.87,
+          "maxdd_pct": 20.01
+        },
+        "2024": {
+          "ret_pct": 121.08,
+          "maxdd_pct": 26.26
+        },
+        "2025": {
+          "ret_pct": -6.35,
+          "maxdd_pct": 32.05
+        },
+        "2026": {
+          "ret_pct": -32.25,
+          "maxdd_pct": 39.52
+        }
+      },
+      "code": "BTC_BH"
+    },
+    "OOS18_RAW0_FUNDING": {
+      "start_date": "2018-01-01",
+      "end_date": "2020-12-31",
+      "years": 3.0,
+      "ret_pct": 730.23,
+      "cagr_pct": 102.46,
+      "maxdd_pct": 22.72,
+      "calmar": 4.51,
+      "sharpe": 1.84,
+      "sortino": 2.17,
+      "ulcer": 9.74,
+      "maxuw_bars": 128,
+      "maxuw_months": 4.2,
+      "yearly": {
+        "2018": {
+          "ret_pct": 73.31,
+          "maxdd_pct": 19.29
+        },
+        "2019": {
+          "ret_pct": 45.73,
+          "maxdd_pct": 20.43
+        },
+        "2020": {
+          "ret_pct": 228.72,
+          "maxdd_pct": 17.69
+        }
+      },
+      "code": "CR_V0_OOS18_RAW0",
+      "trades": 403,
+      "win_rate_pct": 42.4,
+      "profit_factor": 1.89,
+      "trips": 0,
+      "net_funding_usd": 0.0,
+      "be_armed_trades": 0,
+      "be_immediate_breach_bars": 0,
+      "pnl_by_sym": {
+        "BTCUSDT": 23297.04,
+        "ETHUSDT": 24816.91,
+        "BNBUSDT": 3741.05,
+        "LINKUSDT": -4686.64,
+        "ADAUSDT": 9128.32,
+        "XRPUSDT": 14633.39
+      },
+      "trades_by_sym": {
+        "BTCUSDT": 79,
+        "ETHUSDT": 84,
+        "BNBUSDT": 73,
+        "LINKUSDT": 46,
+        "ADAUSDT": 78,
+        "XRPUSDT": 43
+      }
+    },
+    "OOS18_SYN1BP_FUNDING": {
+      "start_date": "2018-01-01",
+      "end_date": "2020-12-31",
+      "years": 3.0,
+      "ret_pct": 751.39,
+      "cagr_pct": 104.16,
+      "maxdd_pct": 22.59,
+      "calmar": 4.61,
+      "sharpe": 1.84,
+      "sortino": 2.18,
+      "ulcer": 9.66,
+      "maxuw_bars": 128,
+      "maxuw_months": 4.2,
+      "yearly": {
+        "2018": {
+          "ret_pct": 76.81,
+          "maxdd_pct": 19.11
+        },
+        "2019": {
+          "ret_pct": 45.66,
+          "maxdd_pct": 20.13
+        },
+        "2020": {
+          "ret_pct": 230.57,
+          "maxdd_pct": 17.49
+        }
+      },
+      "code": "CR_V0_OOS18_SYN1BP",
+      "trades": 403,
+      "win_rate_pct": 42.2,
+      "profit_factor": 1.9,
+      "trips": 0,
+      "net_funding_usd": 872.94,
+      "be_armed_trades": 0,
+      "be_immediate_breach_bars": 0,
+      "pnl_by_sym": {
+        "BTCUSDT": 23551.53,
+        "ETHUSDT": 25526.28,
+        "BNBUSDT": 3901.05,
+        "LINKUSDT": -4838.16,
+        "ADAUSDT": 9468.74,
+        "XRPUSDT": 15383.43
+      },
+      "trades_by_sym": {
+        "BTCUSDT": 79,
+        "ETHUSDT": 84,
+        "BNBUSDT": 73,
+        "LINKUSDT": 46,
+        "ADAUSDT": 78,
+        "XRPUSDT": 43
+      }
+    },
+    "OOS18_SYN2BP_FUNDING": {
+      "start_date": "2018-01-01",
+      "end_date": "2020-12-31",
+      "years": 3.0,
+      "ret_pct": 751.83,
+      "cagr_pct": 104.2,
+      "maxdd_pct": 22.46,
+      "calmar": 4.64,
+      "sharpe": 1.85,
+      "sortino": 2.18,
+      "ulcer": 9.62,
+      "maxuw_bars": 128,
+      "maxuw_months": 4.2,
+      "yearly": {
+        "2018": {
+          "ret_pct": 80.38,
+          "maxdd_pct": 18.93
+        },
+        "2019": {
+          "ret_pct": 46.24,
+          "maxdd_pct": 19.64
+        },
+        "2020": {
+          "ret_pct": 222.92,
+          "maxdd_pct": 17.28
+        }
+      },
+      "code": "CR_V0_OOS18_SYN2BP",
+      "trades": 403,
+      "win_rate_pct": 41.9,
+      "profit_factor": 1.89,
+      "trips": 0,
+      "net_funding_usd": 1736.66,
+      "be_armed_trades": 0,
+      "be_immediate_breach_bars": 0,
+      "pnl_by_sym": {
+        "BTCUSDT": 23505.51,
+        "ETHUSDT": 25471.02,
+        "BNBUSDT": 3870.03,
+        "LINKUSDT": -4961.15,
+        "ADAUSDT": 9684.82,
+        "XRPUSDT": 15464.89
+      },
+      "trades_by_sym": {
+        "BTCUSDT": 79,
+        "ETHUSDT": 84,
+        "BNBUSDT": 73,
+        "LINKUSDT": 46,
+        "ADAUSDT": 78,
+        "XRPUSDT": 43
+      }
+    },
+    "OOS18_SYN2BP_BOTH_SIDES_PAY": {
+      "start_date": "2018-01-01",
+      "end_date": "2020-12-31",
+      "years": 3.0,
+      "ret_pct": 515.05,
+      "cagr_pct": 83.19,
+      "maxdd_pct": 23.32,
+      "calmar": 3.57,
+      "sharpe": 1.63,
+      "sortino": 1.87,
+      "ulcer": 10.49,
+      "maxuw_bars": 128,
+      "maxuw_months": 4.2,
+      "yearly": {
+        "2018": {
+          "ret_pct": 63.52,
+          "maxdd_pct": 19.66
+        },
+        "2019": {
+          "ret_pct": 34.43,
+          "maxdd_pct": 21.19
+        },
+        "2020": {
+          "ret_pct": 179.79,
+          "maxdd_pct": 18.1
+        }
+      },
+      "code": "CR_V0_OOS18_SYN2BP_BOTH_PAY",
+      "trades": 403,
+      "win_rate_pct": 41.9,
+      "profit_factor": 1.71,
+      "trips": 0,
+      "net_funding_usd": 5323.63,
+      "be_armed_trades": 0,
+      "be_immediate_breach_bars": 0,
+      "pnl_by_sym": {
+        "BTCUSDT": 17920.67,
+        "ETHUSDT": 19728.83,
+        "BNBUSDT": 2585.84,
+        "LINKUSDT": -4015.06,
+        "ADAUSDT": 6337.76,
+        "XRPUSDT": 7396.58
+      },
+      "trades_by_sym": {
+        "BTCUSDT": 79,
+        "ETHUSDT": 84,
+        "BNBUSDT": 73,
+        "LINKUSDT": 46,
+        "ADAUSDT": 78,
+        "XRPUSDT": 43
+      }
+    },
+    "BTC_BH_OOS18": {
+      "start_date": "2018-01-01",
+      "end_date": "2020-12-31",
+      "years": 3.0,
+      "ret_pct": 116.17,
+      "cagr_pct": 29.29,
+      "maxdd_pct": 81.18,
+      "calmar": 0.36,
+      "sharpe": 0.73,
+      "sortino": 0.7,
+      "ulcer": 53.33,
+      "maxuw_bars": 1045,
+      "maxuw_months": 34.3,
+      "yearly": {
+        "2018": {
+          "ret_pct": -72.33,
+          "maxdd_pct": 81.18
+        },
+        "2019": {
+          "ret_pct": 94.31,
+          "maxdd_pct": 49.41
+        },
+        "2020": {
+          "ret_pct": 301.98,
+          "maxdd_pct": 53.6
+        }
+      },
+      "code": "BTC_BH"
+    },
+    "slippage_fee_matrix_main": [
+      {
+        "fee_mult": 1.0,
+        "sl_slip_bps": 10,
+        "cagr_pct": 49.38,
+        "maxdd_pct": 25.22,
+        "calmar": 1.96,
+        "sharpe": 1.31,
+        "profit_factor": 1.49
+      },
+      {
+        "fee_mult": 1.0,
+        "sl_slip_bps": 20,
+        "cagr_pct": 41.86,
+        "maxdd_pct": 26.27,
+        "calmar": 1.59,
+        "sharpe": 1.17,
+        "profit_factor": 1.42
+      },
+      {
+        "fee_mult": 1.0,
+        "sl_slip_bps": 30,
+        "cagr_pct": 34.91,
+        "maxdd_pct": 29.24,
+        "calmar": 1.19,
+        "sharpe": 1.05,
+        "profit_factor": 1.37
+      },
+      {
+        "fee_mult": 1.0,
+        "sl_slip_bps": 40,
+        "cagr_pct": 27.12,
+        "maxdd_pct": 30.14,
+        "calmar": 0.9,
+        "sharpe": 0.89,
+        "profit_factor": 1.29
+      },
+      {
+        "fee_mult": 1.0,
+        "sl_slip_bps": 60,
+        "cagr_pct": 18.03,
+        "maxdd_pct": 31.15,
+        "calmar": 0.58,
+        "sharpe": 0.67,
+        "profit_factor": 1.18
+      },
+      {
+        "fee_mult": 2.0,
+        "sl_slip_bps": 20,
+        "cagr_pct": 32.22,
+        "maxdd_pct": 29.53,
+        "calmar": 1.09,
+        "sharpe": 0.99,
+        "profit_factor": 1.34
+      },
+      {
+        "fee_mult": 2.0,
+        "sl_slip_bps": 40,
+        "cagr_pct": 22.06,
+        "maxdd_pct": 30.76,
+        "calmar": 0.72,
+        "sharpe": 0.77,
+        "profit_factor": 1.23
+      }
+    ],
+    "attribution_main": {
+      "by_engine": {
+        "V6": {
+          "trades": 301,
+          "win_rate_pct": 54.8,
+          "net_pnl_usd": 25362.93,
+          "profit_factor": 1.49
+        },
+        "DC": {
+          "trades": 561,
+          "win_rate_pct": 35.5,
+          "net_pnl_usd": 43852.16,
+          "profit_factor": 1.39
+        }
+      },
+      "by_direction": {
+        "LONG": {
+          "trades": 422,
+          "win_rate_pct": 42.7,
+          "net_pnl_usd": 38307.76,
+          "profit_factor": 1.46
+        },
+        "SHORT": {
+          "trades": 440,
+          "win_rate_pct": 41.8,
+          "net_pnl_usd": 30907.32,
+          "profit_factor": 1.38
+        }
+      },
+      "by_coin": {
+        "BTCUSDT": {
+          "trades": 154,
+          "net_pnl_usd": 18760.06,
+          "pnl_share_pct": 27.1
+        },
+        "ETHUSDT": {
+          "trades": 165,
+          "net_pnl_usd": 7391.95,
+          "pnl_share_pct": 10.7
+        },
+        "SOLUSDT": {
+          "trades": 174,
+          "net_pnl_usd": 16282.77,
+          "pnl_share_pct": 23.5
+        },
+        "BNBUSDT": {
+          "trades": 139,
+          "net_pnl_usd": 8364.49,
+          "pnl_share_pct": 12.1
+        },
+        "LINKUSDT": {
+          "trades": 140,
+          "net_pnl_usd": 12632.68,
+          "pnl_share_pct": 18.3
+        },
+        "SUIUSDT": {
+          "trades": 90,
+          "net_pnl_usd": 5783.13,
+          "pnl_share_pct": 8.4
+        }
+      }
+    },
+    "leave_one_coin_out_main": {
+      "EX_ETHUSDT": {
+        "cagr_pct": 33.71,
+        "maxdd_pct": 24.55,
+        "calmar": 1.37,
+        "sharpe": 1.07,
+        "trades": 777
+      },
+      "EX_SOLUSDT": {
+        "cagr_pct": 33.77,
+        "maxdd_pct": 28.24,
+        "calmar": 1.2,
+        "sharpe": 1.07,
+        "trades": 757
+      },
+      "EX_BNBUSDT": {
+        "cagr_pct": 30.84,
+        "maxdd_pct": 29.76,
+        "calmar": 1.04,
+        "sharpe": 1.02,
+        "trades": 767
+      },
+      "EX_LINKUSDT": {
+        "cagr_pct": 38.78,
+        "maxdd_pct": 26.75,
+        "calmar": 1.45,
+        "sharpe": 1.16,
+        "trades": 783
+      },
+      "EX_SUIUSDT": {
+        "cagr_pct": 44.55,
+        "maxdd_pct": 26.27,
+        "calmar": 1.7,
+        "sharpe": 1.25,
+        "trades": 800
+      }
+    }
+  },
+  "joint_original_65_35_h5b": {
+    "5Y_Q4_NEW34_NO_YIELD": {
+      "start_date": "2021-01-04",
+      "end_date": "2026-12-07",
+      "years": 5.92,
+      "ret_pct": 423.21,
+      "cagr_pct": 32.26,
+      "maxdd_pct": 19.13,
+      "calmar": 1.69,
+      "sharpe": 1.5,
+      "sortino": 1.6,
+      "ulcer": 7.17,
+      "maxuw_bars": 356,
+      "maxuw_months": 11.7,
+      "yearly": {
+        "2021": {
+          "ret_pct": 43.94,
+          "maxdd_pct": 9.54
+        },
+        "2022": {
+          "ret_pct": -2.69,
+          "maxdd_pct": 11.54
+        },
+        "2023": {
+          "ret_pct": 40.79,
+          "maxdd_pct": 9.05
+        },
+        "2024": {
+          "ret_pct": 51.02,
+          "maxdd_pct": 10.77
+        },
+        "2025": {
+          "ret_pct": 16.62,
+          "maxdd_pct": 15.0
+        },
+        "2026": {
+          "ret_pct": 50.65,
+          "maxdd_pct": 11.64
+        }
+      },
+      "rebal_count": 8
+    },
+    "5Y_Q4_NEW34_YIELD_CONSERVATIVE_20_25": {
+      "start_date": "2021-01-04",
+      "end_date": "2026-12-07",
+      "years": 5.92,
+      "ret_pct": 463.05,
+      "cagr_pct": 33.91,
+      "maxdd_pct": 18.87,
+      "calmar": 1.8,
+      "sharpe": 1.56,
+      "sortino": 1.67,
+      "ulcer": 7.38,
+      "maxuw_bars": 578,
+      "maxuw_months": 19.0,
+      "yearly": {
+        "2021": {
+          "ret_pct": 44.2,
+          "maxdd_pct": 10.24
+        },
+        "2022": {
+          "ret_pct": -3.15,
+          "maxdd_pct": 10.54
+        },
+        "2023": {
+          "ret_pct": 42.11,
+          "maxdd_pct": 9.04
+        },
+        "2024": {
+          "ret_pct": 52.26,
+          "maxdd_pct": 10.73
+        },
+        "2025": {
+          "ret_pct": 17.69,
+          "maxdd_pct": 14.75
+        },
+        "2026": {
+          "ret_pct": 58.32,
+          "maxdd_pct": 11.23
+        }
+      },
+      "rebal_count": 8
+    },
+    "5Y_Q4_NEW34_YIELD_HIGH_40_45": {
+      "start_date": "2021-01-04",
+      "end_date": "2026-12-07",
+      "years": 5.92,
+      "ret_pct": 497.44,
+      "cagr_pct": 35.25,
+      "maxdd_pct": 18.61,
+      "calmar": 1.89,
+      "sharpe": 1.61,
+      "sortino": 1.73,
+      "ulcer": 6.95,
+      "maxuw_bars": 573,
+      "maxuw_months": 18.8,
+      "yearly": {
+        "2021": {
+          "ret_pct": 45.0,
+          "maxdd_pct": 10.2
+        },
+        "2022": {
+          "ret_pct": -1.42,
+          "maxdd_pct": 9.83
+        },
+        "2023": {
+          "ret_pct": 43.6,
+          "maxdd_pct": 8.94
+        },
+        "2024": {
+          "ret_pct": 53.4,
+          "maxdd_pct": 10.65
+        },
+        "2025": {
+          "ret_pct": 18.75,
+          "maxdd_pct": 14.51
+        },
+        "2026": {
+          "ret_pct": 59.79,
+          "maxdd_pct": 11.11
+        }
+      },
+      "rebal_count": 9
+    },
+    "5Y_Q4_NEW34_NO_REBAL_BH": {
+      "start_date": "2021-01-04",
+      "end_date": "2026-12-07",
+      "years": 5.92,
+      "ret_pct": 401.37,
+      "cagr_pct": 31.31,
+      "maxdd_pct": 19.84,
+      "calmar": 1.58,
+      "sharpe": 1.45,
+      "sortino": 1.55,
+      "ulcer": 8.05,
+      "maxuw_bars": 582,
+      "maxuw_months": 19.1,
+      "yearly": {
+        "2021": {
+          "ret_pct": 43.26,
+          "maxdd_pct": 10.29
+        },
+        "2022": {
+          "ret_pct": -5.0,
+          "maxdd_pct": 11.28
+        },
+        "2023": {
+          "ret_pct": 40.34,
+          "maxdd_pct": 9.17
+        },
+        "2024": {
+          "ret_pct": 48.04,
+          "maxdd_pct": 10.51
+        },
+        "2025": {
+          "ret_pct": 19.25,
+          "maxdd_pct": 15.65
+        },
+        "2026": {
+          "ret_pct": 48.7,
+          "maxdd_pct": 12.05
+        }
+      },
+      "rebal_count": 0
+    },
+    "5Y_OLD34_EF3B079_EXACT": {
+      "start_date": "2021-01-04",
+      "end_date": "2026-12-07",
+      "years": 5.92,
+      "ret_pct": 541.0,
+      "cagr_pct": 36.87,
+      "maxdd_pct": 17.58,
+      "calmar": 2.1,
+      "sharpe": 1.67,
+      "sortino": 1.79,
+      "ulcer": 7.4,
+      "maxuw_bars": 580,
+      "maxuw_months": 19.1,
+      "yearly": {
+        "2021": {
+          "ret_pct": 34.99,
+          "maxdd_pct": 10.39
+        },
+        "2022": {
+          "ret_pct": -4.57,
+          "maxdd_pct": 11.77
+        },
+        "2023": {
+          "ret_pct": 44.04,
+          "maxdd_pct": 9.37
+        },
+        "2024": {
+          "ret_pct": 60.26,
+          "maxdd_pct": 10.84
+        },
+        "2025": {
+          "ret_pct": 34.72,
+          "maxdd_pct": 13.43
+        },
+        "2026": {
+          "ret_pct": 60.01,
+          "maxdd_pct": 13.27
+        }
+      },
+      "rebal_count": 3
+    },
+    "5Y_TRUE_CRASH51_NO_YIELD": {
+      "start_date": "2021-01-04",
+      "end_date": "2026-12-07",
+      "years": 5.92,
+      "ret_pct": 419.53,
+      "cagr_pct": 32.1,
+      "maxdd_pct": 22.25,
+      "calmar": 1.44,
+      "sharpe": 1.47,
+      "sortino": 1.54,
+      "ulcer": 8.91,
+      "maxuw_bars": 611,
+      "maxuw_months": 20.1,
+      "yearly": {
+        "2021": {
+          "ret_pct": 22.55,
+          "maxdd_pct": 13.77
+        },
+        "2022": {
+          "ret_pct": -2.34,
+          "maxdd_pct": 10.59
+        },
+        "2023": {
+          "ret_pct": 45.28,
+          "maxdd_pct": 9.03
+        },
+        "2024": {
+          "ret_pct": 61.98,
+          "maxdd_pct": 12.12
+        },
+        "2025": {
+          "ret_pct": 25.02,
+          "maxdd_pct": 15.42
+        },
+        "2026": {
+          "ret_pct": 47.55,
+          "maxdd_pct": 11.91
+        }
+      },
+      "rebal_count": 6
+    },
+    "5Y_PIT_TOP30_NO_YIELD": {
+      "start_date": "2021-01-04",
+      "end_date": "2026-12-07",
+      "years": 5.92,
+      "ret_pct": 414.15,
+      "cagr_pct": 31.87,
+      "maxdd_pct": 18.07,
+      "calmar": 1.76,
+      "sharpe": 1.55,
+      "sortino": 1.61,
+      "ulcer": 7.49,
+      "maxuw_bars": 578,
+      "maxuw_months": 19.0,
+      "yearly": {
+        "2021": {
+          "ret_pct": 40.98,
+          "maxdd_pct": 9.09
+        },
+        "2022": {
+          "ret_pct": -5.29,
+          "maxdd_pct": 11.45
+        },
+        "2023": {
+          "ret_pct": 39.87,
+          "maxdd_pct": 10.75
+        },
+        "2024": {
+          "ret_pct": 60.03,
+          "maxdd_pct": 9.7
+        },
+        "2025": {
+          "ret_pct": 28.53,
+          "maxdd_pct": 14.05
+        },
+        "2026": {
+          "ret_pct": 33.83,
+          "maxdd_pct": 11.53
+        }
+      },
+      "rebal_count": 2
+    },
+    "5Y_PIT_TOP30_YIELD_CONSERVATIVE_20_25": {
+      "start_date": "2021-01-04",
+      "end_date": "2026-12-07",
+      "years": 5.92,
+      "ret_pct": 486.93,
+      "cagr_pct": 34.85,
+      "maxdd_pct": 17.35,
+      "calmar": 2.01,
+      "sharpe": 1.67,
+      "sortino": 1.74,
+      "ulcer": 6.9,
+      "maxuw_bars": 573,
+      "maxuw_months": 18.8,
+      "yearly": {
+        "2021": {
+          "ret_pct": 41.93,
+          "maxdd_pct": 9.05
+        },
+        "2022": {
+          "ret_pct": -3.45,
+          "maxdd_pct": 10.72
+        },
+        "2023": {
+          "ret_pct": 42.02,
+          "maxdd_pct": 10.44
+        },
+        "2024": {
+          "ret_pct": 66.32,
+          "maxdd_pct": 9.63
+        },
+        "2025": {
+          "ret_pct": 30.26,
+          "maxdd_pct": 13.85
+        },
+        "2026": {
+          "ret_pct": 39.21,
+          "maxdd_pct": 11.3
+        }
+      },
+      "rebal_count": 6
+    },
+    "5Y_INDEP34_NO_YIELD": {
+      "start_date": "2021-01-04",
+      "end_date": "2026-12-07",
+      "years": 5.92,
+      "ret_pct": 206.08,
+      "cagr_pct": 20.8,
+      "maxdd_pct": 18.68,
+      "calmar": 1.11,
+      "sharpe": 1.27,
+      "sortino": 1.33,
+      "ulcer": 6.49,
+      "maxuw_bars": 356,
+      "maxuw_months": 11.7,
+      "yearly": {
+        "2021": {
+          "ret_pct": 20.05,
+          "maxdd_pct": 7.22
+        },
+        "2022": {
+          "ret_pct": -3.21,
+          "maxdd_pct": 10.59
+        },
+        "2023": {
+          "ret_pct": 40.5,
+          "maxdd_pct": 7.33
+        },
+        "2024": {
+          "ret_pct": 31.57,
+          "maxdd_pct": 9.33
+        },
+        "2025": {
+          "ret_pct": 12.59,
+          "maxdd_pct": 13.7
+        },
+        "2026": {
+          "ret_pct": 26.57,
+          "maxdd_pct": 11.18
+        }
+      },
+      "rebal_count": 4
+    },
+    "8Y_Q4_NEW34_SYN1BP_NO_YIELD": {
+      "start_date": "2018-01-02",
+      "end_date": "2026-12-07",
+      "years": 8.93,
+      "ret_pct": 1864.66,
+      "cagr_pct": 39.6,
+      "maxdd_pct": 19.8,
+      "calmar": 2.0,
+      "sharpe": 1.74,
+      "sortino": 1.87,
+      "ulcer": 6.94,
+      "maxuw_bars": 578,
+      "maxuw_months": 19.0,
+      "yearly": {
+        "2018": {
+          "ret_pct": 26.56,
+          "maxdd_pct": 12.07
+        },
+        "2019": {
+          "ret_pct": 28.39,
+          "maxdd_pct": 8.94
+        },
+        "2020": {
+          "ret_pct": 129.73,
+          "maxdd_pct": 13.41
+        },
+        "2021": {
+          "ret_pct": 45.64,
+          "maxdd_pct": 10.51
+        },
+        "2022": {
+          "ret_pct": -2.16,
+          "maxdd_pct": 10.3
+        },
+        "2023": {
+          "ret_pct": 42.91,
+          "maxdd_pct": 8.54
+        },
+        "2024": {
+          "ret_pct": 48.74,
+          "maxdd_pct": 11.09
+        },
+        "2025": {
+          "ret_pct": 14.66,
+          "maxdd_pct": 15.67
+        },
+        "2026": {
+          "ret_pct": 51.56,
+          "maxdd_pct": 12.08
+        }
+      },
+      "rebal_count": 12
+    },
+    "8Y_PIT_TOP30_SYN1BP_NO_YIELD": {
+      "start_date": "2018-01-02",
+      "end_date": "2026-12-07",
+      "years": 8.93,
+      "ret_pct": 2033.02,
+      "cagr_pct": 40.9,
+      "maxdd_pct": 17.13,
+      "calmar": 2.39,
+      "sharpe": 1.83,
+      "sortino": 1.96,
+      "ulcer": 6.63,
+      "maxuw_bars": 578,
+      "maxuw_months": 19.0,
+      "yearly": {
+        "2018": {
+          "ret_pct": 30.11,
+          "maxdd_pct": 9.1
+        },
+        "2019": {
+          "ret_pct": 22.04,
+          "maxdd_pct": 8.55
+        },
+        "2020": {
+          "ret_pct": 138.98,
+          "maxdd_pct": 13.31
+        },
+        "2021": {
+          "ret_pct": 43.53,
+          "maxdd_pct": 9.3
+        },
+        "2022": {
+          "ret_pct": -4.66,
+          "maxdd_pct": 12.16
+        },
+        "2023": {
+          "ret_pct": 40.55,
+          "maxdd_pct": 10.29
+        },
+        "2024": {
+          "ret_pct": 62.71,
+          "maxdd_pct": 10.05
+        },
+        "2025": {
+          "ret_pct": 31.36,
+          "maxdd_pct": 13.16
+        },
+        "2026": {
+          "ret_pct": 36.74,
+          "maxdd_pct": 11.19
+        }
+      },
+      "rebal_count": 11
+    },
+    "8Y_PIT_TOP30_SYN1BP_YIELD_20_25": {
+      "start_date": "2018-01-02",
+      "end_date": "2026-12-07",
+      "years": 8.93,
+      "ret_pct": 2348.77,
+      "cagr_pct": 43.09,
+      "maxdd_pct": 16.53,
+      "calmar": 2.61,
+      "sharpe": 1.91,
+      "sortino": 2.05,
+      "ulcer": 5.99,
+      "maxuw_bars": 562,
+      "maxuw_months": 18.5,
+      "yearly": {
+        "2018": {
+          "ret_pct": 31.58,
+          "maxdd_pct": 8.98
+        },
+        "2019": {
+          "ret_pct": 23.35,
+          "maxdd_pct": 8.39
+        },
+        "2020": {
+          "ret_pct": 141.56,
+          "maxdd_pct": 13.22
+        },
+        "2021": {
+          "ret_pct": 44.86,
+          "maxdd_pct": 9.28
+        },
+        "2022": {
+          "ret_pct": -0.74,
+          "maxdd_pct": 9.43
+        },
+        "2023": {
+          "ret_pct": 44.03,
+          "maxdd_pct": 9.75
+        },
+        "2024": {
+          "ret_pct": 63.49,
+          "maxdd_pct": 9.91
+        },
+        "2025": {
+          "ret_pct": 32.9,
+          "maxdd_pct": 12.54
+        },
+        "2026": {
+          "ret_pct": 38.83,
+          "maxdd_pct": 11.0
+        }
+      },
+      "rebal_count": 13
+    },
+    "8Y_OLD34_EF3B079_EXACT_RAW0": {
+      "start_date": "2018-01-02",
+      "end_date": "2026-12-07",
+      "years": 8.93,
+      "ret_pct": 2724.04,
+      "cagr_pct": 45.4,
+      "maxdd_pct": 16.52,
+      "calmar": 2.75,
+      "sharpe": 1.95,
+      "sortino": 2.13,
+      "ulcer": 6.39,
+      "maxuw_bars": 573,
+      "maxuw_months": 18.8,
+      "yearly": {
+        "2018": {
+          "ret_pct": 25.12,
+          "maxdd_pct": 12.14
+        },
+        "2019": {
+          "ret_pct": 27.88,
+          "maxdd_pct": 8.21
+        },
+        "2020": {
+          "ret_pct": 138.38,
+          "maxdd_pct": 13.46
+        },
+        "2021": {
+          "ret_pct": 38.43,
+          "maxdd_pct": 10.65
+        },
+        "2022": {
+          "ret_pct": -1.62,
+          "maxdd_pct": 10.59
+        },
+        "2023": {
+          "ret_pct": 46.5,
+          "maxdd_pct": 9.68
+        },
+        "2024": {
+          "ret_pct": 62.31,
+          "maxdd_pct": 11.16
+        },
+        "2025": {
+          "ret_pct": 37.19,
+          "maxdd_pct": 12.34
+        },
+        "2026": {
+          "ret_pct": 66.68,
+          "maxdd_pct": 12.85
+        }
+      },
+      "rebal_count": 14
+    }
+  },
+  "coupled_bootstrap_5000": {
+    "Q4_5Y_LAGGED_INERTIA_H1": {
+      "mode": "LAGGED_INERTIA_H1",
+      "runs": 5000,
+      "med_cagr_pct": 29.4,
+      "p10_cagr_pct": 14.08,
+      "p90_cagr_pct": 48.51,
+      "joint_p50_dd_pct": 18.06,
+      "joint_p90_dd_pct": 23.6,
+      "joint_p95_dd_pct": 25.3,
+      "joint_p99_dd_pct": 28.82,
+      "joint_prob_dd_ge_20_pct": 31.64,
+      "joint_prob_dd_ge_25_pct": 5.68,
+      "joint_prob_dd_ge_30_pct": 0.54,
+      "joint_prob_dd_ge_35_pct": 0.0,
+      "us_leg_p95_dd_pct": 33.19,
+      "us_leg_p99_dd_pct": 37.53,
+      "us_leg_trip_35_prob_pct": 2.62,
+      "cr_leg_p95_dd_pct": 38.77,
+      "cr_leg_p99_dd_pct": 43.23,
+      "cr_leg_trip_40_prob_pct": 3.04,
+      "either_leg_breaker_prob_pct": 5.6
+    },
+    "Q4_5Y_DIRECT_H1_CURVE": {
+      "mode": "DIRECT_H1",
+      "runs": 5000,
+      "med_cagr_pct": 30.71,
+      "p10_cagr_pct": 16.41,
+      "p90_cagr_pct": 47.76,
+      "joint_p50_dd_pct": 19.76,
+      "joint_p90_dd_pct": 27.79,
+      "joint_p95_dd_pct": 30.7,
+      "joint_p99_dd_pct": 37.23,
+      "joint_prob_dd_ge_20_pct": 48.06,
+      "joint_prob_dd_ge_25_pct": 18.54,
+      "joint_prob_dd_ge_30_pct": 5.74,
+      "joint_prob_dd_ge_35_pct": 1.66,
+      "us_leg_p95_dd_pct": 44.21,
+      "us_leg_p99_dd_pct": 52.51,
+      "us_leg_trip_35_prob_pct": 20.16,
+      "cr_leg_p95_dd_pct": 51.38,
+      "cr_leg_p99_dd_pct": 61.42,
+      "cr_leg_trip_40_prob_pct": 27.1,
+      "either_leg_breaker_prob_pct": 41.38
+    },
+    "Q4_5Y_INSTANT_H1_OPTIMISTIC": {
+      "mode": "INSTANT_H1",
+      "runs": 5000,
+      "med_cagr_pct": 29.02,
+      "p10_cagr_pct": 13.63,
+      "p90_cagr_pct": 48.29,
+      "joint_p50_dd_pct": 17.84,
+      "joint_p90_dd_pct": 23.15,
+      "joint_p95_dd_pct": 24.9,
+      "joint_p99_dd_pct": 28.06,
+      "joint_prob_dd_ge_20_pct": 29.5,
+      "joint_prob_dd_ge_25_pct": 4.7,
+      "joint_prob_dd_ge_30_pct": 0.3,
+      "joint_prob_dd_ge_35_pct": 0.0,
+      "us_leg_p95_dd_pct": 31.36,
+      "us_leg_p99_dd_pct": 35.05,
+      "us_leg_trip_35_prob_pct": 1.06,
+      "cr_leg_p95_dd_pct": 39.24,
+      "cr_leg_p99_dd_pct": 43.34,
+      "cr_leg_trip_40_prob_pct": 3.54,
+      "either_leg_breaker_prob_pct": 4.58
+    },
+    "PIT_8Y_LAGGED_INERTIA_H1": {
+      "mode": "LAGGED_INERTIA_H1",
+      "runs": 5000,
+      "med_cagr_pct": 38.78,
+      "p10_cagr_pct": 21.47,
+      "p90_cagr_pct": 59.02,
+      "joint_p50_dd_pct": 16.84,
+      "joint_p90_dd_pct": 22.05,
+      "joint_p95_dd_pct": 23.76,
+      "joint_p99_dd_pct": 26.69,
+      "joint_prob_dd_ge_20_pct": 20.72,
+      "joint_prob_dd_ge_25_pct": 2.76,
+      "joint_prob_dd_ge_30_pct": 0.08,
+      "joint_prob_dd_ge_35_pct": 0.0,
+      "us_leg_p95_dd_pct": 31.99,
+      "us_leg_p99_dd_pct": 36.16,
+      "us_leg_trip_35_prob_pct": 1.58,
+      "cr_leg_p95_dd_pct": 37.29,
+      "cr_leg_p99_dd_pct": 41.33,
+      "cr_leg_trip_40_prob_pct": 1.54,
+      "either_leg_breaker_prob_pct": 3.12
+    },
+    "PIT_8Y_DIRECT_H1_CURVE": {
+      "mode": "DIRECT_H1",
+      "runs": 5000,
+      "med_cagr_pct": 40.48,
+      "p10_cagr_pct": 24.12,
+      "p90_cagr_pct": 58.99,
+      "joint_p50_dd_pct": 17.93,
+      "joint_p90_dd_pct": 25.11,
+      "joint_p95_dd_pct": 28.06,
+      "joint_p99_dd_pct": 33.1,
+      "joint_prob_dd_ge_20_pct": 33.84,
+      "joint_prob_dd_ge_25_pct": 10.46,
+      "joint_prob_dd_ge_30_pct": 2.8,
+      "joint_prob_dd_ge_35_pct": 0.6,
+      "us_leg_p95_dd_pct": 41.41,
+      "us_leg_p99_dd_pct": 49.22,
+      "us_leg_trip_35_prob_pct": 14.74,
+      "cr_leg_p95_dd_pct": 48.99,
+      "cr_leg_p99_dd_pct": 58.81,
+      "cr_leg_trip_40_prob_pct": 20.46,
+      "either_leg_breaker_prob_pct": 32.08
+    }
+  },
+  "single_trade_tail_risk": {
+    "US_Q4_NEW34_10Y": {
+      "total_trades": 239,
+      "win_count": 99,
+      "loss_count": 140,
+      "gap_sl_count": 46,
+      "avg_win_eq_pct": 3.906,
+      "avg_loss_eq_pct": -1.284,
+      "loss_p90_eq_pct": -1.683,
+      "loss_p95_eq_pct": -1.892,
+      "loss_p99_eq_pct": -4.973,
+      "worst_trade_eq_pct": -5.725,
+      "best_trade_eq_pct": 34.876,
+      "worst_trade_r": -3.803,
+      "best_trade_r": 23.283,
+      "cnt_loss_gt_1_5pct_eq": 71,
+      "cnt_loss_gt_2_0pct_eq": 6,
+      "cnt_loss_gt_2_5pct_eq": 4,
+      "cnt_loss_gt_3_0pct_eq": 3,
+      "worst5_trades": [
+        {
+          "sym": "DELLUSDT",
+          "date": "2018-12-24",
+          "pnl_pct_eq": -5.725,
+          "r_mult": -3.803,
+          "tag": "GAP_SL"
+        },
+        {
+          "sym": "PDDUSDT",
+          "date": "2019-11-20",
+          "pnl_pct_eq": -4.973,
+          "r_mult": -3.301,
+          "tag": "GAP_SL"
+        },
+        {
+          "sym": "MRNAUSDT",
+          "date": "2020-02-12",
+          "pnl_pct_eq": -3.073,
+          "r_mult": -2.031,
+          "tag": "GAP_SL"
+        },
+        {
+          "sym": "QCOMUSDT",
+          "date": "2023-08-03",
+          "pnl_pct_eq": -2.774,
+          "r_mult": -1.832,
+          "tag": "GAP_SL"
+        },
+        {
+          "sym": "AMDUSDT",
+          "date": "2026-02-04",
+          "pnl_pct_eq": -2.429,
+          "r_mult": -1.609,
+          "tag": "GAP_SL"
+        }
+      ],
+      "best5_trades": [
+        {
+          "sym": "TSLAUSDT",
+          "date": "2020-02-05",
+          "pnl_pct_eq": 34.876,
+          "r_mult": 23.283
+        },
+        {
+          "sym": "MRVLUSDT",
+          "date": "2026-06-09",
+          "pnl_pct_eq": 21.799,
+          "r_mult": 22.384
+        },
+        {
+          "sym": "DELLUSDT",
+          "date": "2026-06-09",
+          "pnl_pct_eq": 15.951,
+          "r_mult": 10.65
+        },
+        {
+          "sym": "MUUSDT",
+          "date": "2025-11-20",
+          "pnl_pct_eq": 15.693,
+          "r_mult": 10.483
+        },
+        {
+          "sym": "PLTRUSDT",
+          "date": "2025-01-08",
+          "pnl_pct_eq": 15.536,
+          "r_mult": 10.371
+        }
+      ]
+    },
+    "US_TRUE_CRASH51_10Y": {
+      "total_trades": 277,
+      "win_count": 114,
+      "loss_count": 163,
+      "gap_sl_count": 49,
+      "avg_win_eq_pct": 3.8,
+      "avg_loss_eq_pct": -1.194,
+      "loss_p90_eq_pct": -1.693,
+      "loss_p95_eq_pct": -1.863,
+      "loss_p99_eq_pct": -3.073,
+      "worst_trade_eq_pct": -5.725,
+      "best_trade_eq_pct": 34.876,
+      "worst_trade_r": -3.803,
+      "best_trade_r": 23.283,
+      "cnt_loss_gt_1_5pct_eq": 79,
+      "cnt_loss_gt_2_0pct_eq": 5,
+      "cnt_loss_gt_2_5pct_eq": 2,
+      "cnt_loss_gt_3_0pct_eq": 2,
+      "worst5_trades": [
+        {
+          "sym": "DELLUSDT",
+          "date": "2018-12-24",
+          "pnl_pct_eq": -5.725,
+          "r_mult": -3.803,
+          "tag": "GAP_SL"
+        },
+        {
+          "sym": "MRNAUSDT",
+          "date": "2020-02-12",
+          "pnl_pct_eq": -3.073,
+          "r_mult": -2.031,
+          "tag": "GAP_SL"
+        },
+        {
+          "sym": "CHWYUSDT",
+          "date": "2025-06-11",
+          "pnl_pct_eq": -2.162,
+          "r_mult": -2.199,
+          "tag": "GAP_SL"
+        },
+        {
+          "sym": "PTONUSDT",
+          "date": "2026-08-06",
+          "pnl_pct_eq": -2.133,
+          "r_mult": -1.408,
+          "tag": "GAP_SL"
+        },
+        {
+          "sym": "TDOCUSDT",
+          "date": "2018-05-04",
+          "pnl_pct_eq": -2.125,
+          "r_mult": -1.398,
+          "tag": "GAP_SL"
+        }
+      ],
+      "best5_trades": [
+        {
+          "sym": "TSLAUSDT",
+          "date": "2020-02-05",
+          "pnl_pct_eq": 34.876,
+          "r_mult": 23.283
+        },
+        {
+          "sym": "MRVLUSDT",
+          "date": "2026-06-09",
+          "pnl_pct_eq": 21.799,
+          "r_mult": 22.384
+        },
+        {
+          "sym": "XYZUSDT",
+          "date": "2017-11-27",
+          "pnl_pct_eq": 18.376,
+          "r_mult": 12.28
+        },
+        {
+          "sym": "DELLUSDT",
+          "date": "2026-06-09",
+          "pnl_pct_eq": 15.951,
+          "r_mult": 10.65
+        },
+        {
+          "sym": "MUUSDT",
+          "date": "2025-11-20",
+          "pnl_pct_eq": 15.693,
+          "r_mult": 10.483
+        }
+      ]
+    },
+    "US_TRUE_HYB50_27Y": {
+      "total_trades": 534,
+      "win_count": 220,
+      "loss_count": 314,
+      "gap_sl_count": 87,
+      "avg_win_eq_pct": 3.234,
+      "avg_loss_eq_pct": -1.125,
+      "loss_p90_eq_pct": -1.587,
+      "loss_p95_eq_pct": -1.769,
+      "loss_p99_eq_pct": -3.431,
+      "worst_trade_eq_pct": -5.725,
+      "best_trade_eq_pct": 34.876,
+      "worst_trade_r": -4.324,
+      "best_trade_r": 23.283,
+      "cnt_loss_gt_1_5pct_eq": 113,
+      "cnt_loss_gt_2_0pct_eq": 9,
+      "cnt_loss_gt_2_5pct_eq": 7,
+      "cnt_loss_gt_3_0pct_eq": 6,
+      "worst5_trades": [
+        {
+          "sym": "DELLUSDT",
+          "date": "2018-12-24",
+          "pnl_pct_eq": -5.725,
+          "r_mult": -3.803,
+          "tag": "GAP_SL"
+        },
+        {
+          "sym": "AMDUSDT",
+          "date": "2014-07-18",
+          "pnl_pct_eq": -4.713,
+          "r_mult": -3.127,
+          "tag": "GAP_SL"
+        },
+        {
+          "sym": "ADBEUSDT",
+          "date": "2010-09-22",
+          "pnl_pct_eq": -4.234,
+          "r_mult": -4.324,
+          "tag": "GAP_SL"
+        },
+        {
+          "sym": "KLACUSDT",
+          "date": "2003-10-23",
+          "pnl_pct_eq": -3.431,
+          "r_mult": -2.269,
+          "tag": "GAP_SL"
+        },
+        {
+          "sym": "XRXUSDT",
+          "date": "2018-05-03",
+          "pnl_pct_eq": -3.094,
+          "r_mult": -2.04,
+          "tag": "GAP_SL"
+        }
+      ],
+      "best5_trades": [
+        {
+          "sym": "TSLAUSDT",
+          "date": "2020-02-05",
+          "pnl_pct_eq": 34.876,
+          "r_mult": 23.283
+        },
+        {
+          "sym": "MRVLUSDT",
+          "date": "2026-06-09",
+          "pnl_pct_eq": 21.799,
+          "r_mult": 22.384
+        },
+        {
+          "sym": "AMDUSDT",
+          "date": "2016-09-07",
+          "pnl_pct_eq": 18.884,
+          "r_mult": 12.604
+        },
+        {
+          "sym": "MUUSDT",
+          "date": "2025-11-20",
+          "pnl_pct_eq": 15.693,
+          "r_mult": 10.483
+        },
+        {
+          "sym": "PLTRUSDT",
+          "date": "2025-01-08",
+          "pnl_pct_eq": 15.536,
+          "r_mult": 10.371
+        }
+      ]
+    },
+    "US_PIT_TOP30_27Y": {
+      "total_trades": 352,
+      "win_count": 151,
+      "loss_count": 201,
+      "gap_sl_count": 59,
+      "avg_win_eq_pct": 2.974,
+      "avg_loss_eq_pct": -0.98,
+      "loss_p90_eq_pct": -1.534,
+      "loss_p95_eq_pct": -1.68,
+      "loss_p99_eq_pct": -2.112,
+      "worst_trade_eq_pct": -2.774,
+      "best_trade_eq_pct": 34.876,
+      "worst_trade_r": -2.501,
+      "best_trade_r": 23.283,
+      "cnt_loss_gt_1_5pct_eq": 67,
+      "cnt_loss_gt_2_0pct_eq": 4,
+      "cnt_loss_gt_2_5pct_eq": 2,
+      "cnt_loss_gt_3_0pct_eq": 0,
+      "worst5_trades": [
+        {
+          "sym": "QCOMUSDT",
+          "date": "2023-08-03",
+          "pnl_pct_eq": -2.774,
+          "r_mult": -1.832,
+          "tag": "GAP_SL"
+        },
+        {
+          "sym": "XYZUSDT",
+          "date": "2019-08-02",
+          "pnl_pct_eq": -2.604,
+          "r_mult": -1.718,
+          "tag": "GAP_SL"
+        },
+        {
+          "sym": "AMDUSDT",
+          "date": "2020-02-24",
+          "pnl_pct_eq": -2.112,
+          "r_mult": -1.397,
+          "tag": "GAP_SL"
+        },
+        {
+          "sym": "CVXUSDT",
+          "date": "2011-11-01",
+          "pnl_pct_eq": -2.057,
+          "r_mult": -1.352,
+          "tag": "GAP_SL"
+        },
+        {
+          "sym": "BABAUSDT",
+          "date": "2016-06-02",
+          "pnl_pct_eq": -1.893,
+          "r_mult": -1.243,
+          "tag": "GAP_SL"
+        }
+      ],
+      "best5_trades": [
+        {
+          "sym": "TSLAUSDT",
+          "date": "2020-02-05",
+          "pnl_pct_eq": 34.876,
+          "r_mult": 23.283
+        },
+        {
+          "sym": "NFLXUSDT",
+          "date": "2013-04-03",
+          "pnl_pct_eq": 15.872,
+          "r_mult": 10.595
+        },
+        {
+          "sym": "MUUSDT",
+          "date": "2025-11-20",
+          "pnl_pct_eq": 15.693,
+          "r_mult": 10.483
+        },
+        {
+          "sym": "PLTRUSDT",
+          "date": "2025-01-08",
+          "pnl_pct_eq": 15.536,
+          "r_mult": 10.371
+        },
+        {
+          "sym": "MRNAUSDT",
+          "date": "2021-08-11",
+          "pnl_pct_eq": 13.783,
+          "r_mult": 9.204
+        }
+      ]
+    },
+    "CR_V0_MAIN_5Y": {
+      "total_trades": 862,
+      "win_count": 364,
+      "loss_count": 498,
+      "gap_sl_count": 6,
+      "avg_win_eq_pct": 2.282,
+      "avg_loss_eq_pct": -1.168,
+      "loss_p90_eq_pct": -1.567,
+      "loss_p95_eq_pct": -1.6,
+      "loss_p99_eq_pct": -1.665,
+      "worst_trade_eq_pct": -1.722,
+      "best_trade_eq_pct": 19.566,
+      "worst_trade_r": -1.143,
+      "best_trade_r": 14.105,
+      "cnt_loss_gt_1_5pct_eq": 178,
+      "cnt_loss_gt_2_0pct_eq": 0,
+      "cnt_loss_gt_2_5pct_eq": 0,
+      "cnt_loss_gt_3_0pct_eq": 0,
+      "worst5_trades": [
+        {
+          "sym": "LINKUSDT",
+          "date": "2021-04-18",
+          "pnl_pct_eq": -1.722,
+          "r_mult": -1.022,
+          "tag": "SL_HIT"
+        },
+        {
+          "sym": "BNBUSDT",
+          "date": "2021-03-25",
+          "pnl_pct_eq": -1.712,
+          "r_mult": -1.021,
+          "tag": "SL_HIT"
+        },
+        {
+          "sym": "BTCUSDT",
+          "date": "2021-04-16",
+          "pnl_pct_eq": -1.689,
+          "r_mult": -0.921,
+          "tag": "SL_HIT"
+        },
+        {
+          "sym": "ETHUSDT",
+          "date": "2024-06-07",
+          "pnl_pct_eq": -1.679,
+          "r_mult": -1.053,
+          "tag": "SL_HIT"
+        },
+        {
+          "sym": "BTCUSDT",
+          "date": "2023-02-09",
+          "pnl_pct_eq": -1.665,
+          "r_mult": -1.086,
+          "tag": "SL_HIT"
+        }
+      ],
+      "best5_trades": [
+        {
+          "sym": "SOLUSDT",
+          "date": "2023-11-01",
+          "pnl_pct_eq": 19.566,
+          "r_mult": 13.736
+        },
+        {
+          "sym": "SUIUSDT",
+          "date": "2024-10-01",
+          "pnl_pct_eq": 13.48,
+          "r_mult": 9.48
+        },
+        {
+          "sym": "BNBUSDT",
+          "date": "2023-06-13",
+          "pnl_pct_eq": 12.934,
+          "r_mult": 14.105
+        },
+        {
+          "sym": "ETHUSDT",
+          "date": "2024-02-28",
+          "pnl_pct_eq": 12.784,
+          "r_mult": 9.299
+        },
+        {
+          "sym": "BNBUSDT",
+          "date": "2021-02-20",
+          "pnl_pct_eq": 12.617,
+          "r_mult": 9.01
+        }
+      ]
+    },
+    "CR_V0_OOS18_SYN1BP": {
+      "total_trades": 403,
+      "win_count": 170,
+      "loss_count": 233,
+      "gap_sl_count": 1,
+      "avg_win_eq_pct": 3.129,
+      "avg_loss_eq_pct": -1.201,
+      "loss_p90_eq_pct": -1.542,
+      "loss_p95_eq_pct": -1.558,
+      "loss_p99_eq_pct": -1.599,
+      "worst_trade_eq_pct": -1.621,
+      "best_trade_eq_pct": 36.596,
+      "worst_trade_r": -1.132,
+      "best_trade_r": 26.07,
+      "cnt_loss_gt_1_5pct_eq": 74,
+      "cnt_loss_gt_2_0pct_eq": 0,
+      "cnt_loss_gt_2_5pct_eq": 0,
+      "cnt_loss_gt_3_0pct_eq": 0,
+      "worst5_trades": [
+        {
+          "sym": "BTCUSDT",
+          "date": "2018-09-05",
+          "pnl_pct_eq": -1.621,
+          "r_mult": -1.083,
+          "tag": "SL_HIT"
+        },
+        {
+          "sym": "BTCUSDT",
+          "date": "2020-01-03",
+          "pnl_pct_eq": -1.613,
+          "r_mult": -1.088,
+          "tag": "SL_HIT"
+        },
+        {
+          "sym": "ETHUSDT",
+          "date": "2020-07-10",
+          "pnl_pct_eq": -1.599,
+          "r_mult": -1.067,
+          "tag": "SL_HIT"
+        },
+        {
+          "sym": "BTCUSDT",
+          "date": "2019-09-19",
+          "pnl_pct_eq": -1.596,
+          "r_mult": -1.083,
+          "tag": "SL_HIT"
+        },
+        {
+          "sym": "BTCUSDT",
+          "date": "2020-08-10",
+          "pnl_pct_eq": -1.576,
+          "r_mult": -1.065,
+          "tag": "SL_HIT"
+        }
+      ],
+      "best5_trades": [
+        {
+          "sym": "ETHUSDT",
+          "date": "2020-08-02",
+          "pnl_pct_eq": 36.596,
+          "r_mult": 26.07
+        },
+        {
+          "sym": "XRPUSDT",
+          "date": "2020-11-24",
+          "pnl_pct_eq": 25.883,
+          "r_mult": 18.15
+        },
+        {
+          "sym": "ETHUSDT",
+          "date": "2018-11-28",
+          "pnl_pct_eq": 21.031,
+          "r_mult": 14.58
+        },
+        {
+          "sym": "ETHUSDT",
+          "date": "2020-02-16",
+          "pnl_pct_eq": 18.734,
+          "r_mult": 13.287
+        },
+        {
+          "sym": "BTCUSDT",
+          "date": "2019-06-26",
+          "pnl_pct_eq": 18.57,
+          "r_mult": 13.12
+        }
+      ]
+    }
+  },
+  "dual_black_swan_shock_matrix": [
+    {
+      "scenario": "常态压力（类似 2022 鹰派加息单日共振暴跌）",
+      "us_overnight_gap_pct": -6.0,
+      "cr_flash_crash_pct": -10.0,
+      "assumed_cr_gross_lev": 1.2,
+      "assumed_cr_sl_slippage_bps": 40,
+      "us_subaccount_day_shock_pct": -6.0,
+      "cr_subaccount_with_native_sl_shock_pct": -4.89,
+      "joint_65_35_shock_with_native_sl_pct": -5.61,
+      "joint_65_35_extreme_sl_failure_pct": -8.1,
+      "triggers_us_35_breaker": false,
+      "triggers_cr_40_breaker": false
+    },
+    {
+      "scenario": "中度股币双杀（类似 2024-08 日元套息平仓闪崩）",
+      "us_overnight_gap_pct": -10.0,
+      "cr_flash_crash_pct": -18.0,
+      "assumed_cr_gross_lev": 1.5,
+      "assumed_cr_sl_slippage_bps": 80,
+      "us_subaccount_day_shock_pct": -10.0,
+      "cr_subaccount_with_native_sl_shock_pct": -5.64,
+      "joint_65_35_shock_with_native_sl_pct": -8.47,
+      "joint_65_35_extreme_sl_failure_pct": -15.95,
+      "triggers_us_35_breaker": false,
+      "triggers_cr_40_breaker": false
+    },
+    {
+      "scenario": "重度流动性危机（类似 2020-03-12 熔断+加密腰斩）",
+      "us_overnight_gap_pct": -15.0,
+      "cr_flash_crash_pct": -30.0,
+      "assumed_cr_gross_lev": 1.8,
+      "assumed_cr_sl_slippage_bps": 200,
+      "us_subaccount_day_shock_pct": -15.0,
+      "cr_subaccount_with_native_sl_shock_pct": -8.07,
+      "joint_65_35_shock_with_native_sl_pct": -12.57,
+      "joint_65_35_extreme_sl_failure_pct": -28.65,
+      "triggers_us_35_breaker": false,
+      "triggers_cr_40_breaker": false
+    },
+    {
+      "scenario": "极端末日假设（周末地缘核爆：美股周一跳空-25% + 加密峰值杠杆闪崩-40%）",
+      "us_overnight_gap_pct": -25.0,
+      "cr_flash_crash_pct": -40.0,
+      "assumed_cr_gross_lev": 2.08,
+      "assumed_cr_sl_slippage_bps": 350,
+      "us_subaccount_day_shock_pct": -25.0,
+      "cr_subaccount_with_native_sl_shock_pct": -11.78,
+      "joint_65_35_shock_with_native_sl_pct": -20.37,
+      "joint_65_35_extreme_sl_failure_pct": -45.37,
+      "triggers_us_35_breaker": false,
+      "triggers_cr_40_breaker": false
+    }
+  ]
+}
