@@ -100,8 +100,8 @@ market_data:
   cache_dir: "bot/data/ohlcv_cache"
 
 network:
-  # 本地 Windows 开发期走代理；海外 VPS（东京/新加坡）部署时请留空 ""
-  proxy_url: "http://127.0.0.1:7897"
+  # 海外 VPS（东京/新加坡）部署默认留空 ""；本地 Windows 开发期如需走代理可填 "http://127.0.0.1:7897"
+  proxy_url: ""
   timeout_sec: 20
 
 storage:

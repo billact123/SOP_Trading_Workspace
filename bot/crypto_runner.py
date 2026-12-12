@@ -1385,6 +1385,12 @@ class CryptoBotEngine:
             cap = float(self.settings.get("capital", {}).get("capital_cap_usdt", 0.0))
             cap_lbl = "全额自动复利" if cap <= 0 else f"封顶 {cap:.0f}U"
             base_risk = float(self.settings["capital"].get("risk_per_trade", 0.0143))
+            flow_deg = nav_st.flow_sync_degraded or (self.db.get_state("flow_sync_degraded", "0") == "1")
+            flow_warn = (
+                "\n🚨 <b>流水同步告警: 外部划转接口降级（高点与自动熔断已临时冻结保护，请核查 API 权限）</b>"
+                if flow_deg
+                else ""
+            )
             self.notifier.send_message(
                 f"🪙 <b>[SOP_Crypto_v7 系统状态]</b>\n"
                 f"模式: <b>{self.mode}</b> | 状态: <b>{'🛑 已暂停' if self.db.is_paused() else '🟢 运行中'}</b>\n"
@@ -1392,7 +1398,7 @@ class CryptoBotEngine:
                 f"单位净值 NAV: <b>{nav_st.nav:.4f}</b> (高点 {nav_st.peak_nav:.4f} | 真实回撤 {nav_st.dd_pct*100:.2f}% / 熔断 {self._max_dd_breaker_pct()*100:.0f}%)\n"
                 f"风控档位(H1): <b>{throttle_lbl}</b> (当前有效单笔风险 {base_risk*risk_mult*100:.2f}%)\n"
                 f"累计净投入本金: {nav_st.net_principal:.2f}U | 累计策略盈亏: <b>{nav_st.cum_strategy_pnl:+.2f}U</b>\n"
-                f"持仓: {len(self.db.get_open_positions())}/{self.strategy.max_slots} 槽 | 最近 4H 扫描: {self.db.get_state('last_post_close_date', '未运行')}"
+                f"持仓: {len(self.db.get_open_positions())}/{self.strategy.max_slots} 槽 | 最近 4H 扫描: {self.db.get_state('last_post_close_date', '未运行')}{flow_warn}"
             )
             return "STATUS"
         if cmd == "/rebalance":
@@ -1502,6 +1508,7 @@ class CryptoBotEngine:
                 "/status — 查看净值、回撤、复利基数与状态\n"
                 "/positions — 查看当前多空持仓与止损/止盈\n"
                 "/monthly [YYYY-MM] — 月度本金/盈亏双维度归因与滑点监控\n"
+                "/rebalance [美股净值U] — 检查 65/35 跨赛道再平衡偏离度\n"
                 "/deposit <金额> / /withdraw <金额> — 手动登记出入金\n"
                 "/flows — 查看最近外部资金划转流水\n"
                 "/pause / /resume — 暂停或恢复新开仓\n"

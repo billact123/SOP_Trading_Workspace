@@ -348,6 +348,53 @@ class StrategyUsV3B(BaseStrategy):
                     )
                 )
 
+        # P0-ENG-1: 季度换血调出 universe_34.yaml 但仍处于 OPEN 状态的存量老持仓保护（仅执行移损/平仓管理，绝不开新仓）
+        uni_syms = {c.symbol for c in universe}
+        for sym, pos in active_positions.items():
+            if sym in uni_syms or pos.status != "OPEN" or pos.engine == "CORE":
+                continue
+            bars = bars_by_symbol.get(sym)
+            if not bars or len(bars) < 20:
+                result.diagnostics[sym] = "池外存量持仓日线不足20根跳过移损"
+                continue
+            i = len(bars) - 1
+            b = bars[i]
+            if b.date_str < sig_date:
+                result.diagnostics[sym] = f"池外存量持仓数据滞后跳过({b.date_str}<{sig_date})"
+                continue
+            close_arr = [x.close for x in bars]
+            sma5 = calc_sma(close_arr, 5)
+            atr14 = calc_atr(bars, 14)
+            cn_lbl = pos.cn_name or sym
+            if pos.engine == "A":
+                new_peak = max(pos.peak_fav, b.high)
+                if pos.entry_date != sig_date and not math.isnan(atr14[i]):
+                    cand_sl = new_peak - self.dc_trail_atr * atr14[i]
+                    if cand_sl > pos.cur_sl:
+                        result.trailing_updates.append(
+                            TrailingUpdatePlan(
+                                symbol=sym,
+                                cn_name=cn_lbl,
+                                old_sl=pos.cur_sl,
+                                new_sl=cand_sl,
+                                new_peak_fav=new_peak,
+                                locked_profit=cand_sl > pos.entry_price,
+                                sl_order_id=pos.sl_order_id,
+                            )
+                        )
+                    elif new_peak > pos.peak_fav:
+                        result.peak_updates[sym] = new_peak
+                elif new_peak > pos.peak_fav:
+                    result.peak_updates[sym] = new_peak
+            elif pos.engine == "C":
+                if pos.entry_date != sig_date:
+                    hold_days = pos.hold_days + 1
+                    if (not math.isnan(sma5[i]) and b.close > sma5[i]) or hold_days >= self.c_max_hold:
+                        rsn = "站上SMA5落袋" if (not math.isnan(sma5[i]) and b.close > sma5[i]) else f"满{self.c_max_hold}交易日时间止损"
+                        result.exit_plans.append(
+                            ExitPlan(symbol=sym, cn_name=cn_lbl, engine="C", reason=rsn)
+                        )
+
         return result
 
     def simulate_symbol_history(

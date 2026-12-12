@@ -102,7 +102,13 @@ class BrokerAdapter(ABC):
         """拉取交易所真实资金费率收支流水（可选实现，默认空列表）。"""
         return []
 
-    def get_recent_exit_fill(self, symbol: str, since_ms: int, direction: int = 1) -> Optional[Dict]:
+    def get_recent_exit_fill(
+        self,
+        symbol: str,
+        since_ms: int,
+        direction: int = 1,
+        expected_qty: Optional[float] = None,
+    ) -> Optional[Dict]:
         """查询交易所最近平仓真实成交均价与手续费（可选实现，查不到返回 None）。"""
         return None
 

@@ -50,13 +50,14 @@ class ContractSpec:
 
 @dataclass
 class AccountSnapshot:
-    """交易所合约账户实时权益快照。"""
+    """交易所合约/现货账户实时权益快照。"""
 
     total_margin_balance: float
     available_balance: float
     unrealized_pnl: float
     total_notional: float
     open_positions_count: int
+    valuation_fallback: bool = False
 
 
 @dataclass

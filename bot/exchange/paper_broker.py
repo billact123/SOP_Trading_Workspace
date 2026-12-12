@@ -52,15 +52,24 @@ class PaperBrokerAdapter(BrokerAdapter):
     def get_klines(self, symbol: str, interval: str = "4h", limit: int = 500) -> List[Dict]:
         return self.public.get_klines(symbol, interval=interval, limit=limit)
 
+    def register_tracked_positions(self, open_positions: Dict[str, object]) -> None:
+        if hasattr(self.public, "register_tracked_positions"):
+            self.public.register_tracked_positions(open_positions)
+
     def get_account_snapshot(self) -> AccountSnapshot:
         open_pos = self.db.get_open_positions()
+        self.register_tracked_positions(open_pos)
         total_notional = 0.0
         upnl = 0.0
+        used_fallback = False
         for sym, p in open_pos.items():
             try:
                 px = self.get_last_price(sym)
             except Exception:
-                px = p.entry_price
+                ref_fn = getattr(self.public, "get_closed_market_ref_price", None)
+                ref_px = ref_fn(sym) if callable(ref_fn) else None
+                px = float(ref_px) if (ref_px and float(ref_px) > 0) else p.entry_price
+                used_fallback = True
             total_notional += p.qty * px
             d = 1 if getattr(p, "direction", 1) >= 0 else -1
             upnl += d * (px - p.entry_price) * p.qty
@@ -76,6 +85,7 @@ class PaperBrokerAdapter(BrokerAdapter):
             unrealized_pnl=upnl,
             total_notional=total_notional,
             open_positions_count=len(open_pos),
+            valuation_fallback=used_fallback,
         )
 
     def get_exchange_positions(self) -> Dict[str, Dict]:

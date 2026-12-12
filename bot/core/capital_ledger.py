@@ -65,6 +65,7 @@ def sync_capital_and_nav(
     """对齐账户最新净值、同步外部出入金与资金费流水，并返回基于 NAV 的真实回撤。"""
     residual_msg: Optional[str] = None
     flow_msg: Optional[str] = None
+    degraded_msg: Optional[str] = None
 
     with _LEDGER_LOCK:
         was_initialized = db.get_state("nav_initialized", "") == "1"
@@ -99,12 +100,41 @@ def sync_capital_and_nav(
 
         acc = broker.get_account_snapshot()
         cur_eq = float(acc.total_margin_balance)
+        valuation_fallback = bool(getattr(acc, "valuation_fallback", False))
         now_ms = _now_ms()
+
+        if mode != "paper":
+            if flow_sync_degraded:
+                streak = int(db.get_state("flow_sync_degraded_streak", "0") or 0) + 1
+                db.set_state("flow_sync_degraded", "1")
+                db.set_state("flow_sync_degraded_streak", str(streak))
+                alert_thr = 2 if (not was_initialized) else 3
+                if streak >= alert_thr and notifier is not None:
+                    now_sec = now_ms / 1000.0
+                    last_alert_sec = float(db.get_state("last_flow_degraded_alert_ts", "0") or 0.0)
+                    if now_sec - last_alert_sec >= 3600.0:
+                        db.set_state("last_flow_degraded_alert_ts", str(int(now_sec)))
+                        init_note = (
+                            "当前尚未完成首次净值建账（H1回撤降档与自动熔断暂未激活）！"
+                            if (not was_initialized)
+                            else "保护期内已临时冻结高点更新与自动熔断以防误判！"
+                        )
+                        degraded_msg = (
+                            f"🚨 <b>[{strategy_label} 外部资金流水同步异常降级]</b>\n"
+                            f"已连续 <b>{streak}</b> 次拉取官方出入金/划转流水失败。\n"
+                            f"{init_note}\n"
+                            f"请核查币安 API Key 读取权限（或母/子账号划转接口配置）及网络连接。"
+                        )
+            elif db.get_state("flow_sync_degraded", "0") == "1" or db.get_state("flow_sync_degraded_streak", "0") != "0":
+                db.set_state("flow_sync_degraded", "0")
+                db.set_state("flow_sync_degraded_streak", "0")
 
         if (not was_initialized) and flow_sync_degraded and mode != "paper":
             eff_eq_tmp = min(cur_eq, capital_cap_usdt) if (capital_cap_usdt and capital_cap_usdt > 0) else cur_eq
             sh_tmp = cur_eq if cur_eq > 0 else 0.0
             logger.warning("首次净值建账期间外部流水拉取异常，暂不锁定 nav_initialized，待下轮清洁同步后建账")
+            if degraded_msg and notifier is not None:
+                notifier.send_message(degraded_msg)
             return NavStatus(
                 real_equity=cur_eq,
                 effective_equity=eff_eq_tmp,
@@ -358,10 +388,10 @@ def sync_capital_and_nav(
             tripped, dd = False, 0.0
         elif shares > 0 and cur_eq > 0:
             cur_nav = cur_eq / shares
-            if cur_nav > peak_nav and not flow_sync_degraded:
+            if cur_nav > peak_nav and (not flow_sync_degraded) and (not valuation_fallback):
                 peak_nav = cur_nav
             tripped, dd = check_drawdown_breaker(cur_nav, peak_nav, max_dd_breaker_pct)
-            if flow_sync_degraded:
+            if flow_sync_degraded or valuation_fallback:
                 tripped = False
         elif shares > 0 and cur_eq <= 0 and open_cnt == 0:
             # 空仓全额提现或余额清零时保留上一净值并转入休眠，防止 cur_nav 跳变或误触发熔断
@@ -371,7 +401,7 @@ def sync_capital_and_nav(
         elif shares > 0 and cur_eq <= 0:
             cur_nav = 0.0
             tripped, dd = check_drawdown_breaker(cur_nav, peak_nav, max_dd_breaker_pct)
-            if flow_sync_degraded:
+            if flow_sync_degraded or valuation_fallback:
                 tripped = False
         else:
             cur_nav = 1.0
@@ -429,6 +459,8 @@ def sync_capital_and_nav(
             )
             flow_msg = "\n".join(lines)
 
+    if degraded_msg and notifier is not None:
+        notifier.send_message(degraded_msg)
     if residual_msg and notifier is not None:
         notifier.send_message(residual_msg)
     if flow_msg and notifier is not None:

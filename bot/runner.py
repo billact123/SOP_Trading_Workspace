@@ -163,6 +163,7 @@ class SopBotEngine:
         self._specs_cache_ts: float = 0.0
         self._sl_quote_fail_streak: int = 0
         self._sl_quote_alerted: bool = False
+        self._sl_unfilled_alert_ts: Dict[str, float] = {}
         self._op_lock = threading.RLock()
         self._post_close_lock = threading.RLock()
         self._screen_lock = threading.Lock()
@@ -267,11 +268,60 @@ class SopBotEngine:
         )
         return True
 
+    def _sync_tracked_positions_to_broker(
+        self,
+        open_pos: Optional[Dict[str, PositionRecord]] = None,
+    ) -> Dict[str, PositionRecord]:
+        """P0-ENG-1: 将本地在途 OPEN 持仓（含季度换血调出池的存量股）注册到适配器，保障盯市估值与对账不丢仓。"""
+        pos_map = open_pos if open_pos is not None else self.db.get_open_positions()
+        reg_fn = getattr(self.broker, "register_tracked_positions", None)
+        if callable(reg_fn):
+            reg_fn(pos_map)
+        return pos_map
+
+    def _build_fetch_universe_with_open_positions(
+        self,
+        open_pos: Optional[Dict[str, PositionRecord]] = None,
+    ) -> List[SymbolConfig]:
+        """P0-ENG-1: 收盘拉取日线时自动纳入已调出 universe_34.yaml 但仍未平仓的存量卫星股，仅供移损/退出评估。"""
+        pos_map = self._sync_tracked_positions_to_broker(open_pos)
+        fetch_uni = list(self.universe)
+        known = {u.symbol.upper() for u in fetch_uni}
+        for sym, pos in pos_map.items():
+            s_up = sym.strip().upper()
+            if s_up in known or pos.status != "OPEN" or pos.engine == "CORE":
+                continue
+            if s_up == "BRKBUSDT":
+                yahoo_t = "BRK-B"
+            elif s_up.endswith("USDT"):
+                yahoo_t = s_up[:-4].replace(".", "-")
+            else:
+                yahoo_t = s_up.replace(".", "-")
+            fetch_uni.append(
+                SymbolConfig(
+                    symbol=s_up,
+                    yahoo=yahoo_t,
+                    stooq=f"{yahoo_t.lower()}.us",
+                    cn_name=pos.cn_name or s_up,
+                    category="tech_us",
+                )
+            )
+            known.add(s_up)
+        return fetch_uni
+
+    def _query_recent_exit_fill(self, sym: str, since_ms: int, direction: int, expected_qty: float):
+        """P1-ENG-3: 兼容真适配器 expected_qty 多单聚合与单测 3 参 Mock Broker。"""
+        try:
+            return self.broker.get_recent_exit_fill(sym, since_ms, direction=direction, expected_qty=expected_qty)
+        except TypeError:
+            return self.broker.get_recent_exit_fill(sym, since_ms, direction=direction)
+
     def run_daily_rebalance_check(self, sibling_db_path: Optional[str] = None, force: bool = False) -> Dict:
         """4.4/P2-2: 每日跨赛道 65/35 偏离度检查，兄弟库读取失败时明确告警（禁止静默）。"""
         today_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         if (not force) and self.db.get_state("last_rebalance_check_utc_date", "") == today_utc:
             return {"skipped_duplicate": True, "date": today_utc}
+        self._sync_tracked_positions_to_broker()
         acc = self.broker.get_account_snapshot()
         us_eq = float(acc.total_margin_balance)
         sib_path = sibling_db_path or str(BOT_DIR / "data_crypto" / "sop_crypto.db")
@@ -298,6 +348,7 @@ class SopBotEngine:
         return res_rb
 
     def _sync_nav_status(self, notify_flows: bool = True):
+        self._sync_tracked_positions_to_broker()
         cap = float(self.settings.get("capital", {}).get("capital_cap_usdt", 0.0))
         return sync_capital_and_nav(
             db=self.db,
@@ -694,6 +745,7 @@ class SopBotEngine:
             if not open_pos:
                 self._sl_breach_ticks.clear()
                 return {"skipped": "no_open_positions", "triggered": []}
+            self._sync_tracked_positions_to_broker(open_pos)
             rth_only = bool(self.settings.get("execution", {}).get("sl_guard_rth_only", False))
             if not force_session_open:
                 if rth_only and (not is_nyse_rth_now()):
@@ -778,10 +830,31 @@ class SopBotEngine:
                                 "filled_qty": filled_q, "fully_closed": fully_closed, "net_r": round(net_r, 2),
                             })
                             net_pct = ((res.avg_price - pos.entry_price) / pos.entry_price * 100.0) if pos.entry_price > 0 else 0.0
+                            self._sl_unfilled_alert_ts.pop(sym, None)
                             self.notifier.send_message(
                                 f"🛡️ <b>[客户端止损触发] {sym} ({pos.cn_name}) · 引擎 {pos.engine}</b>\n"
                                 f"止损线 {pos.cur_sl:.2f} | 实时买一 {bid1:.2f} → 成交 {filled_q:.4f} 股 @ {res.avg_price:.2f} ({net_pct:+.2f}%)"
                             )
+                        else:
+                            logger.error(
+                                "15s 止损守护平仓未成交(%s): bid=%.2f sl=%.2f qty=%.4f msg=%s",
+                                sym, bid1, pos.cur_sl, pos.qty, res.message,
+                            )
+                            self.db.log_audit(
+                                "CLIENT_SL_UNFILLED",
+                                sym,
+                                {"qty": pos.qty, "bid": bid1, "cur_sl": pos.cur_sl},
+                                res.__dict__,
+                            )
+                            now_ts = time.time()
+                            if now_ts - self._sl_unfilled_alert_ts.get(sym, 0.0) >= 60.0:
+                                self._sl_unfilled_alert_ts[sym] = now_ts
+                                self.notifier.send_message(
+                                    f"🚨 <b>[紧急告警 · 美股止损卖单未成交] {sym} ({pos.cn_name}) · 引擎 {pos.engine}</b>\n"
+                                    f"止损线 {pos.cur_sl:.2f} | 实时买一 {bid1:.2f} | 待平 {pos.qty:.4f} 股\n"
+                                    f"原因: {html.escape(str(res.message or '保护限价单未成交')[:180])}\n"
+                                    f"15s 守护将在下轮继续重试，若遇极端跳空流动性真空请立即核查币安账户！"
+                                )
                     continue
 
                 self._sl_breach_ticks[sym] = 0
@@ -831,6 +904,7 @@ class SopBotEngine:
         with self._op_lock:
             self._sync_clock_offset()
             local_pos = self.db.get_open_positions()
+            self._sync_tracked_positions_to_broker(local_pos)
             try:
                 ex_pos = self.broker.get_exchange_positions()
                 ex_orders = self.broker.get_open_orders()
@@ -873,14 +947,14 @@ class SopBotEngine:
                 real_fill = None
                 if ticks < 2:
                     if fast_verify_fills:
-                        real_fill = self.broker.get_recent_exit_fill(sym, since_ms, direction=1)
+                        real_fill = self._query_recent_exit_fill(sym, since_ms, direction=1, expected_qty=pos.qty)
                     if not (real_fill and float(real_fill.get("avg_price", 0.0)) > 0):
                         logger.warning("美股看门狗首次发现 %s 交易所无仓，等待下轮二次确认", sym)
                         continue
                 self._missing_pos_ticks.pop(sym, None)
                 self.broker.cancel_all_orders(sym)
                 if real_fill is None:
-                    real_fill = self.broker.get_recent_exit_fill(sym, since_ms, direction=1)
+                    real_fill = self._query_recent_exit_fill(sym, since_ms, direction=1, expected_qty=pos.qty)
                 is_estimated = False
                 if real_fill and float(real_fill.get("avg_price", 0.0)) > 0:
                     exit_px = float(real_fill["avg_price"])
@@ -1052,7 +1126,9 @@ class SopBotEngine:
         with self._post_close_lock:
             if not dry_run:
                 self.run_watchdog(fast_verify_fills=True)
-            fetched = self.fetcher.fetch_universe_daily(self.universe, self.macro_cfg)
+            with self._op_lock:
+                fetch_uni = self._build_fetch_universe_with_open_positions()
+            fetched = self.fetcher.fetch_universe_daily(fetch_uni, self.macro_cfg)
             with self._op_lock:
                 return self._run_post_close_locked(dry_run=dry_run, prefetched_data=fetched, skip_watchdog=True)
 
@@ -1065,13 +1141,14 @@ class SopBotEngine:
         if (not dry_run) and (not skip_watchdog):
             self.run_watchdog(fast_verify_fills=True)
 
+        active_pos = self.db.get_open_positions()
         if prefetched_data is not None:
             qqq_bars, spy_bars, vix_bars, bars_by_sym, notes = prefetched_data
         else:
+            fetch_uni = self._build_fetch_universe_with_open_positions(active_pos)
             qqq_bars, spy_bars, vix_bars, bars_by_sym, notes = self.fetcher.fetch_universe_daily(
-                self.universe, self.macro_cfg
+                fetch_uni, self.macro_cfg
             )
-        active_pos = self.db.get_open_positions()
         last_sig_dates = self._load_last_sig_dates()
         eval_res = self.strategy.evaluate_post_close(
             bars_by_sym, qqq_bars, spy_bars, vix_bars, self.universe, active_pos, last_signal_dates=last_sig_dates
@@ -1309,6 +1386,7 @@ class SopBotEngine:
                 self.db.set_state("breaker_latched", "1")
                 self.db.set_state("breaker_latched_at_utc", datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
                 self.db.set_state("breaker_core_done", "0")
+                self._tighten_satellites_on_breaker()
             is_latched = tripped or (self.db.get_state("breaker_latched", "0") == "1")
             if self._is_core_sweep_active() and core_rebal_res is None:
                 if is_latched and self.db.get_state("breaker_core_done", "0") != "1":
@@ -1893,34 +1971,42 @@ class SopBotEngine:
             self.notifier.send_message("▶️ <b>已恢复新开仓</b>，次日开盘将按策略队列正常执行。")
             return "RESUMED"
         if cmd == "/status":
+            open_pos = self._sync_tracked_positions_to_broker()
             acc = self.broker.get_account_snapshot()
             nav_st = self._sync_nav_status(notify_flows=False)
             _, _, throttle_lbl = self._resolve_risk_throttle(nav_st)
             breaker_pct = self._max_dd_breaker_pct()
             cap = float(self.settings.get("capital", {}).get("capital_cap_usdt", 0.0))
             cap_lbl = "全额自动复利" if cap <= 0 else f"封顶 {cap:.0f}U"
-            open_pos = self.db.get_open_positions()
             sat_cnt = sum(1 for p in open_pos.values() if p.engine != "CORE")
             core_pos = open_pos.get(self._core_symbol())
             core_txt = f"{core_pos.qty:.4f} 股 (约 {core_pos.qty * core_pos.entry_price:.1f}U)" if (core_pos and core_pos.engine == "CORE") else "空仓"
             macro_raw = self.db.get_state("last_macro_json", "{}")
             macro = json.loads(macro_raw) if macro_raw else {}
             venue_lbl = "永续合约" if getattr(self.broker, "supports_native_stop_loss", True) else "普通美股现货 (0%费率 · 客户端止损守护)"
+            val_note = " (休市收盘参考价)" if getattr(acc, "valuation_fallback", False) else ""
+            flow_deg = nav_st.flow_sync_degraded or (self.db.get_state("flow_sync_degraded", "0") == "1")
+            flow_warn = (
+                "\n🚨 <b>流水同步告警: 外部出入金接口降级（高点与自动熔断已临时冻结保护，请核查 API 权限）</b>"
+                if flow_deg
+                else ""
+            )
             self.notifier.send_message(
                 f"📡 <b>[{self.strategy.name} 系统状态]</b>\n"
                 f"载体: <b>{venue_lbl}</b>\n"
                 f"模式: <code>{self.mode}</code> | 状态: {'🛑 暂停' if self.db.is_paused() else '🟢 运行中'}\n"
-                f"账户总资产: <b>{acc.total_margin_balance:.2f}U</b> | 定仓口径: {cap_lbl}\n"
+                f"账户总资产: <b>{acc.total_margin_balance:.2f}U</b>{val_note} | 定仓口径: {cap_lbl}\n"
                 f"单位净值 NAV: <b>{nav_st.nav:.4f}</b> (高点 {nav_st.peak_nav:.4f} | 真实回撤 {nav_st.dd_pct*100:.2f}% / 熔断 {breaker_pct*100:.0f}%)\n"
                 f"风控档位(H1): <b>{throttle_lbl}</b>\n"
                 f"累计净投入本金: {nav_st.net_principal:.2f}U | 累计策略盈亏: <b>{nav_st.cum_strategy_pnl:+.2f}U</b>\n"
                 f"卫星持仓: {sat_cnt} 槽 | 核卫底仓({self._core_symbol()}): {core_txt}\n"
                 f"名义总仓位: {acc.total_notional:.1f}U\n"
-                f"大盘宏观: {macro.get('regime_text', '待收盘更新')}"
+                f"大盘宏观: {macro.get('regime_text', '待收盘更新')}{flow_warn}"
             )
             return "STATUS"
         if cmd == "/rebalance":
             parts = text.split()
+            self._sync_tracked_positions_to_broker()
             acc = self.broker.get_account_snapshot()
             us_eq = float(acc.total_margin_balance)
             cr_eq: Optional[float] = None
@@ -2009,6 +2095,7 @@ class SopBotEngine:
                 note = parts[2].strip() if len(parts) > 2 else "Telegram手动登记"
                 tg_msg_id = msg.get("message_id")
                 ext_override = f"MANUAL:TG:{tg_msg_id}" if tg_msg_id else None
+                self._sync_tracked_positions_to_broker()
                 res = apply_manual_capital_flow(
                     self.db, self.broker, self.mode, signed_amt, note=note, external_id_override=ext_override
                 )
@@ -2037,7 +2124,7 @@ class SopBotEngine:
                 self.notifier.send_message("\n".join(lines))
             return "FLOWS"
         if cmd == "/flatten":
-            pos_map = self.db.get_open_positions()
+            pos_map = self._sync_tracked_positions_to_broker()
             try:
                 ex_map = self.broker.get_exchange_positions()
             except Exception:
@@ -2265,6 +2352,8 @@ def build_engine(
     api_key = os.getenv("BINANCE_API_KEY", "")
     api_secret = os.getenv("BINANCE_API_SECRET", "")
 
+    md = settings.get("market_data", {})
+    cap_cfg = settings.get("capital", {})
     if venue == "equity_spot":
         live_client: BrokerAdapter = BinanceEquitySpotAdapter(
             universe=universe,
@@ -2273,6 +2362,8 @@ def build_engine(
             proxy_url=proxy,
             timeout_sec=timeout,
             tokenize=bool(exe_cfg.get("equity_tokenize", False)),
+            ohlcv_cache_dir=str(md.get("cache_dir", "bot/data/ohlcv_cache")),
+            enable_sub_transfer_query=bool(cap_cfg.get("enable_sub_transfer_query", True)),
         )
     else:
         live_client = BinanceFuturesAdapter(
@@ -2300,7 +2391,6 @@ def build_engine(
             raise
         except Exception as exc:
             logger.warning("校验美股 API 权限跳过（网络或接口原因）: %s", exc)
-    md = settings.get("market_data", {})
     fetcher = MarketDataFetcher(
         proxy_url=proxy,
         timeout_sec=timeout,

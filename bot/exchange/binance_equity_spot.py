@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import hmac
 import logging
@@ -9,13 +10,14 @@ import time
 import urllib.parse
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 import requests
 
 from bot.core.models import AccountSnapshot, ContractSpec, ExecutionResult, SymbolConfig
 from bot.core.portfolio import floor_to_step
-from bot.data.calendar_us import is_nyse_rth_now
+from bot.data.calendar_us import is_nyse_rth_now, is_us_equity_23x5_open
 from bot.exchange.base import BrokerAdapter
 from bot.exchange.binance_futures import BinanceAPIError, SecurityViolation
 
@@ -55,6 +57,13 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
 
     SPOT_BASE_URL = "https://api.binance.com"
     USD_CASH_ASSETS = ("USDC", "USDT", "USD", "FDUSD", "BUSD")
+    NON_EQUITY_CRYPTO_ASSETS = frozenset(
+        {
+            "BNB", "BTC", "ETH", "SOL", "LINK", "SUI", "XRP", "ADA", "DOGE",
+            "AVAX", "DOT", "TRX", "LTC", "BCH", "ETC", "NEAR", "APT", "ARB",
+            "OP", "BFUSD", "LDUSDT", "WBTC", "WETH",
+        }
+    )
 
     def __init__(
         self,
@@ -65,6 +74,8 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         timeout_sec: int = 20,
         recv_window: int = 5000,
         tokenize: bool = False,
+        ohlcv_cache_dir: Optional[str] = None,
+        enable_sub_transfer_query: bool = True,
     ) -> None:
         self.universe = universe
         self.api_key = api_key.strip()
@@ -72,14 +83,20 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         self.timeout_sec = timeout_sec
         self.recv_window = recv_window
         self.tokenize = bool(tokenize)
+        self.ohlcv_cache_dir = Path(ohlcv_cache_dir) if ohlcv_cache_dir else None
+        self.enable_sub_transfer_query = bool(enable_sub_transfer_query)
         self._time_offset_ms = 0
         self._spec_cache: Dict[str, ContractSpec] = {}
+        self._known_exchange_equities: Optional[Set[str]] = None
+        self._last_quote_cache: Dict[str, float] = {}
+        self._tracked_ref_prices: Dict[str, float] = {}
         self.last_flow_fetch_had_error: bool = False
+        self.last_snapshot_used_closed_ref: bool = False
         self._last_simple_earn_cash: float = 0.0
 
-        # 建立内部符号 (NVDAUSDT / BRKBUSDT) <-> 美股现货代码 (NVDA / BRK.B) 双向映射
-        self._to_equity: Dict[str, str] = {}
-        self._from_equity: Dict[str, str] = {}
+        # 建立内部符号 (NVDAUSDT / BRKBUSDT) <-> 美股现货代码 (NVDA / BRK.B) 双向映射（内置宏观核心 ETF）
+        self._to_equity: Dict[str, str] = {"QQQUSDT": "QQQ", "SPYUSDT": "SPY"}
+        self._from_equity: Dict[str, str] = {"QQQ": "QQQUSDT", "SPY": "SPYUSDT"}
         for u in universe:
             eq_sym = u.yahoo.strip().upper().replace("-", ".")
             self._to_equity[u.symbol.upper()] = eq_sym
@@ -94,6 +111,39 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
     @property
     def supports_native_stop_loss(self) -> bool:
         return False
+
+    def _register_dynamic_equity(self, eq_ticker: str, internal_sym: Optional[str] = None) -> str:
+        """动态注册池外美股标的（如季度换血调出存量股或手工持有的 BOXX/SGOV），防净值抹零误触熔断。"""
+        raw = eq_ticker.strip().upper()
+        if raw.startswith("EQ_"):
+            raw = raw[3:]
+        eq_dot = raw.replace("-", ".")
+        if internal_sym:
+            internal = internal_sym.strip().upper()
+        elif eq_dot in self._from_equity:
+            internal = self._from_equity[eq_dot]
+        elif eq_dot == "BRK.B":
+            internal = "BRKBUSDT"
+        else:
+            internal = eq_dot if eq_dot.endswith("USDT") else f"{eq_dot.replace('.', '')}USDT"
+        if eq_dot.endswith("USDT"):
+            base = eq_dot[:-4]
+            eq_dot = "BRK.B" if base == "BRKB" else base
+        self._to_equity[internal] = eq_dot
+        self._from_equity[eq_dot] = internal
+        return internal
+
+    def register_tracked_positions(self, open_positions: Dict[str, Any]) -> None:
+        """同步本地数据库在途 OPEN 持仓映射与入场参考价（保护季度换血调出池的老持仓）。"""
+        for sym, pos in (open_positions or {}).items():
+            s_up = str(sym or "").strip().upper()
+            if not s_up:
+                continue
+            eq_t = self._equity_ticker(s_up)
+            internal = self._register_dynamic_equity(eq_t, internal_sym=s_up)
+            entry_px = float(getattr(pos, "entry_price", 0.0) or 0.0)
+            if entry_px > 0:
+                self._tracked_ref_prices[internal] = entry_px
 
     def _equity_ticker(self, symbol: str) -> str:
         s = symbol.strip().upper()
@@ -113,6 +163,100 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             return self._from_equity[t_dot]
         if t in self._from_equity:
             return self._from_equity[t]
+        return None
+
+    def _load_known_exchange_equities(self) -> Tuple[Optional[Set[str]], Optional[Exception]]:
+        """懒加载一次币安美股现货全量在架股票代码表，用于精准区分裸 ticker 池外美股与 bStocks/现货代币。"""
+        if self._known_exchange_equities is not None:
+            return self._known_exchange_equities, None
+        try:
+            raw = self._market_get("/sapi/v1/equity/market/exchangeInfo")
+            sym_list: List[Dict[str, Any]] = []
+            if isinstance(raw, list):
+                sym_list = [x for x in raw if isinstance(x, dict)]
+            elif isinstance(raw, dict):
+                if isinstance(raw.get("symbols"), list):
+                    sym_list = [x for x in raw["symbols"] if isinstance(x, dict)]
+                elif isinstance(raw.get("data"), list):
+                    sym_list = [x for x in raw["data"] if isinstance(x, dict)]
+            eq_set = {str(x.get("symbol", "")).strip().upper() for x in sym_list if x.get("symbol")}
+            if eq_set:
+                self._known_exchange_equities = eq_set
+            return self._known_exchange_equities, None
+        except Exception as exc:
+            return None, exc
+
+    def _resolve_wallet_equity_symbol(
+        self,
+        asset: str,
+        stock_ticker: str,
+        strict_unverified: bool = False,
+    ) -> Optional[str]:
+        """解析钱包非现金资产对应的内部美股代码（全面覆盖池内股、EQ_ 前缀/stockTicker 池外股及在架裸 ticker 美股）。"""
+        a_up = (asset or "").strip().upper()
+        st_up = (stock_ticker or "").strip().upper()
+        if not a_up or a_up in self.USD_CASH_ASSETS or a_up in self.NON_EQUITY_CRYPTO_ASSETS:
+            return None
+
+        known = (self._internal_symbol(st_up) if st_up else None) or self._internal_symbol(a_up)
+        if known:
+            return known
+
+        # 1) 币安普通美股现货显式标识（stockTicker 字段或 EQ_ 资产前缀），直接动态注册池外美股
+        if st_up or a_up.startswith("EQ_"):
+            raw_eq = st_up if st_up else a_up[3:]
+            if raw_eq:
+                return self._register_dynamic_equity(raw_eq)
+
+        # 2) 显式排除代币化 bStocks（例如 NVDAB / AAPLB，其去掉末尾 B 后为已知美股）
+        if len(a_up) > 1 and a_up.endswith("B") and self._internal_symbol(a_up[:-1]) is not None:
+            return None
+
+        # 3) 对无前缀裸 ticker，核对币安美股现货在架列表 exchangeInfo（识别手工持有的 BOXX/SGOV/ORCL 等）
+        eq_set, err = self._load_known_exchange_equities()
+        a_dot = a_up.replace("-", ".")
+        if eq_set is not None:
+            if a_dot in eq_set or a_up in eq_set:
+                return self._register_dynamic_equity(a_dot if a_dot in eq_set else a_up)
+            if len(a_up) > 1 and a_up.endswith("B") and ((a_up[:-1] in eq_set) or (a_dot[:-1] in eq_set)):
+                return None
+            return None
+
+        if err is not None and strict_unverified:
+            raise RuntimeError(
+                f"美股现货无法核验钱包资产 {a_up} 是否为池外持仓(exchangeInfo异常: {err})，中止快照以防误触熔断"
+            )
+        return None
+
+    def get_closed_market_ref_price(self, symbol: str) -> Optional[float]:
+        """P1-ENG-2: 仅在非 23/5 休市/清算窗口使用的只读估值参考价（严禁用于真实下单与实时止损触发）。"""
+        sym = symbol.strip().upper()
+        cached = self._last_quote_cache.get(sym, 0.0)
+        if cached and cached > 0:
+            return float(cached)
+        if self.ohlcv_cache_dir and self.ohlcv_cache_dir.exists():
+            eq_t = self._equity_ticker(sym)
+            for cand in (eq_t.replace(".", "-"), eq_t):
+                csv_path = self.ohlcv_cache_dir / f"{cand}_1d.csv"
+                if not csv_path.exists():
+                    continue
+                try:
+                    last_close = 0.0
+                    with open(csv_path, "r", encoding="utf-8") as f:
+                        reader = csv.reader(f)
+                        next(reader, None)
+                        for row in reader:
+                            if len(row) >= 6:
+                                c_val = float(row[5] or 0.0)
+                                if c_val > 0:
+                                    last_close = c_val
+                    if last_close > 0:
+                        return last_close
+                except Exception as exc:
+                    logger.debug("读取休市参考收盘价缓存 %s 跳过: %s", csv_path, exc)
+        tracked = self._tracked_ref_prices.get(sym, 0.0)
+        if tracked and tracked > 0:
+            return float(tracked)
         return None
 
     @staticmethod
@@ -207,6 +351,8 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 sym_list = [x for x in raw["data"] if isinstance(x, dict)]
 
         by_eq = {str(x.get("symbol", "")).upper(): x for x in sym_list if x.get("symbol")}
+        if by_eq:
+            self._known_exchange_equities = set(by_eq.keys())
         target_syms = [s.upper() for s in symbols] if symbols else [u.symbol.upper() for u in self.universe]
 
         out: Dict[str, ContractSpec] = {}
@@ -247,6 +393,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         ask1 = float(data["askPrice"])
         if bid1 <= 0 or ask1 <= 0:
             raise RuntimeError(f"{symbol}({eq_t}) 美股现货报价异常: bid={bid1}, ask={ask1}")
+        self._last_quote_cache[symbol.strip().upper()] = (bid1 + ask1) / 2.0
         return bid1, ask1
 
     def get_last_price(self, symbol: str) -> float:
@@ -302,14 +449,15 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         for r in rows:
             asset = str(r.get("asset", "")).upper()
             stock_ticker = str(r.get("stockTicker", "")).upper()
-            if not asset or asset in ("USDC", "USDT", "USD", "BUSD", "BNB"):
+            if not asset or asset in self.USD_CASH_ASSETS or asset in self.NON_EQUITY_CRYPTO_ASSETS:
                 continue
-            internal = (self._internal_symbol(stock_ticker) if stock_ticker else None) or self._internal_symbol(asset)
+            qty = float(r.get("free", 0.0) or 0.0) + float(r.get("locked", 0.0) or 0.0) + float(r.get("freeze", 0.0) or 0.0)
+            if qty <= 1e-8:
+                continue
+            internal = self._resolve_wallet_equity_symbol(asset, stock_ticker, strict_unverified=False)
             if not internal:
                 continue
-            qty = float(r.get("free", 0.0) or 0.0) + float(r.get("locked", 0.0) or 0.0)
-            if qty > 1e-8:
-                qty_by_sym[internal] = qty_by_sym.get(internal, 0.0) + qty
+            qty_by_sym[internal] = qty_by_sym.get(internal, 0.0) + qty
 
         self.last_position_quote_degraded = False
         out: Dict[str, Dict] = {}
@@ -390,9 +538,10 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                     spot_idle_cash += free_v
                 total_cash += tot_v
             else:
-                internal = (self._internal_symbol(stock_ticker) if stock_ticker else None) or self._internal_symbol(asset)
-                if internal and tot_v > 1e-8:
-                    qty_by_sym[internal] = qty_by_sym.get(internal, 0.0) + tot_v
+                if tot_v > 1e-8:
+                    internal = self._resolve_wallet_equity_symbol(asset, stock_ticker, strict_unverified=True)
+                    if internal:
+                        qty_by_sym[internal] = qty_by_sym.get(internal, 0.0) + tot_v
 
         if spot_idle_cash > 5.0:
             logger.warning(
@@ -425,18 +574,36 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             logger.warning("读取未结算现金 /sapi/v1/equity/unsettled-balance 异常: %s", exc)
 
         total_notional = 0.0
+        used_closed_ref = False
         for sym, qty in qty_by_sym.items():
-            px = self.get_last_price(sym)
+            px = 0.0
+            quote_err: Optional[Exception] = None
+            try:
+                px = self.get_last_price(sym)
+            except Exception as exc:
+                quote_err = exc
+                px = 0.0
             if px <= 0:
-                raise RuntimeError(f"美股现货持仓 {sym} 无法获取有效报价，中止本次净值快照以防误触熔断")
+                if not is_us_equity_23x5_open():
+                    ref_px = self.get_closed_market_ref_price(sym)
+                    if ref_px and ref_px > 0:
+                        px = ref_px
+                        used_closed_ref = True
+                        logger.info("美股休市/清算期持仓 %s 采用最近收盘/报价参考价 %.2f 进行只读估值", sym, px)
+                if px <= 0:
+                    if quote_err is not None:
+                        raise quote_err
+                    raise RuntimeError(f"美股现货持仓 {sym} 无法获取有效报价，中止本次净值快照以防误触熔断")
             total_notional += qty * px
 
+        self.last_snapshot_used_closed_ref = used_closed_ref
         return AccountSnapshot(
             total_margin_balance=total_cash + total_notional,
             available_balance=free_cash,
             unrealized_pnl=0.0,
             total_notional=total_notional,
             open_positions_count=len(qty_by_sym),
+            valuation_fallback=used_closed_ref,
         )
 
     @staticmethod
@@ -476,43 +643,44 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 seen_ids.add(eid)
                 out.append(item)
 
-        # 1) 主子账号划转历史（type=1 转入, type=2 转出）
-        try:
-            for c_start, c_end in self._iter_time_chunks(since, now_ms, chunk_days=85):
-                params: Dict[str, Any] = {"limit": 500}
-                if c_start is not None:
-                    params["startTime"] = c_start
-                if c_end is not None:
-                    params["endTime"] = c_end
-                rows = self._signed_request("GET", "/sapi/v1/sub-account/transfer/subUserHistory", params)
-                if isinstance(rows, list):
-                    for r in rows:
-                        if not isinstance(r, dict):
-                            continue
-                        asset = str(r.get("asset", "")).upper()
-                        if asset not in usd_assets:
-                            continue
-                        qty = float(r.get("qty", 0.0) or 0.0)
-                        if qty <= 0:
-                            continue
-                        t_type = int(r.get("type", 0) or 0)
-                        signed_amt = qty if t_type == 1 else (-qty if t_type == 2 else 0.0)
-                        if abs(signed_amt) <= 1e-8:
-                            continue
-                        tid = str(r.get("tranId") or f"{r.get('time', 0)}:{signed_amt}")
-                        _append_unique(
-                            {
-                                "external_id": f"SUB:{tid}",
-                                "ts_ms": int(r.get("time", 0) or 0),
-                                "amount_usdt": signed_amt,
-                                "asset": asset,
-                                "source": "BINANCE_SUB_TRANSFER",
-                                "note": "主子账号划转",
-                            }
-                        )
-        except Exception as exc:
-            self.last_flow_fetch_had_error = True
-            logger.warning("读取子账号划转历史失败: %s", exc)
+        # 1) 主子账号划转历史（type=1 转入, type=2 转出；若配置为独立母账号可通过 enable_sub_transfer_query=false 跳过）
+        if self.enable_sub_transfer_query:
+            try:
+                for c_start, c_end in self._iter_time_chunks(since, now_ms, chunk_days=85):
+                    params: Dict[str, Any] = {"limit": 500}
+                    if c_start is not None:
+                        params["startTime"] = c_start
+                    if c_end is not None:
+                        params["endTime"] = c_end
+                    rows = self._signed_request("GET", "/sapi/v1/sub-account/transfer/subUserHistory", params)
+                    if isinstance(rows, list):
+                        for r in rows:
+                            if not isinstance(r, dict):
+                                continue
+                            asset = str(r.get("asset", "")).upper()
+                            if asset not in usd_assets:
+                                continue
+                            qty = float(r.get("qty", 0.0) or 0.0)
+                            if qty <= 0:
+                                continue
+                            t_type = int(r.get("type", 0) or 0)
+                            signed_amt = qty if t_type == 1 else (-qty if t_type == 2 else 0.0)
+                            if abs(signed_amt) <= 1e-8:
+                                continue
+                            tid = str(r.get("tranId") or f"{r.get('time', 0)}:{signed_amt}")
+                            _append_unique(
+                                {
+                                    "external_id": f"SUB:{tid}",
+                                    "ts_ms": int(r.get("time", 0) or 0),
+                                    "amount_usdt": signed_amt,
+                                    "asset": asset,
+                                    "source": "BINANCE_SUB_TRANSFER",
+                                    "note": "主子账号划转",
+                                }
+                            )
+            except Exception as exc:
+                self.last_flow_fetch_had_error = True
+                logger.warning("读取子账号划转历史失败: %s", exc)
 
         # 2) 链上充值记录（纳入 status=1 成功、status=6 已入账但待解锁）
         try:
@@ -733,6 +901,99 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             time.sleep(0.4)
         return status, filled_qty, avg_px
 
+    def get_recent_exit_fill(
+        self,
+        symbol: str,
+        since_ms: int,
+        direction: int = 1,
+        expected_qty: Optional[float] = None,
+    ) -> Optional[Dict]:
+        """P1-ENG-3: 查询美股现货最近平仓真实成交均价、股数与手续费（对账发现无仓时避免误按旧止损价记亏损）。"""
+        if not self.api_key or not self.api_secret:
+            return None
+        now_ms = int(time.time() * 1000)
+        start_q = max(0, max(int(since_ms or 0) - 5000, now_ms - 7 * 86400 * 1000))
+        eq_target = self._equity_ticker(symbol).upper()
+        sym_target = symbol.strip().upper()
+        close_side = "SELL" if direction >= 0 else "BUY"
+        try:
+            hist = self._signed_request(
+                "GET",
+                "/sapi/v1/equity/order/history",
+                {"startTime": start_q, "endTime": now_ms + 60_000},
+            )
+        except Exception as exc:
+            logger.warning("查询美股现货 %s 历史成交订单失败: %s", symbol, exc)
+            return None
+
+        if isinstance(hist, list):
+            rows = hist
+        elif isinstance(hist, dict):
+            rows = hist.get("rows") or hist.get("data") or []
+        else:
+            rows = []
+        if not isinstance(rows, list) or not rows:
+            return None
+
+        matched: List[Tuple[int, float, float, float]] = []
+        for idx, r in enumerate(rows):
+            if not isinstance(r, dict):
+                continue
+            raw_sym = str(r.get("symbol") or r.get("stockTicker") or "").strip().upper()
+            if not raw_sym:
+                continue
+            internal = self._internal_symbol(raw_sym)
+            if raw_sym.replace("-", ".") != eq_target and internal != sym_target:
+                continue
+            side = str(r.get("side", "SELL")).strip().upper()
+            if side != close_side:
+                continue
+            fq = float(r.get("filledQty", r.get("executedQty", 0.0)) or 0.0)
+            apx = float(r.get("avgFilledPrice", r.get("avgPrice", r.get("price", r.get("limitPrice", 0.0)))) or 0.0)
+            if fq <= 0 or apx <= 0:
+                continue
+            raw_ts = r.get("updateTime") or r.get("createTime") or r.get("transactTime") or r.get("time")
+            if raw_ts is not None and raw_ts != "":
+                ts_ms = _parse_binance_ts_ms(raw_ts, now_ms)
+                if since_ms and ts_ms < int(since_ms) - 5000:
+                    continue
+            else:
+                ts_ms = now_ms + idx
+            fee = abs(float(r.get("fee", r.get("commission", r.get("cumFee", 0.0))) or 0.0))
+            matched.append((ts_ms, fq, apx, fee))
+
+        if not matched:
+            return None
+        matched.sort(key=lambda x: x[0])
+
+        selected: List[Tuple[int, float, float, float]] = []
+        if expected_qty is not None and expected_qty > 0:
+            acc_q = 0.0
+            for item in reversed(matched):
+                q_i = item[1]
+                if not selected:
+                    selected.append(item)
+                    acc_q += q_i
+                elif acc_q < expected_qty * 0.999 and (acc_q + q_i) <= expected_qty * 1.05:
+                    selected.append(item)
+                    acc_q += q_i
+                else:
+                    break
+        else:
+            selected = [matched[-1]]
+
+        tot_q = sum(x[1] for x in selected)
+        tot_not = sum(x[1] * x[2] for x in selected)
+        tot_fee = sum(x[3] for x in selected)
+        if tot_q <= 0:
+            return None
+        return {
+            "avg_price": tot_not / tot_q,
+            "filled_qty": tot_q,
+            "fee_usdt": tot_fee,
+            "is_estimated": False,
+        }
+
     def _get_funding_symbol_qty(self, symbol: str) -> Optional[float]:
         """读取资金钱包（Funding）当前指定美股持仓股数，用于异步索引延迟时的差额防重买核对。"""
         try:
@@ -749,7 +1010,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 continue
             asset = str(r.get("asset", "")).upper()
             stock_ticker = str(r.get("stockTicker", "")).upper()
-            internal = (self._internal_symbol(stock_ticker) if stock_ticker else None) or self._internal_symbol(asset)
+            internal = self._resolve_wallet_equity_symbol(asset, stock_ticker, strict_unverified=False)
             if internal == target_sym:
                 total += float(r.get("free", 0.0) or 0.0) + float(r.get("locked", 0.0) or 0.0)
         return total
