@@ -39,6 +39,8 @@ from bot.core.portfolio import (
     compute_order_plan,
     floor_to_step,
     rank_and_filter_candidates,
+    resolve_symbol_sector,
+    resolve_us_entry_risk,
 )
 from bot.core.rebalance_monitor import (
     evaluate_cross_account_rebalance,
@@ -110,16 +112,21 @@ def load_configs(settings_path: Optional[str] = None) -> tuple[Dict, Dict, List[
     with open(up, "r", encoding="utf-8") as f:
         uni_raw = yaml.safe_load(f)
 
-    universe = [
-        SymbolConfig(
-            symbol=x["symbol"],
-            yahoo=x["yahoo"],
-            stooq=x.get("stooq", ""),
-            cn_name=x["cn_name"],
-            category=x["category"],
+    universe: List[SymbolConfig] = []
+    for x in uni_raw["symbols"]:
+        sec = resolve_symbol_sector(x["symbol"], x["yahoo"], x.get("sector", ""))
+        if x["category"] != "etf_pos" and (sec.startswith("UNMAPPED:") or sec == "其他"):
+            raise ValueError(f"观察池正股 {x['symbol']}({x['yahoo']}) 缺少有效行业分类 sector，请在 universe_34.yaml 显式登记！")
+        universe.append(
+            SymbolConfig(
+                symbol=x["symbol"],
+                yahoo=x["yahoo"],
+                stooq=x.get("stooq", ""),
+                cn_name=x["cn_name"],
+                category=x["category"],
+                sector=sec,
+            )
         )
-        for x in uni_raw["symbols"]
-    ]
     return settings, uni_raw["macro"], universe
 
 
@@ -174,6 +181,15 @@ class SopBotEngine:
             self.db.set_state("max_slots", str(min(int(scfg.get("max_total_slots", 8)), max(1, sat_cap))))
         except Exception as exc:
             logger.warning("初始化 max_slots 状态失败: %s", exc)
+
+    def _get_symbol_sector(self, symbol: str) -> str:
+        """解析标的所属行业（优先观察池显式 sector，调出池存量仓自动查表，未知标的隔离防误合并）。"""
+        u = self.uni_map.get(symbol)
+        return resolve_symbol_sector(
+            symbol=symbol,
+            yahoo=u.yahoo if u else "",
+            explicit_sector=u.sector if u else "",
+        )
 
     def _estimate_leg_fee(self, notional: float) -> float:
         """P2-6: 估算单边交易手续费（币安普通美股现货 equity_spot 计入最低 $0.17 底费）。"""
@@ -1439,7 +1455,25 @@ class SopBotEngine:
             cnt_a = sum(1 for p in cur_sats if p.engine == "A")
             cnt_b = sum(1 for p in cur_sats if p.engine == "B")
             cnt_c = sum(1 for p in cur_sats if p.engine == "C")
-            eff_risk_per_trade = float(cap_cfg.get("risk_per_trade", 0.01)) * risk_mult
+            base_risk_cfg = float(cap_cfg.get("risk_per_trade", 0.015))
+            dyn_sizing_cfg = cap_cfg.get("dynamic_sizing")
+            sector_open_counts: Dict[str, int] = {}
+            for p_sat in cur_sats:
+                if dry_run and p_sat.pending_exit:
+                    continue
+                p_sec = self._get_symbol_sector(p_sat.symbol)
+                sector_open_counts[p_sec] = sector_open_counts.get(p_sec, 0) + 1
+
+            # 严格按 (-RS63, 引擎优先级 A>B>C, 标的代码) 确定性排序，保障同日同行业高 RS 龙头优先享 1.00x 首槽
+            eng_order = {"A": 0, "B": 1, "C": 2}
+            pending = sorted(
+                pending,
+                key=lambda r: (
+                    -float(r.get("rs63") or 0.0),
+                    eng_order.get(str(r.get("engine", "")), 9),
+                    str(r.get("symbol", "")),
+                ),
+            )
 
             # 核卫模式下 cur_notional 仅计入非 CORE 卫星市值，避免 QQQ 底仓误卡 1.0x 杠杆额度
             cur_notional = acc.total_notional
@@ -1504,6 +1538,16 @@ class SopBotEngine:
                         self.db.update_pending_signal_status(sig_id, "SKIPPED", rsn)
                     continue
 
+                cand_sec = self._get_symbol_sector(sym)
+                same_sec_cnt = sector_open_counts.get(cand_sec, 0)
+                cand_eff_risk, risk_meta = resolve_us_entry_risk(
+                    base_risk=base_risk_cfg,
+                    throttle_mult=risk_mult,
+                    rs63=float(row.get("rs63") or 0.0),
+                    same_sector_open_count=same_sec_cnt,
+                    sizing_cfg=dyn_sizing_cfg,
+                )
+
                 eff_max_lev = float(cap_cfg.get("max_total_leverage", 2.5))
                 if not getattr(self.broker, "supports_native_stop_loss", True):
                     eff_max_lev = min(eff_max_lev, 1.0)
@@ -1517,7 +1561,7 @@ class SopBotEngine:
                     atr14=float(row["atr14"]),
                     current_total_notional=cur_notional,
                     spec=spec,
-                    risk_per_trade=eff_risk_per_trade,
+                    risk_per_trade=cand_eff_risk,
                     max_single_notional_pct=float(cap_cfg.get("max_single_notional_pct", 0.35)),
                     max_total_leverage=eff_max_lev,
                     min_risk_ratio=float(cap_cfg.get("min_risk_ratio", 0.50)),
@@ -1531,9 +1575,15 @@ class SopBotEngine:
                     continue
 
                 if dry_run:
-                    opened.append(plan.__dict__)
+                    opened.append({
+                        **plan.__dict__,
+                        "sector": cand_sec,
+                        "target_risk_pct": round(cand_eff_risk * 100.0, 4),
+                        "risk_tag": risk_meta["tag"],
+                    })
                     cur_notional += plan.target_notional
                     used_syms_open.add(sym)
+                    sector_open_counts[cand_sec] = same_sec_cnt + 1
                     tot_sat += 1
                     if eng == "A":
                         cnt_a += 1
@@ -1568,7 +1618,7 @@ class SopBotEngine:
                     if acc_post.available_balance < need_cash:
                         max_afford_notional = max(0.0, (acc_post.available_balance - 0.25) / (1.0 + retry_slip + 0.001))
                         clamped_qty = floor_to_step(min(plan.qty, max_afford_notional / ask1), spec.step_size)
-                        risk_cap_usd = eff_risk_per_trade * float(nav_st.effective_equity)
+                        risk_cap_usd = cand_eff_risk * float(nav_st.effective_equity)
                         clamped_risk = clamped_qty * max(0.0, ask1 - plan.initial_sl)
                         if clamped_qty < spec.min_qty or (clamped_qty * ask1) < spec.min_notional or (risk_cap_usd > 0 and clamped_risk < 0.25 * risk_cap_usd):
                             msg_skip = f"可用资金 {acc_post.available_balance:.2f}U 不足且底仓腾挪后仍无法满足最小下单/风控额"
@@ -1594,7 +1644,7 @@ class SopBotEngine:
                     sl_working_type=str(exe_cfg.get("sl_working_type", "CONTRACT_PRICE")),
                     sl_price_protect=bool(exe_cfg.get("sl_price_protect", True)),
                 )
-                self.db.log_audit("OPEN", sym, plan.__dict__, res.__dict__)
+                self.db.log_audit("OPEN", sym, {**plan.__dict__, "sector": cand_sec, "risk_meta": risk_meta}, res.__dict__)
                 if res.success:
                     tp_px = (
                         res.avg_price + float(self.strategy_cfg.get("pull_tp_r", 2.5)) * (res.avg_price - plan.initial_sl)
@@ -1632,6 +1682,7 @@ class SopBotEngine:
                     )
                     cur_notional += res.filled_qty * res.avg_price
                     used_syms_open.add(sym)
+                    sector_open_counts[cand_sec] = same_sec_cnt + 1
                     tot_sat += 1
                     if eng == "A":
                         cnt_a += 1
@@ -1639,7 +1690,15 @@ class SopBotEngine:
                         cnt_b += 1
                     else:
                         cnt_c += 1
-                    opened.append({"symbol": sym, "engine": eng, "qty": res.filled_qty, "avg_price": res.avg_price})
+                    opened.append({
+                        "symbol": sym,
+                        "engine": eng,
+                        "qty": res.filled_qty,
+                        "avg_price": res.avg_price,
+                        "sector": cand_sec,
+                        "target_risk_pct": round(cand_eff_risk * 100.0, 4),
+                        "risk_tag": risk_meta["tag"],
+                    })
                 else:
                     self.db.update_pending_signal_status(sig_id, "FAILED", res.message)
                     skipped.append({"symbol": sym, "reason": res.message})
@@ -1684,8 +1743,9 @@ class SopBotEngine:
                         f"  • 🔄 [QQQ腾挪] 卖出 {cs['qty']:.4f} 股 @ {cs['avg_price']:.2f} ({html.escape(str(cs.get('reason', '')))})"
                     )
                 for o_item in opened:
+                    r_note = f" [风险{o_item['target_risk_pct']:.2f}%·{o_item['risk_tag']}]" if o_item.get("risk_tag") else ""
                     open_lines.append(
-                        f"  • ✅ [{o_item['engine']}开仓] {o_item['symbol']} 数量={o_item['qty']} 均价={o_item['avg_price']:.2f}"
+                        f"  • ✅ [{o_item['engine']}开仓] {o_item['symbol']} 数量={o_item['qty']} 均价={o_item['avg_price']:.2f}{r_note}"
                     )
                 if has_core_rebal_fill and core_rebal_res:
                     act_lbl = "扫入买入" if core_rebal_res["action"] == "BUY" else "再平衡卖出"
@@ -1974,10 +2034,21 @@ class SopBotEngine:
             open_pos = self._sync_tracked_positions_to_broker()
             acc = self.broker.get_account_snapshot()
             nav_st = self._sync_nav_status(notify_flows=False)
-            _, _, throttle_lbl = self._resolve_risk_throttle(nav_st)
+            r_mult, _, throttle_lbl = self._resolve_risk_throttle(nav_st)
             breaker_pct = self._max_dd_breaker_pct()
-            cap = float(self.settings.get("capital", {}).get("capital_cap_usdt", 0.0))
+            cap_cfg_st = self.settings.get("capital") or {}
+            cap = float(cap_cfg_st.get("capital_cap_usdt", 0.0))
             cap_lbl = "全额自动复利" if cap <= 0 else f"封顶 {cap:.0f}U"
+            base_r_st = float(cap_cfg_st.get("risk_per_trade", 0.015))
+            dyn_cfg_st = cap_cfg_st.get("dynamic_sizing")
+            r_lo, _ = resolve_us_entry_risk(base_r_st, r_mult, 0.05, 0, dyn_cfg_st)
+            r_mid, _ = resolve_us_entry_risk(base_r_st, r_mult, 0.20, 0, dyn_cfg_st)
+            r_hi, hi_meta = resolve_us_entry_risk(base_r_st, r_mult, 0.35, 0, dyn_cfg_st)
+            dyn_txt = (
+                f"RS三档 {r_lo*100:.2f}%/{r_mid*100:.2f}%/{r_hi*100:.2f}% · 同业1.00x/0.80x/0.60x"
+                if hi_meta.get("enabled")
+                else f"固定 {r_mid*100:.2f}%"
+            )
             sat_cnt = sum(1 for p in open_pos.values() if p.engine != "CORE")
             core_pos = open_pos.get(self._core_symbol())
             core_txt = f"{core_pos.qty:.4f} 股 (约 {core_pos.qty * core_pos.entry_price:.1f}U)" if (core_pos and core_pos.engine == "CORE") else "空仓"
@@ -1998,6 +2069,7 @@ class SopBotEngine:
                 f"账户总资产: <b>{acc.total_margin_balance:.2f}U</b>{val_note} | 定仓口径: {cap_lbl}\n"
                 f"单位净值 NAV: <b>{nav_st.nav:.4f}</b> (高点 {nav_st.peak_nav:.4f} | 真实回撤 {nav_st.dd_pct*100:.2f}% / 熔断 {breaker_pct*100:.0f}%)\n"
                 f"风控档位(H1): <b>{throttle_lbl}</b>\n"
+                f"动态定仓(U1/U4): <b>{dyn_txt}</b>\n"
                 f"累计净投入本金: {nav_st.net_principal:.2f}U | 累计策略盈亏: <b>{nav_st.cum_strategy_pnl:+.2f}U</b>\n"
                 f"卫星持仓: {sat_cnt} 槽 | 核卫底仓({self._core_symbol()}): {core_txt}\n"
                 f"名义总仓位: {acc.total_notional:.1f}U\n"

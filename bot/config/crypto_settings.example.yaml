@@ -41,6 +41,15 @@ capital:
     tier1_risk_mult: 0.65
     tier2_risk_mult: 0.35
     probation_risk_mult: 0.50
+  # 方案 2 洁净室认证动态定仓（C1_BTCVOL_HIGH + C3_SHORT_RISK_085，不含 C2 保本，零改动信号/止损/TV预警）
+  # 设 enabled: false 可一键退回纯固定 1.43% 定仓基线
+  dynamic_sizing:
+    enabled: true
+    # C1_BTCVOL_HIGH: 严格因果已收盘 UTC 日线 BTC ATR14/Close > 6.0% 时，新开仓风险乘 0.70x（5 年触 40% 熔断概率由 5.27% 砍半至 2.60%）
+    btc_atr_high_thr: 0.060
+    btc_vol_risk_mult: 0.70
+    # C3_SHORT_RISK_085: 做空单笔风险乘 0.85x（做多保持 1.00x）
+    short_risk_mult: 0.85
   min_risk_ratio: 0.50
   max_risk_ratio: 1.35
 

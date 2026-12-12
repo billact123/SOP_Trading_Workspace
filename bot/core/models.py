@@ -31,6 +31,7 @@ class SymbolConfig:
     stooq: str
     cn_name: str
     category: str  # tech_us | nontech_us | etf_pos
+    sector: str = ""
 
 
 @dataclass

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from decimal import Decimal, ROUND_DOWN
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from bot.core.models import ContractSpec, OrderPlan, PositionRecord, SignalCandidate
 
@@ -249,3 +249,188 @@ def compute_dd_throttle_multipliers(
         risk_mult = min(risk_mult, prob_m)
         label = f"{label}+重启试运行(<={prob_m:.2f}x)"
     return risk_mult, core_cap, label
+
+
+DEFAULT_US_SECTOR_MAP: Dict[str, str] = {
+    "NVDA": "半导体与AI算力",
+    "AVGO": "半导体与AI算力",
+    "TSM": "半导体与AI算力",
+    "AMD": "半导体与AI算力",
+    "QCOM": "半导体与AI算力",
+    "INTC": "半导体与AI算力",
+    "ARM": "半导体与AI算力",
+    "MU": "半导体与AI算力",
+    "MRVL": "半导体与AI算力",
+    "DELL": "半导体与AI算力",
+    "ANET": "半导体与AI算力",
+    "VRT": "半导体与AI算力",
+    "ASML": "半导体与AI算力",
+    "AMAT": "半导体与AI算力",
+    "KLAC": "半导体与AI算力",
+    "LRCX": "半导体与AI算力",
+    "AAPL": "大型科技与云计算",
+    "MSFT": "大型科技与云计算",
+    "AMZN": "大型科技与云计算",
+    "GOOGL": "大型科技与云计算",
+    "META": "大型科技与云计算",
+    "ORCL": "大型科技与云计算",
+    "IBM": "大型科技与云计算",
+    "PLTR": "软件与网络安全",
+    "CRWD": "软件与网络安全",
+    "PANW": "软件与网络安全",
+    "NET": "软件与网络安全",
+    "NOW": "软件与网络安全",
+    "SNOW": "软件与网络安全",
+    "DDOG": "软件与网络安全",
+    "ADBE": "软件与网络安全",
+    "CRM": "软件与网络安全",
+    "APP": "软件与网络安全",
+    "TSLA": "消费与零售",
+    "BABA": "消费与零售",
+    "WMT": "消费与零售",
+    "COST": "消费与零售",
+    "PDD": "消费与零售",
+    "CCL": "消费与零售",
+    "UBER": "消费与零售",
+    "SHOP": "消费与零售",
+    "NKE": "消费与零售",
+    "HD": "消费与零售",
+    "MCD": "消费与零售",
+    "SBUX": "消费与零售",
+    "NFLX": "通信与媒体",
+    "SPOT": "通信与媒体",
+    "DIS": "通信与媒体",
+    "LLY": "医药与医疗",
+    "MRNA": "医药与医疗",
+    "UNH": "医药与医疗",
+    "NVO": "医药与医疗",
+    "JNJ": "医药与医疗",
+    "ABBV": "医药与医疗",
+    "MRK": "医药与医疗",
+    "JPM": "金融与投行",
+    "GS": "金融与投行",
+    "BRK-B": "金融与投行",
+    "RKT": "金融与投行",
+    "V": "金融与投行",
+    "MA": "金融与投行",
+    "COIN": "金融与投行",
+    "HOOD": "金融与投行",
+    "MSTR": "金融与投行",
+    "XOM": "工业与能源电力",
+    "CAT": "工业与能源电力",
+    "CEG": "工业与能源电力",
+    "VST": "工业与能源电力",
+    "GEV": "工业与能源电力",
+    "LMT": "工业与能源电力",
+    "RTX": "工业与能源电力",
+    "BA": "工业与能源电力",
+    "QQQ": "正向指数ETF",
+    "SPY": "正向指数ETF",
+    "IWM": "正向指数ETF",
+    "SMH": "正向指数ETF",
+    "SOXL": "正向指数ETF",
+    "TQQQ": "正向指数ETF",
+}
+
+
+def resolve_symbol_sector(symbol: str, yahoo: str = "", explicit_sector: str = "") -> str:
+    """解析美股标的所属行业；未登记标的返回独立隔离键 UNMAPPED:<TICKER>，杜绝混入公共“其他”桶误降权。"""
+    exp = str(explicit_sector or "").strip()
+    if exp and exp not in ("其他", "UNKNOWN", "UNMAPPED"):
+        return exp
+    yh = str(yahoo or "").strip().upper()
+    if yh and yh in DEFAULT_US_SECTOR_MAP:
+        return DEFAULT_US_SECTOR_MAP[yh]
+    sym_u = str(symbol or "").strip().upper()
+    base = sym_u[:-4] if (sym_u.endswith("USDT") or sym_u.endswith("USDC")) else sym_u
+    if base in DEFAULT_US_SECTOR_MAP:
+        return DEFAULT_US_SECTOR_MAP[base]
+    alt = base.replace(".", "-")
+    if alt in DEFAULT_US_SECTOR_MAP:
+        return DEFAULT_US_SECTOR_MAP[alt]
+    return f"UNMAPPED:{base or sym_u}"
+
+
+def resolve_us_entry_risk(
+    base_risk: float,
+    throttle_mult: float,
+    rs63: float,
+    same_sector_open_count: int,
+    sizing_cfg: Optional[Dict[str, Any]] = None,
+) -> Tuple[float, Dict[str, Any]]:
+    """方案 2（美股线 U1_SECSCALE_80 + U4_RS_TILT_MILD）：仅缩放新开卫星单笔风险，不改信号/止损/宏观护盾。
+
+    - U4_RS_TILT_MILD: 按入场 RS63 超额温和倾斜基础风险（基准 1.50% 下：>=+30% -> 1.75%，+10%~+30% -> 1.50%，<+10% -> 1.20%；若用户自定义 base_risk != 0.015，按 base_risk/0.015 等比缩放）；
+    - U1_SECSCALE_80: 同行业已持仓槽位阶梯降权（第 1 槽 1.00x、第 2 槽 0.80x、第 3+ 槽 0.60x）；
+    - 与 H1_US 回撤降档及熔断重启 50% 试运行期 throttle_mult 叠乘，并强制施加 <= max_single_risk * throttle_mult 硬上限护栏。
+    """
+    cfg = sizing_cfg if isinstance(sizing_cfg, dict) else {}
+    enabled = cfg.get("enabled", True) is not False
+
+    sec_cfg = cfg.get("sector_scaling") if isinstance(cfg.get("sector_scaling"), dict) else {}
+    tilt_cfg = cfg.get("rs_risk_tilt") if isinstance(cfg.get("rs_risk_tilt"), dict) else {}
+    sec_enabled = enabled and (sec_cfg.get("enabled", True) is not False)
+    tilt_enabled = enabled and (tilt_cfg.get("enabled", True) is not False)
+
+    raw_scales = sec_cfg.get("scales") or [1.00, 0.80, 0.60]
+    scales = [float(x) for x in raw_scales] if len(raw_scales) >= 1 else [1.0]
+    cnt = max(0, int(same_sector_open_count))
+    sec_mult = scales[min(cnt, len(scales) - 1)] if sec_enabled else 1.0
+
+    hi_thr = float(tilt_cfg.get("rs_hi_thr", 0.30))
+    lo_thr = float(tilt_cfg.get("rs_lo_thr", 0.10))
+    ref_base = 0.015
+    scale_ratio = (float(base_risk) / ref_base) if float(base_risk) > 0 else 0.0
+    hi_risk = float(tilt_cfg.get("hi_risk", 0.0175)) * scale_ratio
+    mid_risk = float(tilt_cfg.get("mid_risk", 0.0150)) * scale_ratio
+    lo_risk = float(tilt_cfg.get("lo_risk", 0.0120)) * scale_ratio
+
+    rs_val = 0.0 if (rs63 is None or math.isnan(float(rs63))) else float(rs63)
+    if not tilt_enabled:
+        tilted_base = max(0.0, float(base_risk))
+        tilt_tier = "FLAT"
+    elif rs_val >= hi_thr - 1e-12:
+        tilted_base = hi_risk
+        tilt_tier = "RS>=30%"
+    elif rs_val < lo_thr - 1e-12:
+        tilted_base = lo_risk
+        tilt_tier = "RS<10%"
+    else:
+        tilted_base = mid_risk
+        tilt_tier = "RS10-30%"
+
+    raw_cap_base = (
+        float(cfg.get("max_single_risk_pct", 0.0175)) * scale_ratio
+        if tilt_enabled
+        else max(0.0, float(base_risk))
+    )
+    hard_cap = max(0.0, min(raw_cap_base * float(throttle_mult), raw_cap_base))
+    raw_eff = max(0.0, tilted_base * sec_mult * float(throttle_mult))
+    eff_risk = (
+        min(raw_eff, hard_cap)
+        if (sec_enabled or tilt_enabled)
+        else max(0.0, float(base_risk) * float(throttle_mult))
+    )
+
+    tags: List[str] = []
+    if tilt_enabled:
+        tags.append(f"{tilt_tier}({tilted_base*100:.2f}%)")
+    if sec_enabled and cnt > 0:
+        tags.append(f"同业#{cnt+1}槽({sec_mult:.2f}x)")
+    if float(throttle_mult) < 0.999:
+        tags.append(f"H1({float(throttle_mult):.2f}x)")
+
+    return eff_risk, {
+        "enabled": bool(sec_enabled or tilt_enabled),
+        "base_risk": float(base_risk),
+        "tilted_base_risk": round(tilted_base, 8),
+        "tilt_tier": tilt_tier,
+        "rs63": round(rs_val, 6),
+        "same_sector_open_count": cnt,
+        "sector_slot_index": cnt + 1,
+        "sector_mult": sec_mult,
+        "throttle_mult": float(throttle_mult),
+        "hard_cap_risk": round(hard_cap, 8),
+        "effective_risk": round(eff_risk, 8),
+        "tag": "·".join(tags) if tags else f"标准({eff_risk*100:.2f}%)",
+    }

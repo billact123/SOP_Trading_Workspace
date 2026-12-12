@@ -40,6 +40,22 @@ capital:
     tier1_core_cap: 0.75
     tier2_core_cap: 0.50
     probation_risk_mult: 0.50
+  # 方案 2 洁净室认证动态定仓（仅缩放新开卫星单笔风险，零改动信号/止损/TV预警；设 enabled: false 一键退回固定 1.50%）
+  dynamic_sizing:
+    enabled: true
+    max_single_risk_pct: 0.0175
+    # U1_SECSCALE_80：同行业已持仓卫星阶梯降权（第 1 槽 1.00x / 第 2 槽 0.80x / 第 3+ 槽 0.60x，开盘实证成交后动态计槽）
+    sector_scaling:
+      enabled: true
+      scales: [1.00, 0.80, 0.60]
+    # U4_RS_TILT_MILD：按入场 RS63 超额温和倾斜基础风险（>=+30% -> 1.75%，+10%~+30% -> 1.50%，<+10% -> 1.20%）
+    rs_risk_tilt:
+      enabled: true
+      rs_hi_thr: 0.30
+      rs_lo_thr: 0.10
+      hi_risk: 0.0175
+      mid_risk: 0.0150
+      lo_risk: 0.0120
   # 小资金防精度畸变保护区间 (实际单笔风险占 1R 的允许比例)
   min_risk_ratio: 0.50
   max_risk_ratio: 1.35

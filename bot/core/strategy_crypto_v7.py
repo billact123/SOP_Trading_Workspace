@@ -15,7 +15,7 @@ import bisect
 import math
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from bot.core.models import ContractSpec, OrderPlan, PositionRecord, SignalCandidate, TrailingUpdatePlan
 from bot.core.portfolio import floor_to_step
@@ -49,6 +49,8 @@ class CryptoEvalResult:
     raw_signal_symbols: List[str] = field(default_factory=list)
     diagnostics: Dict[str, str] = field(default_factory=dict)
     peak_updates: Dict[str, float] = field(default_factory=dict)
+    btc_daily_atr_pct: float = math.nan
+    btc_daily_date: str = ""
 
 
 def make_bar_4h(open_ms: int, close_ms: int, o: float, h: float, l: float, c: float, v: float) -> Bar4H:
@@ -375,6 +377,7 @@ class StrategyCryptoV7:
             raise ValueError(f"基准 {benchmark_symbol} 4H K 线不足 ({len(btc_bars)} < 210)")
         btc_1d = aggregate_utc_daily(btc_bars)
         latest_bar = btc_bars[-1]
+        btc_atrp, btc_d_str = compute_causal_btc_daily_atr_pct(btc_1d, latest_bar.utc_key)
         bar_open_ms = latest_bar.open_time_ms
         next_open_ms = bar_open_ms + 4 * 3600 * 1000
         next_is_wknd = datetime.fromtimestamp(next_open_ms / 1000.0, tz=timezone.utc).weekday() >= 5
@@ -385,6 +388,8 @@ class StrategyCryptoV7:
             bar_open_ms=bar_open_ms,
             bar_time_utc=bar_time_utc,
             is_weekend_blocked=wknd_blocked,
+            btc_daily_atr_pct=btc_atrp,
+            btc_daily_date=btc_d_str,
         )
         last_sig_map = last_signal_open_ms or {}
         four_h_ms = 4 * 3600 * 1000
@@ -526,6 +531,85 @@ class StrategyCryptoV7:
         # P1-4: 保留完整已排序候选队列，由执行层在价差/止损距/算仓校验通过后按 rem_slots 动态填满
         res.new_candidates = [c for _, c in raw_cands] if rem_slots > 0 else []
         return res
+
+
+def compute_causal_btc_daily_atr_pct(btc_1d: List[Bar4H], bar_utc_key: int) -> Tuple[float, str]:
+    """严格因果计算最近一根已完全收盘 UTC 日线（utc_key < bar_utc_key）的 BTC ATR14 / Close。"""
+    if not btc_1d:
+        return math.nan, ""
+    atr14 = _atr(btc_1d, 14)
+    closed_idx = -1
+    for idx, dbar in enumerate(btc_1d):
+        if dbar.utc_key < bar_utc_key:
+            closed_idx = idx
+        else:
+            break
+    if closed_idx < 0:
+        return math.nan, ""
+    a_val = atr14[closed_idx]
+    c_val = btc_1d[closed_idx].close
+    if math.isnan(a_val) or c_val <= 0.0:
+        return math.nan, btc_1d[closed_idx].date_str
+    return a_val / c_val, btc_1d[closed_idx].date_str
+
+
+def resolve_crypto_entry_risk(
+    base_risk: float,
+    throttle_mult: float,
+    direction: int,
+    btc_daily_atr_pct: float,
+    sizing_cfg: Optional[Dict[str, Any]] = None,
+) -> Tuple[float, Dict[str, Any]]:
+    """方案 2（加密线 C1_BTCVOL_HIGH + C3_SHORT_RISK_085）：仅缩放新开仓单笔风险，不改信号/止损/止盈。
+
+    - C1_BTCVOL_HIGH: 严格因果已收盘 UTC 日线 BTC ATR14/Close > 6.0% 时，新开仓风险乘 0.70x；
+    - C3_SHORT_RISK_085: 空头单笔风险乘 0.85x（多头保持 1.00x）；
+    - 与 H1a 回撤降档及熔断重启 50% 试运行期 throttle_mult 叠乘，并受 base_risk * throttle_mult 硬上限约束。
+    """
+    cfg = sizing_cfg if isinstance(sizing_cfg, dict) else {}
+    enabled = cfg.get("enabled", True) is not False
+    d = 1 if direction >= 0 else -1
+    btc_thr = float(cfg.get("btc_atr_high_thr", 0.060))
+    btc_mult_cfg = float(cfg.get("btc_vol_risk_mult", 0.70))
+    short_mult_cfg = float(cfg.get("short_risk_mult", 0.85))
+
+    vol_mult = 1.0
+    side_mult = 1.0
+    c1_triggered = False
+    c3_triggered = False
+    tags: List[str] = []
+
+    if enabled:
+        if (
+            btc_thr > 0.0
+            and not math.isnan(btc_daily_atr_pct)
+            and btc_daily_atr_pct > btc_thr
+        ):
+            vol_mult = btc_mult_cfg
+            c1_triggered = True
+            tags.append(f"BTC高波{vol_mult:.2f}x")
+        if d == -1 and abs(short_mult_cfg - 1.0) > 1e-9:
+            side_mult = short_mult_cfg
+            c3_triggered = True
+            tags.append(f"空头{side_mult:.2f}x")
+
+    max_cap = max(0.0, float(base_risk) * float(throttle_mult))
+    raw_eff = max(0.0, float(base_risk) * float(throttle_mult) * vol_mult * side_mult)
+    eff_risk = min(raw_eff, max_cap) if enabled else max_cap
+    return eff_risk, {
+        "enabled": enabled,
+        "base_risk": float(base_risk),
+        "throttle_mult": float(throttle_mult),
+        "vol_mult": vol_mult,
+        "side_mult": side_mult,
+        "combined_scheme2_mult": round(vol_mult * side_mult, 6),
+        "c1_triggered": c1_triggered,
+        "c3_triggered": c3_triggered,
+        "btc_daily_atr_pct": None if math.isnan(btc_daily_atr_pct) else round(float(btc_daily_atr_pct), 6),
+        "btc_atr_high_thr": btc_thr,
+        "effective_risk": round(eff_risk, 8),
+        "tag": "·".join(tags) if tags else "标准1.00x",
+    }
 
 
 def compute_crypto_order_plan(

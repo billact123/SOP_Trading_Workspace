@@ -15,41 +15,41 @@ macro:
 
 symbols:
   # --- 核心科技正股 (18) ---
-  - { symbol: "NVDAUSDT", yahoo: "NVDA", stooq: "nvda.us", cn_name: "英伟达", category: "tech_us" }
-  - { symbol: "AAPLUSDT", yahoo: "AAPL", stooq: "aapl.us", cn_name: "苹果", category: "tech_us" }
-  - { symbol: "MSFTUSDT", yahoo: "MSFT", stooq: "msft.us", cn_name: "微软", category: "tech_us" }
-  - { symbol: "AMZNUSDT", yahoo: "AMZN", stooq: "amzn.us", cn_name: "亚马逊", category: "tech_us" }
-  - { symbol: "GOOGLUSDT", yahoo: "GOOGL", stooq: "googl.us", cn_name: "谷歌A", category: "tech_us" }
-  - { symbol: "METAUSDT", yahoo: "META", stooq: "meta.us", cn_name: "Meta平台", category: "tech_us" }
-  - { symbol: "AVGOUSDT", yahoo: "AVGO", stooq: "avgo.us", cn_name: "博通", category: "tech_us" }
-  - { symbol: "TSLAUSDT", yahoo: "TSLA", stooq: "tsla.us", cn_name: "特斯拉", category: "tech_us" }
-  - { symbol: "TSMUSDT", yahoo: "TSM", stooq: "tsm.us", cn_name: "台积电", category: "tech_us" }
-  - { symbol: "CRWDUSDT", yahoo: "CRWD", stooq: "crwd.us", cn_name: "CrowdStrike", category: "tech_us" }
-  - { symbol: "PDDUSDT", yahoo: "PDD", stooq: "pdd.us", cn_name: "拼多多", category: "tech_us" }
-  - { symbol: "PLTRUSDT", yahoo: "PLTR", stooq: "pltr.us", cn_name: "Palantir", category: "tech_us" }
-  - { symbol: "AMDUSDT", yahoo: "AMD", stooq: "amd.us", cn_name: "AMD", category: "tech_us" }
-  - { symbol: "QCOMUSDT", yahoo: "QCOM", stooq: "qcom.us", cn_name: "高通", category: "tech_us" }
-  - { symbol: "ARMUSDT", yahoo: "ARM", stooq: "arm.us", cn_name: "Arm控股", category: "tech_us" }
-  - { symbol: "MUUSDT", yahoo: "MU", stooq: "mu.us", cn_name: "美光科技", category: "tech_us" }
-  - { symbol: "DELLUSDT", yahoo: "DELL", stooq: "dell.us", cn_name: "戴尔科技", category: "tech_us" }
-  - { symbol: "MRVLUSDT", yahoo: "MRVL", stooq: "mrvl.us", cn_name: "迈威尔科技", category: "tech_us" }
+  - { symbol: "NVDAUSDT", yahoo: "NVDA", stooq: "nvda.us", cn_name: "英伟达", category: "tech_us", sector: "半导体与AI算力" }
+  - { symbol: "AAPLUSDT", yahoo: "AAPL", stooq: "aapl.us", cn_name: "苹果", category: "tech_us", sector: "大型科技与云计算" }
+  - { symbol: "MSFTUSDT", yahoo: "MSFT", stooq: "msft.us", cn_name: "微软", category: "tech_us", sector: "大型科技与云计算" }
+  - { symbol: "AMZNUSDT", yahoo: "AMZN", stooq: "amzn.us", cn_name: "亚马逊", category: "tech_us", sector: "大型科技与云计算" }
+  - { symbol: "GOOGLUSDT", yahoo: "GOOGL", stooq: "googl.us", cn_name: "谷歌A", category: "tech_us", sector: "大型科技与云计算" }
+  - { symbol: "METAUSDT", yahoo: "META", stooq: "meta.us", cn_name: "Meta平台", category: "tech_us", sector: "大型科技与云计算" }
+  - { symbol: "AVGOUSDT", yahoo: "AVGO", stooq: "avgo.us", cn_name: "博通", category: "tech_us", sector: "半导体与AI算力" }
+  - { symbol: "TSLAUSDT", yahoo: "TSLA", stooq: "tsla.us", cn_name: "特斯拉", category: "tech_us", sector: "消费与零售" }
+  - { symbol: "TSMUSDT", yahoo: "TSM", stooq: "tsm.us", cn_name: "台积电", category: "tech_us", sector: "半导体与AI算力" }
+  - { symbol: "CRWDUSDT", yahoo: "CRWD", stooq: "crwd.us", cn_name: "CrowdStrike", category: "tech_us", sector: "软件与网络安全" }
+  - { symbol: "PDDUSDT", yahoo: "PDD", stooq: "pdd.us", cn_name: "拼多多", category: "tech_us", sector: "消费与零售" }
+  - { symbol: "PLTRUSDT", yahoo: "PLTR", stooq: "pltr.us", cn_name: "Palantir", category: "tech_us", sector: "软件与网络安全" }
+  - { symbol: "AMDUSDT", yahoo: "AMD", stooq: "amd.us", cn_name: "AMD", category: "tech_us", sector: "半导体与AI算力" }
+  - { symbol: "QCOMUSDT", yahoo: "QCOM", stooq: "qcom.us", cn_name: "高通", category: "tech_us", sector: "半导体与AI算力" }
+  - { symbol: "ARMUSDT", yahoo: "ARM", stooq: "arm.us", cn_name: "Arm控股", category: "tech_us", sector: "半导体与AI算力" }
+  - { symbol: "MUUSDT", yahoo: "MU", stooq: "mu.us", cn_name: "美光科技", category: "tech_us", sector: "半导体与AI算力" }
+  - { symbol: "DELLUSDT", yahoo: "DELL", stooq: "dell.us", cn_name: "戴尔科技", category: "tech_us", sector: "半导体与AI算力" }
+  - { symbol: "MRVLUSDT", yahoo: "MRVL", stooq: "mrvl.us", cn_name: "迈威尔科技", category: "tech_us", sector: "半导体与AI算力" }
 
   # --- 正向美股基金 (6) ---
-  - { symbol: "QQQUSDT", yahoo: "QQQ", stooq: "qqq.us", cn_name: "纳指100 ETF", category: "etf_pos" }
-  - { symbol: "SPYUSDT", yahoo: "SPY", stooq: "spy.us", cn_name: "标普500 ETF", category: "etf_pos" }
-  - { symbol: "IWMUSDT", yahoo: "IWM", stooq: "iwm.us", cn_name: "罗素2000 ETF", category: "etf_pos" }
-  - { symbol: "SMHUSDT", yahoo: "SMH", stooq: "smh.us", cn_name: "半导体 ETF", category: "etf_pos" }
-  - { symbol: "SOXLUSDT", yahoo: "SOXL", stooq: "soxl.us", cn_name: "三倍做多芯片", category: "etf_pos" }
-  - { symbol: "TQQQUSDT", yahoo: "TQQQ", stooq: "tqqq.us", cn_name: "三倍做多纳指", category: "etf_pos" }
+  - { symbol: "QQQUSDT", yahoo: "QQQ", stooq: "qqq.us", cn_name: "纳指100 ETF", category: "etf_pos", sector: "正向指数ETF" }
+  - { symbol: "SPYUSDT", yahoo: "SPY", stooq: "spy.us", cn_name: "标普500 ETF", category: "etf_pos", sector: "正向指数ETF" }
+  - { symbol: "IWMUSDT", yahoo: "IWM", stooq: "iwm.us", cn_name: "罗素2000 ETF", category: "etf_pos", sector: "正向指数ETF" }
+  - { symbol: "SMHUSDT", yahoo: "SMH", stooq: "smh.us", cn_name: "半导体 ETF", category: "etf_pos", sector: "正向指数ETF" }
+  - { symbol: "SOXLUSDT", yahoo: "SOXL", stooq: "soxl.us", cn_name: "三倍做多芯片", category: "etf_pos", sector: "正向指数ETF" }
+  - { symbol: "TQQQUSDT", yahoo: "TQQQ", stooq: "tqqq.us", cn_name: "三倍做多纳指", category: "etf_pos", sector: "正向指数ETF" }
 
   # --- 非科技龙头正股 (10) ---
-  - { symbol: "LLYUSDT", yahoo: "LLY", stooq: "lly.us", cn_name: "礼来", category: "nontech_us" }
-  - { symbol: "MRNAUSDT", yahoo: "MRNA", stooq: "mrna.us", cn_name: "Moderna", category: "nontech_us" }
-  - { symbol: "WMTUSDT", yahoo: "WMT", stooq: "wmt.us", cn_name: "沃尔玛", category: "nontech_us" }
-  - { symbol: "CCLUSDT", yahoo: "CCL", stooq: "ccl.us", cn_name: "嘉年华邮轮", category: "nontech_us" }
-  - { symbol: "JPMUSDT", yahoo: "JPM", stooq: "jpm.us", cn_name: "摩根大通", category: "nontech_us" }
-  - { symbol: "GSUSDT", yahoo: "GS", stooq: "gs.us", cn_name: "高盛", category: "nontech_us" }
-  - { symbol: "RKTUSDT", yahoo: "RKT", stooq: "rkt.us", cn_name: "Rocket Companies", category: "nontech_us" }
-  - { symbol: "XOMUSDT", yahoo: "XOM", stooq: "xom.us", cn_name: "埃克森美孚", category: "nontech_us" }
-  - { symbol: "CATUSDT", yahoo: "CAT", stooq: "cat.us", cn_name: "卡特彼勒", category: "nontech_us" }
-  - { symbol: "NFLXUSDT", yahoo: "NFLX", stooq: "nflx.us", cn_name: "奈飞", category: "nontech_us" }
+  - { symbol: "LLYUSDT", yahoo: "LLY", stooq: "lly.us", cn_name: "礼来", category: "nontech_us", sector: "医药与医疗" }
+  - { symbol: "MRNAUSDT", yahoo: "MRNA", stooq: "mrna.us", cn_name: "Moderna", category: "nontech_us", sector: "医药与医疗" }
+  - { symbol: "WMTUSDT", yahoo: "WMT", stooq: "wmt.us", cn_name: "沃尔玛", category: "nontech_us", sector: "消费与零售" }
+  - { symbol: "CCLUSDT", yahoo: "CCL", stooq: "ccl.us", cn_name: "嘉年华邮轮", category: "nontech_us", sector: "消费与零售" }
+  - { symbol: "JPMUSDT", yahoo: "JPM", stooq: "jpm.us", cn_name: "摩根大通", category: "nontech_us", sector: "金融与投行" }
+  - { symbol: "GSUSDT", yahoo: "GS", stooq: "gs.us", cn_name: "高盛", category: "nontech_us", sector: "金融与投行" }
+  - { symbol: "RKTUSDT", yahoo: "RKT", stooq: "rkt.us", cn_name: "Rocket Companies", category: "nontech_us", sector: "金融与投行" }
+  - { symbol: "XOMUSDT", yahoo: "XOM", stooq: "xom.us", cn_name: "埃克森美孚", category: "nontech_us", sector: "工业与能源电力" }
+  - { symbol: "CATUSDT", yahoo: "CAT", stooq: "cat.us", cn_name: "卡特彼勒", category: "nontech_us", sector: "工业与能源电力" }
+  - { symbol: "NFLXUSDT", yahoo: "NFLX", stooq: "nflx.us", cn_name: "奈飞", category: "nontech_us", sector: "通信与媒体" }

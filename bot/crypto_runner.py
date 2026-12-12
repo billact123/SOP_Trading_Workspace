@@ -17,6 +17,7 @@ import atexit
 import html
 import json
 import logging
+import math
 import os
 import secrets
 import sys
@@ -25,7 +26,7 @@ import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 import yaml
 from apscheduler.schedulers.blocking import BlockingScheduler
@@ -41,7 +42,13 @@ from bot.core.rebalance_monitor import (
     format_rebalance_card,
     read_latest_equity_from_db_with_status,
 )
-from bot.core.strategy_crypto_v7 import Bar4H, StrategyCryptoV7, compute_crypto_order_plan, make_bar_4h
+from bot.core.strategy_crypto_v7 import (
+    Bar4H,
+    StrategyCryptoV7,
+    compute_crypto_order_plan,
+    make_bar_4h,
+    resolve_crypto_entry_risk,
+)
 from bot.exchange.base import BrokerAdapter
 from bot.exchange.binance_futures import BinanceFuturesAdapter, SecurityViolation
 from bot.exchange.paper_broker import PaperBrokerAdapter
@@ -292,6 +299,31 @@ class CryptoBotEngine:
             default_c1=1.0,
             default_c2=1.0,
             probation_active=prob_active,
+        )
+
+    def _resolve_candidate_entry_risk(
+        self,
+        throttle_mult: float,
+        direction: int,
+        btc_daily_atr_pct: Optional[float] = None,
+    ) -> tuple[float, Dict[str, Any]]:
+        """方案 2（C1_BTCVOL_HIGH + C3_SHORT_RISK_085）：按因果已收盘 UTC 日线 BTC ATR% 与多空方向缩放单笔风险。"""
+        cap_cfg = self.settings.get("capital") or {}
+        base_risk = float(cap_cfg.get("risk_per_trade", 0.0143))
+        sizing_cfg = cap_cfg.get("dynamic_sizing")
+        atrp = btc_daily_atr_pct
+        if atrp is None:
+            raw_atrp = self.db.get_state("crypto_last_btc_1d_atrp", "")
+            try:
+                atrp = float(raw_atrp) if raw_atrp else math.nan
+            except Exception:
+                atrp = math.nan
+        return resolve_crypto_entry_risk(
+            base_risk=base_risk,
+            throttle_mult=throttle_mult,
+            direction=direction,
+            btc_daily_atr_pct=atrp if atrp is not None else math.nan,
+            sizing_cfg=sizing_cfg,
         )
 
     def _query_recent_exit_fill(self, sym: str, since_ms: int, direction: int, expected_qty: float):
@@ -757,6 +789,12 @@ class CryptoBotEngine:
             logger.info("4H 柱 %s (%s) 已处理过，跳过重复运行", bar_key, ev.bar_time_utc)
             return {"bar_time_utc": ev.bar_time_utc, "skipped_duplicate": True}
 
+        if not dry_run:
+            if not math.isnan(ev.btc_daily_atr_pct):
+                self.db.set_state("crypto_last_btc_1d_atrp", f"{ev.btc_daily_atr_pct:.8f}")
+            if ev.btc_daily_date:
+                self.db.set_state("crypto_last_btc_1d_date", ev.btc_daily_date)
+
         exe_cfg = self.settings.get("execution", {})
         cap_cfg = self.settings.get("capital", {})
         liq_cfg = self.settings.get("liquidity", {})
@@ -852,7 +890,6 @@ class CryptoBotEngine:
             cur_notional = acc.total_notional
             v6_tp_r = float(self.strategy_cfg.get("v6_tp_r", 1.15))
             risk_mult, _, throttle_lbl = self._resolve_risk_throttle(nav_st)
-            eff_risk_per_trade = float(cap_cfg.get("risk_per_trade", 0.0143)) * risk_mult
             rem_slots = max(0, self.strategy.max_slots - len(self.db.get_open_positions()))
             semi_pushed = 0
 
@@ -862,6 +899,9 @@ class CryptoBotEngine:
                 ):
                     break
                 try:
+                    cand_eff_risk, risk_meta = self._resolve_candidate_entry_risk(
+                        risk_mult, cand.direction, ev.btc_daily_atr_pct
+                    )
                     if hasattr(self.db, "expire_stale_pending_signals"):
                         timeout_min = int((self.settings.get("execution") or {}).get("semi_auto_timeout_minutes", 30))
                         self.db.expire_stale_pending_signals(timeout_min)
@@ -878,7 +918,7 @@ class CryptoBotEngine:
                                     d_lbl = "做多" if cand.direction == 1 else "做空"
                                     detail = (
                                         f"方向: {d_lbl} | 信号收盘 {cand.signal_close:.4f} | 初始止损 {cand.initial_sl:.4f}\n"
-                                        f"ATR%={cand.atr_pct:.2f}% | RS超额={cand.rs63*100:+.1f}% | {cand.reason}"
+                                        f"ATR%={cand.atr_pct:.2f}% | RS超额={cand.rs63*100:+.1f}% | 风险={cand_eff_risk*100:.2f}%({risk_meta['tag']}) | {cand.reason}"
                                     )
                                     self.notifier.send_semi_auto_approval(
                                         int(p["id"]), cand.symbol, cand.cn_name, cand.engine, detail
@@ -913,7 +953,7 @@ class CryptoBotEngine:
                         atr14=cand.atr14,
                         current_total_notional=cur_notional,
                         spec=spec,
-                        risk_per_trade=eff_risk_per_trade,
+                        risk_per_trade=cand_eff_risk,
                         max_single_notional_pct=float(cap_cfg.get("max_single_notional_pct", 0.714)),
                         max_total_leverage=float(cap_cfg.get("max_total_leverage", 3.0)),
                         min_risk_ratio=float(cap_cfg.get("min_risk_ratio", 0.50)),
@@ -926,7 +966,7 @@ class CryptoBotEngine:
                         continue
 
                     if dry_run:
-                        opened.append(plan.__dict__)
+                        opened.append({**plan.__dict__, "target_risk_pct": round(cand_eff_risk * 100.0, 4), "risk_tag": risk_meta["tag"]})
                         cur_notional += plan.target_notional
                         continue
 
@@ -948,7 +988,7 @@ class CryptoBotEngine:
                         sl_price_protect=bool(exe_cfg.get("sl_price_protect", True)),
                         direction=cand.direction,
                     )
-                    self.db.log_audit("CRYPTO_OPEN", cand.symbol, plan.__dict__, res.__dict__)
+                    self.db.log_audit("CRYPTO_OPEN", cand.symbol, {**plan.__dict__, "risk_meta": risk_meta}, res.__dict__)
                     if res.success:
                         sd_real = abs(res.avg_price - plan.initial_sl)
                         tp_px = (
@@ -982,6 +1022,7 @@ class CryptoBotEngine:
                         opened.append({
                             "symbol": cand.symbol, "engine": cand.engine, "direction": cand.direction,
                             "qty": res.filled_qty, "avg_price": res.avg_price, "sl": plan.initial_sl, "tp": tp_px,
+                            "target_risk_pct": round(cand_eff_risk * 100.0, 4), "risk_tag": risk_meta["tag"],
                         })
                     else:
                         skipped.append({"symbol": cand.symbol, "reason": res.message})
@@ -1032,7 +1073,8 @@ class CryptoBotEngine:
                 for op in opened:
                     d_lbl = "做多" if op["direction"] == 1 else "做空"
                     tp_s = f" 盈={op['tp']:.4f}" if op.get("tp") else " (3.5ATR追踪)"
-                    lines.append(f"  • ✅ [{op['engine']} {d_lbl}] {op['symbol']} 量={op['qty']} 价={op['avg_price']:.4f} 损={op['sl']:.4f}{tp_s}")
+                    r_s = f" [风险{op['target_risk_pct']:.2f}%·{op['risk_tag']}]" if op.get("risk_tag") else ""
+                    lines.append(f"  • ✅ [{op['engine']} {d_lbl}] {op['symbol']} 量={op['qty']} 价={op['avg_price']:.4f} 损={op['sl']:.4f}{tp_s}{r_s}")
                 for sk in skipped:
                     lines.append(f"  • ⏭️ [跳过] {sk['symbol']}: {html.escape(str(sk['reason']))}")
                 self.notifier.send_message("\n".join(lines))
@@ -1173,6 +1215,7 @@ class CryptoBotEngine:
             acc = self.broker.get_account_snapshot()
             nav_st = self._sync_nav_status(notify_flows=False)
             risk_mult, _, _ = self._resolve_risk_throttle(nav_st)
+            cand_eff_risk, risk_meta = self._resolve_candidate_entry_risk(risk_mult, direction)
             cap_cfg = self.settings.get("capital", {})
             exe_cfg = self.settings.get("execution", {})
             entry_est = ask1 if direction == 1 else bid1
@@ -1182,7 +1225,7 @@ class CryptoBotEngine:
                 symbol=sym, engine=eng, direction=direction, entry_est=entry_est,
                 initial_sl=initial_sl, atr14=atr14, current_total_notional=acc.total_notional,
                 spec=spec,
-                risk_per_trade=float(cap_cfg.get("risk_per_trade", 0.0143)) * risk_mult,
+                risk_per_trade=cand_eff_risk,
                 max_single_notional_pct=float(cap_cfg.get("max_single_notional_pct", 0.714)),
                 max_total_leverage=float(cap_cfg.get("max_total_leverage", 3.0)),
                 min_risk_ratio=float(cap_cfg.get("min_risk_ratio", 0.50)),
@@ -1205,7 +1248,7 @@ class CryptoBotEngine:
                 sl_price_protect=bool(exe_cfg.get("sl_price_protect", True)),
                 direction=direction,
             )
-            self.db.log_audit("CRYPTO_SEMI_AUTO_OPEN", sym, plan.__dict__, res.__dict__)
+            self.db.log_audit("CRYPTO_SEMI_AUTO_OPEN", sym, {**plan.__dict__, "risk_meta": risk_meta}, res.__dict__)
             today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
             if res.success:
                 sd_real = abs(res.avg_price - plan.initial_sl)
@@ -1223,7 +1266,10 @@ class CryptoBotEngine:
                     res.avg_price * res.filled_qty * 0.0005, f"半自动审批开仓({self.mode})",
                 )
                 self.db.update_pending_signal_status(sig_id, "EXECUTED", f"成交@{res.avg_price:.4f}")
-                return f"✅ 已执行 [{eng} {'做多' if direction == 1 else '做空'}] {sym} 量={res.filled_qty} 均价={res.avg_price:.4f} 损={plan.initial_sl:.4f}"
+                return (
+                    f"✅ 已执行 [{eng} {'做多' if direction == 1 else '做空'}] {sym} 量={res.filled_qty} "
+                    f"均价={res.avg_price:.4f} 损={plan.initial_sl:.4f} [风险{cand_eff_risk*100:.2f}%·{risk_meta['tag']}]"
+                )
             if res.action == "OPEN_NAKED_EMERGENCY_FAILED" and res.filled_qty > 0:
                 self.db.open_new_position(
                     PositionRecord(
@@ -1385,6 +1431,12 @@ class CryptoBotEngine:
             cap = float(self.settings.get("capital", {}).get("capital_cap_usdt", 0.0))
             cap_lbl = "全额自动复利" if cap <= 0 else f"封顶 {cap:.0f}U"
             base_risk = float(self.settings["capital"].get("risk_per_trade", 0.0143))
+            long_eff, long_meta = self._resolve_candidate_entry_risk(risk_mult, 1)
+            short_eff, _ = self._resolve_candidate_entry_risk(risk_mult, -1)
+            atrp_val = long_meta.get("btc_daily_atr_pct")
+            atrp_date = self.db.get_state("crypto_last_btc_1d_date", "")
+            atrp_txt = f"{atrp_val*100:.2f}% ({atrp_date})" if atrp_val is not None else "待4H扫描初始化"
+            c1_lbl = f"高波降权{long_meta['vol_mult']:.2f}x" if long_meta.get("c1_triggered") else "正常1.00x"
             flow_deg = nav_st.flow_sync_degraded or (self.db.get_state("flow_sync_degraded", "0") == "1")
             flow_warn = (
                 "\n🚨 <b>流水同步告警: 外部划转接口降级（高点与自动熔断已临时冻结保护，请核查 API 权限）</b>"
@@ -1396,7 +1448,8 @@ class CryptoBotEngine:
                 f"模式: <b>{self.mode}</b> | 状态: <b>{'🛑 已暂停' if self.db.is_paused() else '🟢 运行中'}</b>\n"
                 f"子账号总资产: <b>{acc.total_margin_balance:.2f} USDT</b> | 定仓基数: {cap_lbl}\n"
                 f"单位净值 NAV: <b>{nav_st.nav:.4f}</b> (高点 {nav_st.peak_nav:.4f} | 真实回撤 {nav_st.dd_pct*100:.2f}% / 熔断 {self._max_dd_breaker_pct()*100:.0f}%)\n"
-                f"风控档位(H1): <b>{throttle_lbl}</b> (当前有效单笔风险 {base_risk*risk_mult*100:.2f}%)\n"
+                f"风控档位(H1): <b>{throttle_lbl}</b> (基准 {base_risk*100:.2f}% → 多 <b>{long_eff*100:.2f}%</b> / 空 <b>{short_eff*100:.2f}%</b>)\n"
+                f"动态定仓(C1/C3): BTC日ATR%={atrp_txt} [{c1_lbl} | 空头{short_eff/max(long_eff, 1e-9):.2f}x]\n"
                 f"累计净投入本金: {nav_st.net_principal:.2f}U | 累计策略盈亏: <b>{nav_st.cum_strategy_pnl:+.2f}U</b>\n"
                 f"持仓: {len(self.db.get_open_positions())}/{self.strategy.max_slots} 槽 | 最近 4H 扫描: {self.db.get_state('last_post_close_date', '未运行')}{flow_warn}"
             )
