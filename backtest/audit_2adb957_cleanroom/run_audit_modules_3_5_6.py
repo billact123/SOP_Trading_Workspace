@@ -454,8 +454,8 @@ def run_part2() -> Dict[str, Any]:
     spy63 = build_clean_spy_r63(spy)
 
     main34 = [s for s in us_syms.values() if "main34" in s.tags]
-    hyb27 = [s for s in us_syms.values() if ("main34" in s.tags or "legacy" in s.tags)]
-    crash53 = [s for s in us_syms.values() if ("main34" in s.tags or "crashed" in s.tags)]
+    hyb27 = [s for s in us_syms.values() if ("main34" in s.tags or "legacy2000" in s.tags)]
+    crash53 = [s for s in us_syms.values() if ("main34" in s.tags or "crashed19" in s.tags)]
     indep34 = [s for s in us_syms.values() if "indep34" in s.tags]
     # 全部 95 只正股宽池（排除 VIX、ETF 以及 Q4 补拉的不在原始 meta_27y 95 池中的 4 只，同时另测 99 只含 Q4 宽池）
     broad95 = [s for s in us_syms.values() if s.symbol != "VIX" and s.cat != "etf_pos" and "q4_new" not in s.tags]

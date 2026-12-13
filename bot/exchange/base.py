@@ -102,6 +102,10 @@ class BrokerAdapter(ABC):
         """拉取交易所真实资金费率收支流水（可选实现，默认空列表）。"""
         return []
 
+    def get_passive_yield_records(self, start_time_ms: Optional[int] = None) -> List[Dict]:
+        """拉取交易所闲置生息流水（Simple Earn / BFUSD 奖励，可选实现，默认空列表）。"""
+        return []
+
     def get_recent_exit_fill(
         self,
         symbol: str,

@@ -412,7 +412,7 @@ def main() -> None:
     ]
     main28 = [s for s in all_non_etf if "main34" in tags[s.symbol]]
     non_main = [s for s in all_non_etf if "main34" not in tags[s.symbol]]
-    crashed19 = [s for s in non_main if "crashed" in tags[s.symbol]]
+    crashed19 = [s for s in non_main if "crashed19" in tags[s.symbol]]
 
     dv63_map = {s.symbol: _rolling_mean_dv(s.close, s.vol, 63) for s in all_non_etf}
     atr126_map = {s.symbol: _rolling_median(s.atrpct, 126) for s in all_non_etf}

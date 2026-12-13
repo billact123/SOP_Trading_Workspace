@@ -621,8 +621,8 @@ def main() -> None:
     spy63 = ue.spy_r63_map(spy)
 
     main34 = [s for s in syms.values() if "main34" in tags[s.symbol]]
-    hyb27 = [s for s in syms.values() if ("main34" in tags[s.symbol] or "legacy" in tags[s.symbol])]
-    crash53 = [s for s in syms.values() if ("main34" in tags[s.symbol] or "crashed" in tags[s.symbol])]
+    hyb27 = [s for s in syms.values() if ("main34" in tags[s.symbol] or "legacy2000" in tags[s.symbol])]
+    crash53 = [s for s in syms.values() if ("main34" in tags[s.symbol] or "crashed19" in tags[s.symbol])]
     indep34 = [s for s in syms.values() if "indep34" in tags[s.symbol]]
 
     all_pool_syms = list({s.symbol: s for s in (main34 + hyb27 + crash53 + indep34)}.values())

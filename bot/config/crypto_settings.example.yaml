@@ -74,9 +74,12 @@ strategy_crypto_v7:
   max_sd_atr: 5.0
 
 monitoring:
-  # 审计红线：连续 30 笔止损均滑点超过 0.30% (30 bps) 触发 Telegram 告警
+  # 审计红线：连续 30 笔止损均滑点超过 0.30% (30 bps) 触发 Telegram 告警（已按多空方向校正）
   sl_slippage_alert_window: 30
   sl_slippage_alert_bps: 30.0
+  # 开仓滑点红线：连续 30 笔开仓均滑点超过 0.15% (15 bps) 触发 Telegram 告警
+  entry_slippage_alert_window: 30
+  entry_slippage_alert_bps: 15.0
   # 每日 00:00 UTC 收盘后必推一条报平安战报；其余 4H 柱有信号/移损/成交时必推
   daily_heartbeat_utc_hour: 0
 

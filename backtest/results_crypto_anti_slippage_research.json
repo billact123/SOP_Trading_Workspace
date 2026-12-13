@@ -1,0 +1,2364 @@
+{
+  "generated_at_utc": "2026-12-13T08:20:49Z",
+  "base_version": "a96ebae",
+  "elapsed_sec": 48.63,
+  "parity_check_vs_cleanroom_core": {
+    "ref_cagr": 42.2,
+    "flex_cagr": 42.2,
+    "ref_dd": 23.82,
+    "flex_dd": 23.82
+  },
+  "candidates": [
+    {
+      "code": "V0_A96",
+      "route": "BASE",
+      "desc": "现网 a96ebae 基线 (4H · 1.43%+H1a+C1+C3)",
+      "tf_hours": 4,
+      "trades": 862,
+      "trades_per_year": 145.6,
+      "avg_hold_hours": 78.4,
+      "maker_fill_rate_pct": null,
+      "m20": {
+        "cagr_pct": 42.2,
+        "maxdd_pct": 23.82,
+        "calmar": 1.77,
+        "sharpe": 1.24,
+        "win_rate_pct": 42.2,
+        "profit_factor": 1.44,
+        "maxuw_months": 14.8
+      },
+      "m30": {
+        "cagr_pct": 37.2,
+        "maxdd_pct": 24.81,
+        "calmar": 1.5,
+        "sharpe": 1.14
+      },
+      "m40": {
+        "cagr_pct": 31.26,
+        "maxdd_pct": 25.79,
+        "calmar": 1.21,
+        "sharpe": 1.01
+      },
+      "m60": {
+        "cagr_pct": 20.54,
+        "maxdd_pct": 27.59,
+        "calmar": 0.74,
+        "sharpe": 0.75
+      },
+      "m2x_fee": {
+        "cagr_pct": 37.34,
+        "maxdd_pct": 25.01,
+        "calmar": 1.49
+      },
+      "oos20": {
+        "cagr_pct": 100.22,
+        "maxdd_pct": 19.6,
+        "calmar": 5.11,
+        "sharpe": 1.93,
+        "trades": 403
+      },
+      "oos40": {
+        "cagr_pct": 88.58,
+        "maxdd_pct": 20.49,
+        "calmar": 4.32
+      },
+      "slip_drop_20_to_40_pp": 10.94,
+      "gate_40bp_calmar_gain_pct": 0.0,
+      "pass_g1_40bp": false,
+      "pass_g2_oos18": true
+    },
+    {
+      "code": "R1_8H_DC20",
+      "route": "R1_TF",
+      "desc": "8H V7 双引擎 (DC20 同160h · EMA100 · 冷2根)",
+      "tf_hours": 8,
+      "trades": 483,
+      "trades_per_year": 81.6,
+      "avg_hold_hours": 158.8,
+      "maker_fill_rate_pct": null,
+      "m20": {
+        "cagr_pct": 24.85,
+        "maxdd_pct": 25.53,
+        "calmar": 0.97,
+        "sharpe": 0.94,
+        "win_rate_pct": 40.2,
+        "profit_factor": 1.44,
+        "maxuw_months": 15.7
+      },
+      "m30": {
+        "cagr_pct": 23.17,
+        "maxdd_pct": 25.96,
+        "calmar": 0.89,
+        "sharpe": 0.89
+      },
+      "m40": {
+        "cagr_pct": 19.95,
+        "maxdd_pct": 28.1,
+        "calmar": 0.71,
+        "sharpe": 0.79
+      },
+      "m60": {
+        "cagr_pct": 16.9,
+        "maxdd_pct": 29.61,
+        "calmar": 0.57,
+        "sharpe": 0.7
+      },
+      "m2x_fee": {
+        "cagr_pct": 23.02,
+        "maxdd_pct": 26.03,
+        "calmar": 0.88
+      },
+      "oos20": {
+        "cagr_pct": 85.35,
+        "maxdd_pct": 20.84,
+        "calmar": 4.09,
+        "sharpe": 1.91,
+        "trades": 241
+      },
+      "oos40": {
+        "cagr_pct": 81.25,
+        "maxdd_pct": 21.13,
+        "calmar": 3.84
+      },
+      "slip_drop_20_to_40_pp": 4.9,
+      "gate_40bp_calmar_gain_pct": -41.3,
+      "pass_g1_40bp": false,
+      "pass_g2_oos18": false
+    },
+    {
+      "code": "R1_8H_DC40",
+      "route": "R1_TF",
+      "desc": "8H V7 双引擎 (DC40 320h · EMA200 · 冷2根)",
+      "tf_hours": 8,
+      "trades": 418,
+      "trades_per_year": 70.6,
+      "avg_hold_hours": 154.4,
+      "maker_fill_rate_pct": null,
+      "m20": {
+        "cagr_pct": 16.04,
+        "maxdd_pct": 22.6,
+        "calmar": 0.71,
+        "sharpe": 0.74,
+        "win_rate_pct": 41.1,
+        "profit_factor": 1.35,
+        "maxuw_months": 14.5
+      },
+      "m30": {
+        "cagr_pct": 13.67,
+        "maxdd_pct": 22.87,
+        "calmar": 0.6,
+        "sharpe": 0.66
+      },
+      "m40": {
+        "cagr_pct": 11.89,
+        "maxdd_pct": 23.55,
+        "calmar": 0.5,
+        "sharpe": 0.6
+      },
+      "m60": {
+        "cagr_pct": 8.13,
+        "maxdd_pct": 25.02,
+        "calmar": 0.33,
+        "sharpe": 0.45
+      },
+      "m2x_fee": {
+        "cagr_pct": 13.57,
+        "maxdd_pct": 22.73,
+        "calmar": 0.6
+      },
+      "oos20": {
+        "cagr_pct": 82.34,
+        "maxdd_pct": 17.02,
+        "calmar": 4.84,
+        "sharpe": 1.98,
+        "trades": 205
+      },
+      "oos40": {
+        "cagr_pct": 78.14,
+        "maxdd_pct": 18.0,
+        "calmar": 4.34
+      },
+      "slip_drop_20_to_40_pp": 4.15,
+      "gate_40bp_calmar_gain_pct": -58.7,
+      "pass_g1_40bp": false,
+      "pass_g2_oos18": false
+    },
+    {
+      "code": "R1_12H_DC14",
+      "route": "R1_TF",
+      "desc": "12H V7 双引擎 (DC14 168h · EMA67 · 冷2根)",
+      "tf_hours": 12,
+      "trades": 325,
+      "trades_per_year": 54.9,
+      "avg_hold_hours": 238.7,
+      "maker_fill_rate_pct": null,
+      "m20": {
+        "cagr_pct": 10.93,
+        "maxdd_pct": 26.14,
+        "calmar": 0.42,
+        "sharpe": 0.58,
+        "win_rate_pct": 36.6,
+        "profit_factor": 1.25,
+        "maxuw_months": 33.0
+      },
+      "m30": {
+        "cagr_pct": 8.87,
+        "maxdd_pct": 26.46,
+        "calmar": 0.34,
+        "sharpe": 0.49
+      },
+      "m40": {
+        "cagr_pct": 8.58,
+        "maxdd_pct": 27.13,
+        "calmar": 0.32,
+        "sharpe": 0.48
+      },
+      "m60": {
+        "cagr_pct": 5.7,
+        "maxdd_pct": 30.28,
+        "calmar": 0.19,
+        "sharpe": 0.37
+      },
+      "m2x_fee": {
+        "cagr_pct": 8.84,
+        "maxdd_pct": 26.49,
+        "calmar": 0.33
+      },
+      "oos20": {
+        "cagr_pct": 45.06,
+        "maxdd_pct": 25.03,
+        "calmar": 1.8,
+        "sharpe": 1.41,
+        "trades": 171
+      },
+      "oos40": {
+        "cagr_pct": 42.59,
+        "maxdd_pct": 26.05,
+        "calmar": 1.63
+      },
+      "slip_drop_20_to_40_pp": 2.35,
+      "gate_40bp_calmar_gain_pct": -73.6,
+      "pass_g1_40bp": false,
+      "pass_g2_oos18": false
+    },
+    {
+      "code": "R1_12H_DC20",
+      "route": "R1_TF",
+      "desc": "12H V7 双引擎 (DC20 240h · EMA100 · 冷2根)",
+      "tf_hours": 12,
+      "trades": 303,
+      "trades_per_year": 51.2,
+      "avg_hold_hours": 235.9,
+      "maker_fill_rate_pct": null,
+      "m20": {
+        "cagr_pct": 5.35,
+        "maxdd_pct": 25.22,
+        "calmar": 0.21,
+        "sharpe": 0.36,
+        "win_rate_pct": 35.3,
+        "profit_factor": 1.16,
+        "maxuw_months": 48.3
+      },
+      "m30": {
+        "cagr_pct": 4.14,
+        "maxdd_pct": 25.73,
+        "calmar": 0.16,
+        "sharpe": 0.31
+      },
+      "m40": {
+        "cagr_pct": 3.74,
+        "maxdd_pct": 26.43,
+        "calmar": 0.14,
+        "sharpe": 0.29
+      },
+      "m60": {
+        "cagr_pct": 2.84,
+        "maxdd_pct": 28.01,
+        "calmar": 0.1,
+        "sharpe": 0.24
+      },
+      "m2x_fee": {
+        "cagr_pct": 4.08,
+        "maxdd_pct": 25.74,
+        "calmar": 0.16
+      },
+      "oos20": {
+        "cagr_pct": 47.34,
+        "maxdd_pct": 25.06,
+        "calmar": 1.89,
+        "sharpe": 1.49,
+        "trades": 162
+      },
+      "oos40": {
+        "cagr_pct": 45.23,
+        "maxdd_pct": 25.69,
+        "calmar": 1.76
+      },
+      "slip_drop_20_to_40_pp": 1.61,
+      "gate_40bp_calmar_gain_pct": -88.4,
+      "pass_g1_40bp": false,
+      "pass_g2_oos18": false
+    },
+    {
+      "code": "R1_12H_DC20_PURE",
+      "route": "R1_TF",
+      "desc": "12H 纯DC20 双向突破 (关V6 · 冷2根)",
+      "tf_hours": 12,
+      "trades": 281,
+      "trades_per_year": 47.5,
+      "avg_hold_hours": 240.3,
+      "maker_fill_rate_pct": null,
+      "m20": {
+        "cagr_pct": 6.48,
+        "maxdd_pct": 25.3,
+        "calmar": 0.26,
+        "sharpe": 0.42,
+        "win_rate_pct": 33.8,
+        "profit_factor": 1.19,
+        "maxuw_months": 33.0
+      },
+      "m30": {
+        "cagr_pct": 5.77,
+        "maxdd_pct": 26.14,
+        "calmar": 0.22,
+        "sharpe": 0.38
+      },
+      "m40": {
+        "cagr_pct": 4.11,
+        "maxdd_pct": 26.64,
+        "calmar": 0.15,
+        "sharpe": 0.31
+      },
+      "m60": {
+        "cagr_pct": 2.4,
+        "maxdd_pct": 27.54,
+        "calmar": 0.09,
+        "sharpe": 0.22
+      },
+      "m2x_fee": {
+        "cagr_pct": 5.73,
+        "maxdd_pct": 26.13,
+        "calmar": 0.22
+      },
+      "oos20": {
+        "cagr_pct": 50.21,
+        "maxdd_pct": 24.25,
+        "calmar": 2.07,
+        "sharpe": 1.55,
+        "trades": 147
+      },
+      "oos40": {
+        "cagr_pct": 47.93,
+        "maxdd_pct": 24.99,
+        "calmar": 1.92
+      },
+      "slip_drop_20_to_40_pp": 2.37,
+      "gate_40bp_calmar_gain_pct": -87.6,
+      "pass_g1_40bp": false,
+      "pass_g2_oos18": false
+    },
+    {
+      "code": "R1_12H_DC30",
+      "route": "R1_TF",
+      "desc": "12H V7 双引擎 (DC30 360h · EMA150 · 冷2根)",
+      "tf_hours": 12,
+      "trades": 270,
+      "trades_per_year": 45.6,
+      "avg_hold_hours": 244.3,
+      "maker_fill_rate_pct": null,
+      "m20": {
+        "cagr_pct": 9.89,
+        "maxdd_pct": 26.0,
+        "calmar": 0.38,
+        "sharpe": 0.59,
+        "win_rate_pct": 36.7,
+        "profit_factor": 1.31,
+        "maxuw_months": 33.0
+      },
+      "m30": {
+        "cagr_pct": 9.18,
+        "maxdd_pct": 26.38,
+        "calmar": 0.35,
+        "sharpe": 0.55
+      },
+      "m40": {
+        "cagr_pct": 8.69,
+        "maxdd_pct": 26.98,
+        "calmar": 0.32,
+        "sharpe": 0.53
+      },
+      "m60": {
+        "cagr_pct": 7.67,
+        "maxdd_pct": 28.09,
+        "calmar": 0.27,
+        "sharpe": 0.48
+      },
+      "m2x_fee": {
+        "cagr_pct": 9.15,
+        "maxdd_pct": 26.39,
+        "calmar": 0.35
+      },
+      "oos20": {
+        "cagr_pct": 46.22,
+        "maxdd_pct": 19.83,
+        "calmar": 2.33,
+        "sharpe": 1.53,
+        "trades": 147
+      },
+      "oos40": {
+        "cagr_pct": 42.82,
+        "maxdd_pct": 20.58,
+        "calmar": 2.08
+      },
+      "slip_drop_20_to_40_pp": 1.2,
+      "gate_40bp_calmar_gain_pct": -73.6,
+      "pass_g1_40bp": false,
+      "pass_g2_oos18": false
+    },
+    {
+      "code": "R1_1D_DC20_PURE",
+      "route": "R1_TF",
+      "desc": "1D 纯DC20 双向突破 (日线低频 · 冷1日)",
+      "tf_hours": 24,
+      "trades": 167,
+      "trades_per_year": 28.2,
+      "avg_hold_hours": 526.7,
+      "maker_fill_rate_pct": null,
+      "m20": {
+        "cagr_pct": 9.34,
+        "maxdd_pct": 22.36,
+        "calmar": 0.42,
+        "sharpe": 0.58,
+        "win_rate_pct": 38.9,
+        "profit_factor": 1.44,
+        "maxuw_months": 20.1
+      },
+      "m30": {
+        "cagr_pct": 8.95,
+        "maxdd_pct": 22.67,
+        "calmar": 0.39,
+        "sharpe": 0.56
+      },
+      "m40": {
+        "cagr_pct": 8.63,
+        "maxdd_pct": 22.65,
+        "calmar": 0.38,
+        "sharpe": 0.54
+      },
+      "m60": {
+        "cagr_pct": 7.85,
+        "maxdd_pct": 23.26,
+        "calmar": 0.34,
+        "sharpe": 0.5
+      },
+      "m2x_fee": {
+        "cagr_pct": 8.95,
+        "maxdd_pct": 22.67,
+        "calmar": 0.39
+      },
+      "oos20": {
+        "cagr_pct": 31.09,
+        "maxdd_pct": 12.97,
+        "calmar": 2.4,
+        "sharpe": 1.38,
+        "trades": 84
+      },
+      "oos40": {
+        "cagr_pct": 30.3,
+        "maxdd_pct": 13.22,
+        "calmar": 2.29
+      },
+      "slip_drop_20_to_40_pp": 0.71,
+      "gate_40bp_calmar_gain_pct": -68.6,
+      "pass_g1_40bp": false,
+      "pass_g2_oos18": false
+    },
+    {
+      "code": "R1_1D_DC40_PURE",
+      "route": "R1_TF",
+      "desc": "1D 纯DC40 双向突破 (日线低频 · 冷1日)",
+      "tf_hours": 24,
+      "trades": 148,
+      "trades_per_year": 25.0,
+      "avg_hold_hours": 510.2,
+      "maker_fill_rate_pct": null,
+      "m20": {
+        "cagr_pct": 5.56,
+        "maxdd_pct": 22.8,
+        "calmar": 0.24,
+        "sharpe": 0.41,
+        "win_rate_pct": 37.8,
+        "profit_factor": 1.27,
+        "maxuw_months": 35.3
+      },
+      "m30": {
+        "cagr_pct": 5.38,
+        "maxdd_pct": 22.73,
+        "calmar": 0.24,
+        "sharpe": 0.4
+      },
+      "m40": {
+        "cagr_pct": 4.98,
+        "maxdd_pct": 22.75,
+        "calmar": 0.22,
+        "sharpe": 0.38
+      },
+      "m60": {
+        "cagr_pct": 4.22,
+        "maxdd_pct": 23.46,
+        "calmar": 0.18,
+        "sharpe": 0.34
+      },
+      "m2x_fee": {
+        "cagr_pct": 5.39,
+        "maxdd_pct": 22.73,
+        "calmar": 0.24
+      },
+      "oos20": {
+        "cagr_pct": 32.71,
+        "maxdd_pct": 12.42,
+        "calmar": 2.63,
+        "sharpe": 1.44,
+        "trades": 76
+      },
+      "oos40": {
+        "cagr_pct": 31.96,
+        "maxdd_pct": 12.66,
+        "calmar": 2.52
+      },
+      "slip_drop_20_to_40_pp": 0.58,
+      "gate_40bp_calmar_gain_pct": -81.8,
+      "pass_g1_40bp": false,
+      "pass_g2_oos18": false
+    },
+    {
+      "code": "R2_DC40_ONLY",
+      "route": "R2_TRIM",
+      "desc": "4H 纯 DC40 放量突破（关闭 V6 降频）",
+      "tf_hours": 4,
+      "trades": 579,
+      "trades_per_year": 97.8,
+      "avg_hold_hours": 85.4,
+      "maker_fill_rate_pct": null,
+      "m20": {
+        "cagr_pct": 29.46,
+        "maxdd_pct": 26.27,
+        "calmar": 1.12,
+        "sharpe": 1.0,
+        "win_rate_pct": 35.4,
+        "profit_factor": 1.37,
+        "maxuw_months": 13.9
+      },
+      "m30": {
+        "cagr_pct": 24.41,
+        "maxdd_pct": 26.44,
+        "calmar": 0.92,
+        "sharpe": 0.87
+      },
+      "m40": {
+        "cagr_pct": 18.84,
+        "maxdd_pct": 27.75,
+        "calmar": 0.68,
+        "sharpe": 0.73
+      },
+      "m60": {
+        "cagr_pct": 12.25,
+        "maxdd_pct": 28.81,
+        "calmar": 0.43,
+        "sharpe": 0.55
+      },
+      "m2x_fee": {
+        "cagr_pct": 24.43,
+        "maxdd_pct": 26.44,
+        "calmar": 0.92
+      },
+      "oos20": {
+        "cagr_pct": 116.88,
+        "maxdd_pct": 16.52,
+        "calmar": 7.07,
+        "sharpe": 2.13,
+        "trades": 276
+      },
+      "oos40": {
+        "cagr_pct": 104.93,
+        "maxdd_pct": 17.3,
+        "calmar": 6.06
+      },
+      "slip_drop_20_to_40_pp": 10.62,
+      "gate_40bp_calmar_gain_pct": -43.8,
+      "pass_g1_40bp": false,
+      "pass_g2_oos18": true
+    },
+    {
+      "code": "R2_V6_ONLY",
+      "route": "R2_TRIM",
+      "desc": "4H 纯 V6+ADX25（剥离对照）",
+      "tf_hours": 4,
+      "trades": 311,
+      "trades_per_year": 52.5,
+      "avg_hold_hours": 66.3,
+      "maker_fill_rate_pct": null,
+      "m20": {
+        "cagr_pct": 9.3,
+        "maxdd_pct": 16.95,
+        "calmar": 0.55,
+        "sharpe": 0.76,
+        "win_rate_pct": 55.3,
+        "profit_factor": 1.34,
+        "maxuw_months": 14.5
+      },
+      "m30": {
+        "cagr_pct": 8.62,
+        "maxdd_pct": 17.25,
+        "calmar": 0.5,
+        "sharpe": 0.71
+      },
+      "m40": {
+        "cagr_pct": 7.94,
+        "maxdd_pct": 18.07,
+        "calmar": 0.44,
+        "sharpe": 0.66
+      },
+      "m60": {
+        "cagr_pct": 6.51,
+        "maxdd_pct": 19.08,
+        "calmar": 0.34,
+        "sharpe": 0.55
+      },
+      "m2x_fee": {
+        "cagr_pct": 7.78,
+        "maxdd_pct": 17.75,
+        "calmar": 0.44
+      },
+      "oos20": {
+        "cagr_pct": -3.43,
+        "maxdd_pct": 17.18,
+        "calmar": -0.2,
+        "sharpe": -0.24,
+        "trades": 138
+      },
+      "oos40": {
+        "cagr_pct": -6.18,
+        "maxdd_pct": 20.55,
+        "calmar": -0.3
+      },
+      "slip_drop_20_to_40_pp": 1.36,
+      "gate_40bp_calmar_gain_pct": -63.6,
+      "pass_g1_40bp": false,
+      "pass_g2_oos18": false
+    },
+    {
+      "code": "R2_V6_RISK_070",
+      "route": "R2_TRIM",
+      "desc": "4H 保留 V6 但风险缩至 0.70x",
+      "tf_hours": 4,
+      "trades": 862,
+      "trades_per_year": 145.6,
+      "avg_hold_hours": 78.4,
+      "maker_fill_rate_pct": null,
+      "m20": {
+        "cagr_pct": 38.85,
+        "maxdd_pct": 24.41,
+        "calmar": 1.59,
+        "sharpe": 1.2,
+        "win_rate_pct": 42.2,
+        "profit_factor": 1.44,
+        "maxuw_months": 14.4
+      },
+      "m30": {
+        "cagr_pct": 34.52,
+        "maxdd_pct": 25.35,
+        "calmar": 1.36,
+        "sharpe": 1.1
+      },
+      "m40": {
+        "cagr_pct": 28.93,
+        "maxdd_pct": 26.28,
+        "calmar": 1.1,
+        "sharpe": 0.97
+      },
+      "m60": {
+        "cagr_pct": 20.33,
+        "maxdd_pct": 27.8,
+        "calmar": 0.73,
+        "sharpe": 0.76
+      },
+      "m2x_fee": {
+        "cagr_pct": 33.92,
+        "maxdd_pct": 25.49,
+        "calmar": 1.33
+      },
+      "oos20": {
+        "cagr_pct": 104.31,
+        "maxdd_pct": 18.97,
+        "calmar": 5.5,
+        "sharpe": 2.0,
+        "trades": 403
+      },
+      "oos40": {
+        "cagr_pct": 93.22,
+        "maxdd_pct": 19.79,
+        "calmar": 4.71
+      },
+      "slip_drop_20_to_40_pp": 9.92,
+      "gate_40bp_calmar_gain_pct": -9.1,
+      "pass_g1_40bp": false,
+      "pass_g2_oos18": true
+    },
+    {
+      "code": "R2_V6_RISK_050",
+      "route": "R2_TRIM",
+      "desc": "4H 保留 V6 但风险缩至 0.50x",
+      "tf_hours": 4,
+      "trades": 862,
+      "trades_per_year": 145.6,
+      "avg_hold_hours": 78.4,
+      "maker_fill_rate_pct": null,
+      "m20": {
+        "cagr_pct": 36.64,
+        "maxdd_pct": 24.82,
+        "calmar": 1.48,
+        "sharpe": 1.16,
+        "win_rate_pct": 42.2,
+        "profit_factor": 1.42,
+        "maxuw_months": 13.9
+      },
+      "m30": {
+        "cagr_pct": 31.83,
+        "maxdd_pct": 25.73,
+        "calmar": 1.24,
+        "sharpe": 1.05
+      },
+      "m40": {
+        "cagr_pct": 25.95,
+        "maxdd_pct": 26.63,
+        "calmar": 0.97,
+        "sharpe": 0.91
+      },
+      "m60": {
+        "cagr_pct": 17.44,
+        "maxdd_pct": 28.09,
+        "calmar": 0.62,
+        "sharpe": 0.69
+      },
+      "m2x_fee": {
+        "cagr_pct": 31.38,
+        "maxdd_pct": 25.83,
+        "calmar": 1.21
+      },
+      "oos20": {
+        "cagr_pct": 107.09,
+        "maxdd_pct": 18.91,
+        "calmar": 5.66,
+        "sharpe": 2.05,
+        "trades": 403
+      },
+      "oos40": {
+        "cagr_pct": 95.83,
+        "maxdd_pct": 19.27,
+        "calmar": 4.97
+      },
+      "slip_drop_20_to_40_pp": 10.69,
+      "gate_40bp_calmar_gain_pct": -19.8,
+      "pass_g1_40bp": false,
+      "pass_g2_oos18": true
+    },
+    {
+      "code": "R2_V6_ATRP_10",
+      "route": "R2_TRIM",
+      "desc": "4H V6 增设 4H ATR%>=1.0% 过滤低波单",
+      "tf_hours": 4,
+      "trades": 859,
+      "trades_per_year": 145.1,
+      "avg_hold_hours": 78.6,
+      "maker_fill_rate_pct": null,
+      "m20": {
+        "cagr_pct": 43.44,
+        "maxdd_pct": 23.82,
+        "calmar": 1.82,
+        "sharpe": 1.27,
+        "win_rate_pct": 42.4,
+        "profit_factor": 1.48,
+        "maxuw_months": 14.8
+      },
+      "m30": {
+        "cagr_pct": 38.54,
+        "maxdd_pct": 24.81,
+        "calmar": 1.55,
+        "sharpe": 1.17
+      },
+      "m40": {
+        "cagr_pct": 32.46,
+        "maxdd_pct": 25.79,
+        "calmar": 1.26,
+        "sharpe": 1.04
+      },
+      "m60": {
+        "cagr_pct": 21.83,
+        "maxdd_pct": 27.59,
+        "calmar": 0.79,
+        "sharpe": 0.79
+      },
+      "m2x_fee": {
+        "cagr_pct": 38.68,
+        "maxdd_pct": 25.01,
+        "calmar": 1.55
+      },
+      "oos20": {
+        "cagr_pct": 100.22,
+        "maxdd_pct": 19.6,
+        "calmar": 5.11,
+        "sharpe": 1.93,
+        "trades": 403
+      },
+      "oos40": {
+        "cagr_pct": 88.58,
+        "maxdd_pct": 20.49,
+        "calmar": 4.32
+      },
+      "slip_drop_20_to_40_pp": 10.98,
+      "gate_40bp_calmar_gain_pct": 4.1,
+      "pass_g1_40bp": false,
+      "pass_g2_oos18": true
+    },
+    {
+      "code": "R2_V6_ATRP_15",
+      "route": "R2_TRIM",
+      "desc": "4H V6 增设 4H ATR%>=1.5% 过滤低波单",
+      "tf_hours": 4,
+      "trades": 837,
+      "trades_per_year": 141.3,
+      "avg_hold_hours": 79.6,
+      "maker_fill_rate_pct": null,
+      "m20": {
+        "cagr_pct": 41.68,
+        "maxdd_pct": 26.12,
+        "calmar": 1.6,
+        "sharpe": 1.25,
+        "win_rate_pct": 41.8,
+        "profit_factor": 1.46,
+        "maxuw_months": 14.8
+      },
+      "m30": {
+        "cagr_pct": 36.82,
+        "maxdd_pct": 27.07,
+        "calmar": 1.36,
+        "sharpe": 1.14
+      },
+      "m40": {
+        "cagr_pct": 30.54,
+        "maxdd_pct": 28.02,
+        "calmar": 1.09,
+        "sharpe": 1.0
+      },
+      "m60": {
+        "cagr_pct": 21.52,
+        "maxdd_pct": 28.93,
+        "calmar": 0.74,
+        "sharpe": 0.78
+      },
+      "m2x_fee": {
+        "cagr_pct": 36.1,
+        "maxdd_pct": 27.18,
+        "calmar": 1.33
+      },
+      "oos20": {
+        "cagr_pct": 95.64,
+        "maxdd_pct": 20.22,
+        "calmar": 4.73,
+        "sharpe": 1.87,
+        "trades": 398
+      },
+      "oos40": {
+        "cagr_pct": 79.74,
+        "maxdd_pct": 21.53,
+        "calmar": 3.7
+      },
+      "slip_drop_20_to_40_pp": 11.14,
+      "gate_40bp_calmar_gain_pct": -9.9,
+      "pass_g1_40bp": false,
+      "pass_g2_oos18": false
+    },
+    {
+      "code": "R2_ALL_ATRP_10",
+      "route": "R2_TRIM",
+      "desc": "4H 全引擎 ATR%>=1.0% 过滤低波单",
+      "tf_hours": 4,
+      "trades": 841,
+      "trades_per_year": 142.0,
+      "avg_hold_hours": 79.2,
+      "maker_fill_rate_pct": null,
+      "m20": {
+        "cagr_pct": 33.63,
+        "maxdd_pct": 29.08,
+        "calmar": 1.16,
+        "sharpe": 1.12,
+        "win_rate_pct": 42.7,
+        "profit_factor": 1.44,
+        "maxuw_months": 19.8
+      },
+      "m30": {
+        "cagr_pct": 30.19,
+        "maxdd_pct": 29.29,
+        "calmar": 1.03,
+        "sharpe": 1.03
+      },
+      "m40": {
+        "cagr_pct": 24.7,
+        "maxdd_pct": 29.64,
+        "calmar": 0.83,
+        "sharpe": 0.9
+      },
+      "m60": {
+        "cagr_pct": 17.31,
+        "maxdd_pct": 31.12,
+        "calmar": 0.56,
+        "sharpe": 0.69
+      },
+      "m2x_fee": {
+        "cagr_pct": 29.52,
+        "maxdd_pct": 29.57,
+        "calmar": 1.0
+      },
+      "oos20": {
+        "cagr_pct": 96.25,
+        "maxdd_pct": 19.6,
+        "calmar": 4.91,
+        "sharpe": 1.9,
+        "trades": 400
+      },
+      "oos40": {
+        "cagr_pct": 80.93,
+        "maxdd_pct": 20.49,
+        "calmar": 3.95
+      },
+      "slip_drop_20_to_40_pp": 8.93,
+      "gate_40bp_calmar_gain_pct": -31.4,
+      "pass_g1_40bp": false,
+      "pass_g2_oos18": true
+    },
+    {
+      "code": "R2_SL_225",
+      "route": "R2_TRIM",
+      "desc": "4H 初损放宽至 2.25xATR（等比缩仓保1R）",
+      "tf_hours": 4,
+      "trades": 814,
+      "trades_per_year": 137.5,
+      "avg_hold_hours": 89.6,
+      "maker_fill_rate_pct": null,
+      "m20": {
+        "cagr_pct": 39.28,
+        "maxdd_pct": 23.67,
+        "calmar": 1.66,
+        "sharpe": 1.24,
+        "win_rate_pct": 43.4,
+        "profit_factor": 1.46,
+        "maxuw_months": 16.1
+      },
+      "m30": {
+        "cagr_pct": 34.43,
+        "maxdd_pct": 24.63,
+        "calmar": 1.4,
+        "sharpe": 1.13
+      },
+      "m40": {
+        "cagr_pct": 30.64,
+        "maxdd_pct": 25.23,
+        "calmar": 1.21,
+        "sharpe": 1.04
+      },
+      "m60": {
+        "cagr_pct": 20.57,
+        "maxdd_pct": 26.66,
+        "calmar": 0.77,
+        "sharpe": 0.79
+      },
+      "m2x_fee": {
+        "cagr_pct": 33.94,
+        "maxdd_pct": 24.42,
+        "calmar": 1.39
+      },
+      "oos20": {
+        "cagr_pct": 80.56,
+        "maxdd_pct": 19.54,
+        "calmar": 4.12,
+        "sharpe": 1.82,
+        "trades": 397
+      },
+      "oos40": {
+        "cagr_pct": 70.97,
+        "maxdd_pct": 20.7,
+        "calmar": 3.43
+      },
+      "slip_drop_20_to_40_pp": 8.64,
+      "gate_40bp_calmar_gain_pct": 0.0,
+      "pass_g1_40bp": false,
+      "pass_g2_oos18": false
+    },
+    {
+      "code": "R2_SL_250",
+      "route": "R2_TRIM",
+      "desc": "4H 初损放宽至 2.50xATR（等比缩仓保1R）",
+      "tf_hours": 4,
+      "trades": 787,
+      "trades_per_year": 132.9,
+      "avg_hold_hours": 97.7,
+      "maker_fill_rate_pct": null,
+      "m20": {
+        "cagr_pct": 33.75,
+        "maxdd_pct": 24.0,
+        "calmar": 1.41,
+        "sharpe": 1.2,
+        "win_rate_pct": 43.2,
+        "profit_factor": 1.4,
+        "maxuw_months": 16.4
+      },
+      "m30": {
+        "cagr_pct": 30.78,
+        "maxdd_pct": 24.76,
+        "calmar": 1.24,
+        "sharpe": 1.12
+      },
+      "m40": {
+        "cagr_pct": 27.75,
+        "maxdd_pct": 26.41,
+        "calmar": 1.05,
+        "sharpe": 1.03
+      },
+      "m60": {
+        "cagr_pct": 17.82,
+        "maxdd_pct": 27.96,
+        "calmar": 0.64,
+        "sharpe": 0.76
+      },
+      "m2x_fee": {
+        "cagr_pct": 30.2,
+        "maxdd_pct": 24.86,
+        "calmar": 1.21
+      },
+      "oos20": {
+        "cagr_pct": 74.88,
+        "maxdd_pct": 15.75,
+        "calmar": 4.75,
+        "sharpe": 1.84,
+        "trades": 385
+      },
+      "oos40": {
+        "cagr_pct": 66.61,
+        "maxdd_pct": 17.0,
+        "calmar": 3.92
+      },
+      "slip_drop_20_to_40_pp": 6.0,
+      "gate_40bp_calmar_gain_pct": -13.2,
+      "pass_g1_40bp": false,
+      "pass_g2_oos18": false
+    },
+    {
+      "code": "R3_C2_WICK_000",
+      "route": "R3_C2",
+      "desc": "C2 盘中1.5R移保本+0.00R (实盘同构)",
+      "tf_hours": 4,
+      "trades": 864,
+      "trades_per_year": 145.9,
+      "avg_hold_hours": 78.1,
+      "maker_fill_rate_pct": null,
+      "m20": {
+        "cagr_pct": 43.98,
+        "maxdd_pct": 23.82,
+        "calmar": 1.85,
+        "sharpe": 1.28,
+        "win_rate_pct": 42.4,
+        "profit_factor": 1.46,
+        "maxuw_months": 16.1
+      },
+      "m30": {
+        "cagr_pct": 39.27,
+        "maxdd_pct": 24.81,
+        "calmar": 1.58,
+        "sharpe": 1.19
+      },
+      "m40": {
+        "cagr_pct": 34.72,
+        "maxdd_pct": 25.79,
+        "calmar": 1.35,
+        "sharpe": 1.09
+      },
+      "m60": {
+        "cagr_pct": 24.87,
+        "maxdd_pct": 27.38,
+        "calmar": 0.91,
+        "sharpe": 0.86
+      },
+      "m2x_fee": {
+        "cagr_pct": 38.4,
+        "maxdd_pct": 25.01,
+        "calmar": 1.54
+      },
+      "oos20": {
+        "cagr_pct": 100.4,
+        "maxdd_pct": 19.39,
+        "calmar": 5.18,
+        "sharpe": 1.92,
+        "trades": 407
+      },
+      "oos40": {
+        "cagr_pct": 86.32,
+        "maxdd_pct": 20.08,
+        "calmar": 4.3
+      },
+      "slip_drop_20_to_40_pp": 9.26,
+      "gate_40bp_calmar_gain_pct": 11.6,
+      "pass_g1_40bp": true,
+      "pass_g2_oos18": true
+    },
+    {
+      "code": "R3_C2_WICK_005",
+      "route": "R3_C2",
+      "desc": "C2 盘中1.5R移保本+0.05R (审计修正推荐)",
+      "tf_hours": 4,
+      "trades": 864,
+      "trades_per_year": 145.9,
+      "avg_hold_hours": 78.0,
+      "maker_fill_rate_pct": null,
+      "m20": {
+        "cagr_pct": 44.26,
+        "maxdd_pct": 23.82,
+        "calmar": 1.86,
+        "sharpe": 1.29,
+        "win_rate_pct": 42.5,
+        "profit_factor": 1.46,
+        "maxuw_months": 14.8
+      },
+      "m30": {
+        "cagr_pct": 39.41,
+        "maxdd_pct": 24.81,
+        "calmar": 1.59,
+        "sharpe": 1.19
+      },
+      "m40": {
+        "cagr_pct": 34.86,
+        "maxdd_pct": 25.79,
+        "calmar": 1.35,
+        "sharpe": 1.09
+      },
+      "m60": {
+        "cagr_pct": 24.3,
+        "maxdd_pct": 27.64,
+        "calmar": 0.88,
+        "sharpe": 0.85
+      },
+      "m2x_fee": {
+        "cagr_pct": 38.06,
+        "maxdd_pct": 25.01,
+        "calmar": 1.52
+      },
+      "oos20": {
+        "cagr_pct": 101.05,
+        "maxdd_pct": 19.28,
+        "calmar": 5.24,
+        "sharpe": 1.93,
+        "trades": 407
+      },
+      "oos40": {
+        "cagr_pct": 87.22,
+        "maxdd_pct": 20.0,
+        "calmar": 4.36
+      },
+      "slip_drop_20_to_40_pp": 9.4,
+      "gate_40bp_calmar_gain_pct": 11.6,
+      "pass_g1_40bp": true,
+      "pass_g2_oos18": true
+    },
+    {
+      "code": "R3_C2_WICK_010",
+      "route": "R3_C2",
+      "desc": "C2 盘中1.5R移保本+0.10R (原版对照)",
+      "tf_hours": 4,
+      "trades": 864,
+      "trades_per_year": 145.9,
+      "avg_hold_hours": 77.9,
+      "maker_fill_rate_pct": null,
+      "m20": {
+        "cagr_pct": 44.64,
+        "maxdd_pct": 23.82,
+        "calmar": 1.87,
+        "sharpe": 1.3,
+        "win_rate_pct": 43.5,
+        "profit_factor": 1.47,
+        "maxuw_months": 14.8
+      },
+      "m30": {
+        "cagr_pct": 39.7,
+        "maxdd_pct": 24.81,
+        "calmar": 1.6,
+        "sharpe": 1.2
+      },
+      "m40": {
+        "cagr_pct": 35.1,
+        "maxdd_pct": 25.79,
+        "calmar": 1.36,
+        "sharpe": 1.1
+      },
+      "m60": {
+        "cagr_pct": 23.53,
+        "maxdd_pct": 27.43,
+        "calmar": 0.86,
+        "sharpe": 0.83
+      },
+      "m2x_fee": {
+        "cagr_pct": 38.83,
+        "maxdd_pct": 25.01,
+        "calmar": 1.55
+      },
+      "oos20": {
+        "cagr_pct": 102.16,
+        "maxdd_pct": 19.17,
+        "calmar": 5.33,
+        "sharpe": 1.95,
+        "trades": 407
+      },
+      "oos40": {
+        "cagr_pct": 87.86,
+        "maxdd_pct": 19.91,
+        "calmar": 4.41
+      },
+      "slip_drop_20_to_40_pp": 9.54,
+      "gate_40bp_calmar_gain_pct": 12.4,
+      "pass_g1_40bp": true,
+      "pass_g2_oos18": true
+    },
+    {
+      "code": "R3_C2_WICK_015",
+      "route": "R3_C2",
+      "desc": "C2 盘中1.5R移保本+0.15R (断崖对照)",
+      "tf_hours": 4,
+      "trades": 867,
+      "trades_per_year": 146.4,
+      "avg_hold_hours": 77.4,
+      "maker_fill_rate_pct": null,
+      "m20": {
+        "cagr_pct": 42.0,
+        "maxdd_pct": 25.26,
+        "calmar": 1.66,
+        "sharpe": 1.25,
+        "win_rate_pct": 44.8,
+        "profit_factor": 1.43,
+        "maxuw_months": 14.8
+      },
+      "m30": {
+        "cagr_pct": 35.57,
+        "maxdd_pct": 25.64,
+        "calmar": 1.39,
+        "sharpe": 1.12
+      },
+      "m40": {
+        "cagr_pct": 30.51,
+        "maxdd_pct": 26.25,
+        "calmar": 1.16,
+        "sharpe": 1.0
+      },
+      "m60": {
+        "cagr_pct": 18.12,
+        "maxdd_pct": 28.33,
+        "calmar": 0.64,
+        "sharpe": 0.71
+      },
+      "m2x_fee": {
+        "cagr_pct": 34.82,
+        "maxdd_pct": 25.46,
+        "calmar": 1.37
+      },
+      "oos20": {
+        "cagr_pct": 101.25,
+        "maxdd_pct": 19.43,
+        "calmar": 5.21,
+        "sharpe": 1.94,
+        "trades": 409
+      },
+      "oos40": {
+        "cagr_pct": 86.1,
+        "maxdd_pct": 20.2,
+        "calmar": 4.26
+      },
+      "slip_drop_20_to_40_pp": 11.49,
+      "gate_40bp_calmar_gain_pct": -4.1,
+      "pass_g1_40bp": false,
+      "pass_g2_oos18": true
+    },
+    {
+      "code": "R3_C2_CLOSE_125_005",
+      "route": "R3_C2",
+      "desc": "C2 收盘>=1.25R 移+0.05R (高原左)",
+      "tf_hours": 4,
+      "trades": 866,
+      "trades_per_year": 146.2,
+      "avg_hold_hours": 77.5,
+      "maker_fill_rate_pct": null,
+      "m20": {
+        "cagr_pct": 40.34,
+        "maxdd_pct": 23.82,
+        "calmar": 1.69,
+        "sharpe": 1.21,
+        "win_rate_pct": 42.0,
+        "profit_factor": 1.42,
+        "maxuw_months": 14.4
+      },
+      "m30": {
+        "cagr_pct": 35.72,
+        "maxdd_pct": 24.81,
+        "calmar": 1.44,
+        "sharpe": 1.11
+      },
+      "m40": {
+        "cagr_pct": 31.44,
+        "maxdd_pct": 25.79,
+        "calmar": 1.22,
+        "sharpe": 1.01
+      },
+      "m60": {
+        "cagr_pct": 19.6,
+        "maxdd_pct": 27.56,
+        "calmar": 0.71,
+        "sharpe": 0.73
+      },
+      "m2x_fee": {
+        "cagr_pct": 34.8,
+        "maxdd_pct": 25.01,
+        "calmar": 1.39
+      },
+      "oos20": {
+        "cagr_pct": 102.22,
+        "maxdd_pct": 19.28,
+        "calmar": 5.3,
+        "sharpe": 1.95,
+        "trades": 406
+      },
+      "oos40": {
+        "cagr_pct": 90.59,
+        "maxdd_pct": 20.0,
+        "calmar": 4.53
+      },
+      "slip_drop_20_to_40_pp": 8.9,
+      "gate_40bp_calmar_gain_pct": 0.8,
+      "pass_g1_40bp": false,
+      "pass_g2_oos18": true
+    },
+    {
+      "code": "R3_C2_CLOSE_150_000",
+      "route": "R3_C2",
+      "desc": "C2 收盘>=1.50R 移+0.00R (极稳保本)",
+      "tf_hours": 4,
+      "trades": 862,
+      "trades_per_year": 145.6,
+      "avg_hold_hours": 78.4,
+      "maker_fill_rate_pct": null,
+      "m20": {
+        "cagr_pct": 42.43,
+        "maxdd_pct": 23.82,
+        "calmar": 1.78,
+        "sharpe": 1.25,
+        "win_rate_pct": 42.2,
+        "profit_factor": 1.45,
+        "maxuw_months": 14.8
+      },
+      "m30": {
+        "cagr_pct": 37.54,
+        "maxdd_pct": 24.81,
+        "calmar": 1.51,
+        "sharpe": 1.14
+      },
+      "m40": {
+        "cagr_pct": 31.8,
+        "maxdd_pct": 25.79,
+        "calmar": 1.23,
+        "sharpe": 1.02
+      },
+      "m60": {
+        "cagr_pct": 20.68,
+        "maxdd_pct": 27.58,
+        "calmar": 0.75,
+        "sharpe": 0.76
+      },
+      "m2x_fee": {
+        "cagr_pct": 37.65,
+        "maxdd_pct": 25.01,
+        "calmar": 1.51
+      },
+      "oos20": {
+        "cagr_pct": 103.87,
+        "maxdd_pct": 19.42,
+        "calmar": 5.35,
+        "sharpe": 1.96,
+        "trades": 404
+      },
+      "oos40": {
+        "cagr_pct": 89.64,
+        "maxdd_pct": 20.11,
+        "calmar": 4.46
+      },
+      "slip_drop_20_to_40_pp": 10.63,
+      "gate_40bp_calmar_gain_pct": 1.7,
+      "pass_g1_40bp": false,
+      "pass_g2_oos18": true
+    },
+    {
+      "code": "R3_C2_CLOSE_150_005",
+      "route": "R3_C2",
+      "desc": "C2 收盘>=1.50R 移+0.05R (极稳中心)",
+      "tf_hours": 4,
+      "trades": 862,
+      "trades_per_year": 145.6,
+      "avg_hold_hours": 78.3,
+      "maker_fill_rate_pct": null,
+      "m20": {
+        "cagr_pct": 42.29,
+        "maxdd_pct": 23.82,
+        "calmar": 1.78,
+        "sharpe": 1.24,
+        "win_rate_pct": 42.1,
+        "profit_factor": 1.44,
+        "maxuw_months": 14.8
+      },
+      "m30": {
+        "cagr_pct": 37.05,
+        "maxdd_pct": 24.81,
+        "calmar": 1.49,
+        "sharpe": 1.14
+      },
+      "m40": {
+        "cagr_pct": 31.81,
+        "maxdd_pct": 25.79,
+        "calmar": 1.23,
+        "sharpe": 1.02
+      },
+      "m60": {
+        "cagr_pct": 20.07,
+        "maxdd_pct": 27.94,
+        "calmar": 0.72,
+        "sharpe": 0.74
+      },
+      "m2x_fee": {
+        "cagr_pct": 37.01,
+        "maxdd_pct": 25.01,
+        "calmar": 1.48
+      },
+      "oos20": {
+        "cagr_pct": 104.26,
+        "maxdd_pct": 19.36,
+        "calmar": 5.39,
+        "sharpe": 1.97,
+        "trades": 404
+      },
+      "oos40": {
+        "cagr_pct": 89.98,
+        "maxdd_pct": 20.08,
+        "calmar": 4.48
+      },
+      "slip_drop_20_to_40_pp": 10.48,
+      "gate_40bp_calmar_gain_pct": 1.7,
+      "pass_g1_40bp": false,
+      "pass_g2_oos18": true
+    },
+    {
+      "code": "R3_C2_CLOSE_175_005",
+      "route": "R3_C2",
+      "desc": "C2 收盘>=1.75R 移+0.05R (高原右)",
+      "tf_hours": 4,
+      "trades": 862,
+      "trades_per_year": 145.6,
+      "avg_hold_hours": 78.4,
+      "maker_fill_rate_pct": null,
+      "m20": {
+        "cagr_pct": 42.25,
+        "maxdd_pct": 23.82,
+        "calmar": 1.77,
+        "sharpe": 1.24,
+        "win_rate_pct": 42.2,
+        "profit_factor": 1.44,
+        "maxuw_months": 14.8
+      },
+      "m30": {
+        "cagr_pct": 37.25,
+        "maxdd_pct": 24.81,
+        "calmar": 1.5,
+        "sharpe": 1.14
+      },
+      "m40": {
+        "cagr_pct": 31.31,
+        "maxdd_pct": 25.79,
+        "calmar": 1.21,
+        "sharpe": 1.01
+      },
+      "m60": {
+        "cagr_pct": 20.59,
+        "maxdd_pct": 27.59,
+        "calmar": 0.75,
+        "sharpe": 0.76
+      },
+      "m2x_fee": {
+        "cagr_pct": 37.39,
+        "maxdd_pct": 25.01,
+        "calmar": 1.49
+      },
+      "oos20": {
+        "cagr_pct": 100.98,
+        "maxdd_pct": 19.6,
+        "calmar": 5.15,
+        "sharpe": 1.94,
+        "trades": 403
+      },
+      "oos40": {
+        "cagr_pct": 89.3,
+        "maxdd_pct": 20.49,
+        "calmar": 4.36
+      },
+      "slip_drop_20_to_40_pp": 10.94,
+      "gate_40bp_calmar_gain_pct": 0.0,
+      "pass_g1_40bp": false,
+      "pass_g2_oos18": true
+    },
+    {
+      "code": "R4_MAKER_000",
+      "route": "R4_EXEC",
+      "desc": "开仓改 Maker 挂开盘价 (2bp费·严格穿透成交)",
+      "tf_hours": 4,
+      "trades": 860,
+      "trades_per_year": 145.2,
+      "avg_hold_hours": 78.5,
+      "maker_fill_rate_pct": 99.2,
+      "m20": {
+        "cagr_pct": 43.25,
+        "maxdd_pct": 24.23,
+        "calmar": 1.79,
+        "sharpe": 1.27,
+        "win_rate_pct": 42.3,
+        "profit_factor": 1.46,
+        "maxuw_months": 16.1
+      },
+      "m30": {
+        "cagr_pct": 38.6,
+        "maxdd_pct": 25.6,
+        "calmar": 1.51,
+        "sharpe": 1.17
+      },
+      "m40": {
+        "cagr_pct": 31.19,
+        "maxdd_pct": 26.58,
+        "calmar": 1.17,
+        "sharpe": 1.02
+      },
+      "m60": {
+        "cagr_pct": 21.93,
+        "maxdd_pct": 27.89,
+        "calmar": 0.79,
+        "sharpe": 0.79
+      },
+      "m2x_fee": {
+        "cagr_pct": 40.37,
+        "maxdd_pct": 24.3,
+        "calmar": 1.66
+      },
+      "oos20": {
+        "cagr_pct": 89.27,
+        "maxdd_pct": 19.36,
+        "calmar": 4.61,
+        "sharpe": 1.84,
+        "trades": 402
+      },
+      "oos40": {
+        "cagr_pct": 72.98,
+        "maxdd_pct": 20.26,
+        "calmar": 3.6
+      },
+      "slip_drop_20_to_40_pp": 12.06,
+      "gate_40bp_calmar_gain_pct": -3.3,
+      "pass_g1_40bp": false,
+      "pass_g2_oos18": false
+    },
+    {
+      "code": "R4_MAKER_010",
+      "route": "R4_EXEC",
+      "desc": "开仓改 Maker 回踩0.10%挂单 (2bp费·未成撤单)",
+      "tf_hours": 4,
+      "trades": 840,
+      "trades_per_year": 141.8,
+      "avg_hold_hours": 76.7,
+      "maker_fill_rate_pct": 93.1,
+      "m20": {
+        "cagr_pct": 43.16,
+        "maxdd_pct": 24.32,
+        "calmar": 1.77,
+        "sharpe": 1.27,
+        "win_rate_pct": 42.7,
+        "profit_factor": 1.49,
+        "maxuw_months": 16.4
+      },
+      "m30": {
+        "cagr_pct": 37.26,
+        "maxdd_pct": 24.93,
+        "calmar": 1.49,
+        "sharpe": 1.14
+      },
+      "m40": {
+        "cagr_pct": 31.35,
+        "maxdd_pct": 26.41,
+        "calmar": 1.19,
+        "sharpe": 1.01
+      },
+      "m60": {
+        "cagr_pct": 18.78,
+        "maxdd_pct": 29.25,
+        "calmar": 0.64,
+        "sharpe": 0.71
+      },
+      "m2x_fee": {
+        "cagr_pct": 38.49,
+        "maxdd_pct": 24.53,
+        "calmar": 1.57
+      },
+      "oos20": {
+        "cagr_pct": 88.53,
+        "maxdd_pct": 19.4,
+        "calmar": 4.56,
+        "sharpe": 1.81,
+        "trades": 392
+      },
+      "oos40": {
+        "cagr_pct": 74.65,
+        "maxdd_pct": 20.29,
+        "calmar": 3.68
+      },
+      "slip_drop_20_to_40_pp": 11.81,
+      "gate_40bp_calmar_gain_pct": -1.7,
+      "pass_g1_40bp": false,
+      "pass_g2_oos18": false
+    },
+    {
+      "code": "R4_MAKER_025",
+      "route": "R4_EXEC",
+      "desc": "开仓改 Maker 回踩0.25%挂单 (2bp费·未成撤单)",
+      "tf_hours": 4,
+      "trades": 802,
+      "trades_per_year": 135.4,
+      "avg_hold_hours": 75.0,
+      "maker_fill_rate_pct": 83.9,
+      "m20": {
+        "cagr_pct": 33.84,
+        "maxdd_pct": 31.11,
+        "calmar": 1.09,
+        "sharpe": 1.11,
+        "win_rate_pct": 42.3,
+        "profit_factor": 1.43,
+        "maxuw_months": 18.1
+      },
+      "m30": {
+        "cagr_pct": 23.87,
+        "maxdd_pct": 33.31,
+        "calmar": 0.72,
+        "sharpe": 0.88
+      },
+      "m40": {
+        "cagr_pct": 20.49,
+        "maxdd_pct": 33.88,
+        "calmar": 0.61,
+        "sharpe": 0.79
+      },
+      "m60": {
+        "cagr_pct": 10.17,
+        "maxdd_pct": 36.12,
+        "calmar": 0.28,
+        "sharpe": 0.49
+      },
+      "m2x_fee": {
+        "cagr_pct": 24.56,
+        "maxdd_pct": 31.87,
+        "calmar": 0.77
+      },
+      "oos20": {
+        "cagr_pct": 83.33,
+        "maxdd_pct": 18.13,
+        "calmar": 4.6,
+        "sharpe": 1.72,
+        "trades": 380
+      },
+      "oos40": {
+        "cagr_pct": 72.96,
+        "maxdd_pct": 18.62,
+        "calmar": 3.92
+      },
+      "slip_drop_20_to_40_pp": 13.35,
+      "gate_40bp_calmar_gain_pct": -49.6,
+      "pass_g1_40bp": false,
+      "pass_g2_oos18": false
+    },
+    {
+      "code": "R4_MAKER_010_FB",
+      "route": "R4_EXEC",
+      "desc": "开仓先挂0.10% Maker，4H未成收盘Taker补追",
+      "tf_hours": 4,
+      "trades": 864,
+      "trades_per_year": 145.9,
+      "avg_hold_hours": 78.2,
+      "maker_fill_rate_pct": 93.5,
+      "m20": {
+        "cagr_pct": 42.48,
+        "maxdd_pct": 24.55,
+        "calmar": 1.73,
+        "sharpe": 1.24,
+        "win_rate_pct": 42.5,
+        "profit_factor": 1.45,
+        "maxuw_months": 14.4
+      },
+      "m30": {
+        "cagr_pct": 38.49,
+        "maxdd_pct": 25.18,
+        "calmar": 1.53,
+        "sharpe": 1.16
+      },
+      "m40": {
+        "cagr_pct": 33.24,
+        "maxdd_pct": 25.74,
+        "calmar": 1.29,
+        "sharpe": 1.04
+      },
+      "m60": {
+        "cagr_pct": 21.48,
+        "maxdd_pct": 27.41,
+        "calmar": 0.78,
+        "sharpe": 0.77
+      },
+      "m2x_fee": {
+        "cagr_pct": 39.05,
+        "maxdd_pct": 25.04,
+        "calmar": 1.56
+      },
+      "oos20": {
+        "cagr_pct": 101.02,
+        "maxdd_pct": 19.27,
+        "calmar": 5.24,
+        "sharpe": 1.94,
+        "trades": 402
+      },
+      "oos40": {
+        "cagr_pct": 87.43,
+        "maxdd_pct": 20.18,
+        "calmar": 4.33
+      },
+      "slip_drop_20_to_40_pp": 9.24,
+      "gate_40bp_calmar_gain_pct": 6.6,
+      "pass_g1_40bp": false,
+      "pass_g2_oos18": true
+    },
+    {
+      "code": "R4_TAKER_ENT10BP",
+      "route": "R4_EXEC",
+      "desc": "现实对照：Taker 开仓另计+10bp 盘口冲击",
+      "tf_hours": 4,
+      "trades": 858,
+      "trades_per_year": 144.9,
+      "avg_hold_hours": 79.7,
+      "maker_fill_rate_pct": null,
+      "m20": {
+        "cagr_pct": 31.98,
+        "maxdd_pct": 25.93,
+        "calmar": 1.23,
+        "sharpe": 1.04,
+        "win_rate_pct": 41.0,
+        "profit_factor": 1.35,
+        "maxuw_months": 16.4
+      },
+      "m30": {
+        "cagr_pct": 25.8,
+        "maxdd_pct": 27.25,
+        "calmar": 0.95,
+        "sharpe": 0.89
+      },
+      "m40": {
+        "cagr_pct": 20.46,
+        "maxdd_pct": 28.34,
+        "calmar": 0.72,
+        "sharpe": 0.76
+      },
+      "m60": {
+        "cagr_pct": 9.64,
+        "maxdd_pct": 28.86,
+        "calmar": 0.33,
+        "sharpe": 0.46
+      },
+      "m2x_fee": {
+        "cagr_pct": 24.56,
+        "maxdd_pct": 27.48,
+        "calmar": 0.89
+      },
+      "oos20": {
+        "cagr_pct": 91.95,
+        "maxdd_pct": 20.0,
+        "calmar": 4.6,
+        "sharpe": 1.86,
+        "trades": 403
+      },
+      "oos40": {
+        "cagr_pct": 81.56,
+        "maxdd_pct": 20.72,
+        "calmar": 3.94
+      },
+      "slip_drop_20_to_40_pp": 11.52,
+      "gate_40bp_calmar_gain_pct": -40.5,
+      "pass_g1_40bp": false,
+      "pass_g2_oos18": false
+    },
+    {
+      "code": "R1_BLEND_4H67_8H33",
+      "route": "R1_BLEND",
+      "desc": "双频混编: 67% 4H + 33% 8H(DC20)",
+      "tf_hours": 0,
+      "trades": 736,
+      "trades_per_year": 124.3,
+      "avg_hold_hours": null,
+      "maker_fill_rate_pct": null,
+      "m20": {
+        "cagr_pct": 36.74,
+        "maxdd_pct": 22.8,
+        "calmar": 1.61,
+        "sharpe": 1.2,
+        "maxuw_months": 16.4
+      },
+      "m30": null,
+      "m40": {
+        "cagr_pct": 27.91,
+        "maxdd_pct": 24.6,
+        "calmar": 1.13,
+        "sharpe": 0.98
+      },
+      "m60": null,
+      "m2x_fee": null,
+      "oos20": {
+        "cagr_pct": 96.33,
+        "maxdd_pct": 18.81,
+        "calmar": 5.12,
+        "sharpe": 2.0
+      },
+      "oos40": {
+        "cagr_pct": 87.26,
+        "maxdd_pct": 19.74,
+        "calmar": 4.42
+      },
+      "slip_drop_20_to_40_pp": 8.83,
+      "gate_40bp_calmar_gain_pct": -6.6,
+      "pass_g1_40bp": false,
+      "pass_g2_oos18": true
+    },
+    {
+      "code": "R1_BLEND_4H67_12H33",
+      "route": "R1_BLEND",
+      "desc": "双频混编: 67% 4H + 33% 12H(DC20)",
+      "tf_hours": 0,
+      "trades": 676,
+      "trades_per_year": 114.1,
+      "avg_hold_hours": null,
+      "maker_fill_rate_pct": null,
+      "m20": {
+        "cagr_pct": 29.5,
+        "maxdd_pct": 21.31,
+        "calmar": 1.38,
+        "sharpe": 1.1,
+        "maxuw_months": 16.4
+      },
+      "m30": null,
+      "m40": {
+        "cagr_pct": 22.12,
+        "maxdd_pct": 22.72,
+        "calmar": 0.97,
+        "sharpe": 0.89
+      },
+      "m60": null,
+      "m2x_fee": null,
+      "oos20": {
+        "cagr_pct": 82.75,
+        "maxdd_pct": 16.6,
+        "calmar": 4.99,
+        "sharpe": 1.92
+      },
+      "oos40": {
+        "cagr_pct": 74.76,
+        "maxdd_pct": 17.55,
+        "calmar": 4.26
+      },
+      "slip_drop_20_to_40_pp": 7.38,
+      "gate_40bp_calmar_gain_pct": -19.8,
+      "pass_g1_40bp": false,
+      "pass_g2_oos18": true
+    },
+    {
+      "code": "R1_BLEND_4H50_12H50",
+      "route": "R1_BLEND",
+      "desc": "双频混编: 50% 4H + 50% 12H(DC20)",
+      "tf_hours": 0,
+      "trades": 582,
+      "trades_per_year": 98.4,
+      "avg_hold_hours": null,
+      "maker_fill_rate_pct": null,
+      "m20": {
+        "cagr_pct": 23.3,
+        "maxdd_pct": 20.61,
+        "calmar": 1.13,
+        "sharpe": 0.98,
+        "maxuw_months": 16.4
+      },
+      "m30": null,
+      "m40": {
+        "cagr_pct": 17.52,
+        "maxdd_pct": 21.48,
+        "calmar": 0.82,
+        "sharpe": 0.8
+      },
+      "m60": null,
+      "m2x_fee": null,
+      "oos20": {
+        "cagr_pct": 73.91,
+        "maxdd_pct": 16.48,
+        "calmar": 4.48,
+        "sharpe": 1.88
+      },
+      "oos40": {
+        "cagr_pct": 67.56,
+        "maxdd_pct": 17.75,
+        "calmar": 3.81
+      },
+      "slip_drop_20_to_40_pp": 5.78,
+      "gate_40bp_calmar_gain_pct": -32.2,
+      "pass_g1_40bp": false,
+      "pass_g2_oos18": false
+    },
+    {
+      "code": "R1_BLEND_4H67_1D33",
+      "route": "R1_BLEND",
+      "desc": "双频混编: 67% 4H + 33% 1D(DC40纯趋势)",
+      "tf_hours": 0,
+      "trades": 624,
+      "trades_per_year": 105.4,
+      "avg_hold_hours": null,
+      "maker_fill_rate_pct": null,
+      "m20": {
+        "cagr_pct": 29.71,
+        "maxdd_pct": 21.52,
+        "calmar": 1.38,
+        "sharpe": 1.15,
+        "maxuw_months": 16.4
+      },
+      "m30": null,
+      "m40": {
+        "cagr_pct": 22.67,
+        "maxdd_pct": 23.08,
+        "calmar": 0.98,
+        "sharpe": 0.94
+      },
+      "m60": null,
+      "m2x_fee": null,
+      "oos20": {
+        "cagr_pct": 76.66,
+        "maxdd_pct": 14.56,
+        "calmar": 5.26,
+        "sharpe": 1.94
+      },
+      "oos40": {
+        "cagr_pct": 69.39,
+        "maxdd_pct": 15.55,
+        "calmar": 4.46
+      },
+      "slip_drop_20_to_40_pp": 7.04,
+      "gate_40bp_calmar_gain_pct": -19.0,
+      "pass_g1_40bp": false,
+      "pass_g2_oos18": true
+    }
+  ],
+  "joint_comparison": {
+    "V0_A96": {
+      "j5_q4_20bp": {
+        "cagr_pct": 32.89,
+        "maxdd_pct": 17.76,
+        "calmar": 1.85,
+        "sharpe": 1.59,
+        "maxuw_months": 11.5
+      },
+      "j5_q4_stress": {
+        "cagr_pct": 23.69,
+        "maxdd_pct": 20.69,
+        "calmar": 1.15,
+        "sharpe": 1.23
+      },
+      "j5_pit30_20bp": {
+        "cagr_pct": 34.09,
+        "maxdd_pct": 17.6,
+        "calmar": 1.94,
+        "sharpe": 1.68
+      },
+      "j8_pit30_20bp": {
+        "cagr_pct": 41.85,
+        "maxdd_pct": 17.06,
+        "calmar": 2.45,
+        "sharpe": 1.92
+      }
+    },
+    "R1_8H_DC20": {
+      "j5_q4_20bp": {
+        "cagr_pct": 24.9,
+        "maxdd_pct": 20.02,
+        "calmar": 1.24,
+        "sharpe": 1.33,
+        "maxuw_months": 24.9
+      },
+      "j5_q4_stress": {
+        "cagr_pct": 19.48,
+        "maxdd_pct": 23.08,
+        "calmar": 0.84,
+        "sharpe": 1.09
+      },
+      "j5_pit30_20bp": {
+        "cagr_pct": 28.14,
+        "maxdd_pct": 18.93,
+        "calmar": 1.49,
+        "sharpe": 1.52
+      },
+      "j8_pit30_20bp": {
+        "cagr_pct": 36.27,
+        "maxdd_pct": 18.97,
+        "calmar": 1.91,
+        "sharpe": 1.79
+      }
+    },
+    "R1_12H_DC20": {
+      "j5_q4_20bp": {
+        "cagr_pct": 18.7,
+        "maxdd_pct": 16.89,
+        "calmar": 1.11,
+        "sharpe": 1.12,
+        "maxuw_months": 19.2
+      },
+      "j5_q4_stress": {
+        "cagr_pct": 13.43,
+        "maxdd_pct": 18.5,
+        "calmar": 0.73,
+        "sharpe": 0.85
+      },
+      "j5_pit30_20bp": {
+        "cagr_pct": 21.15,
+        "maxdd_pct": 15.5,
+        "calmar": 1.36,
+        "sharpe": 1.29
+      },
+      "j8_pit30_20bp": {
+        "cagr_pct": 27.5,
+        "maxdd_pct": 15.49,
+        "calmar": 1.78,
+        "sharpe": 1.53
+      }
+    },
+    "R1_BLEND_4H67_12H33": {
+      "j5_q4_20bp": {
+        "cagr_pct": 27.5,
+        "maxdd_pct": 18.29,
+        "calmar": 1.5,
+        "sharpe": 1.46,
+        "maxuw_months": 18.8
+      },
+      "j5_q4_stress": {
+        "cagr_pct": 20.4,
+        "maxdd_pct": 19.65,
+        "calmar": 1.04,
+        "sharpe": 1.15
+      },
+      "j5_pit30_20bp": {
+        "cagr_pct": 29.93,
+        "maxdd_pct": 16.85,
+        "calmar": 1.78,
+        "sharpe": 1.62
+      },
+      "j8_pit30_20bp": {
+        "cagr_pct": 37.01,
+        "maxdd_pct": 15.96,
+        "calmar": 2.32,
+        "sharpe": 1.84
+      }
+    },
+    "R1_BLEND_4H67_1D33": {
+      "j5_q4_20bp": {
+        "cagr_pct": 27.5,
+        "maxdd_pct": 17.64,
+        "calmar": 1.56,
+        "sharpe": 1.48,
+        "maxuw_months": 19.0
+      },
+      "j5_q4_stress": {
+        "cagr_pct": 21.07,
+        "maxdd_pct": 18.13,
+        "calmar": 1.16,
+        "sharpe": 1.19
+      },
+      "j5_pit30_20bp": {
+        "cagr_pct": 30.06,
+        "maxdd_pct": 16.26,
+        "calmar": 1.85,
+        "sharpe": 1.64
+      },
+      "j8_pit30_20bp": {
+        "cagr_pct": 36.38,
+        "maxdd_pct": 16.24,
+        "calmar": 2.24,
+        "sharpe": 1.86
+      }
+    },
+    "R2_DC40_ONLY": {
+      "j5_q4_20bp": {
+        "cagr_pct": 26.64,
+        "maxdd_pct": 18.31,
+        "calmar": 1.45,
+        "sharpe": 1.38,
+        "maxuw_months": 19.0
+      },
+      "j5_q4_stress": {
+        "cagr_pct": 18.97,
+        "maxdd_pct": 18.67,
+        "calmar": 1.02,
+        "sharpe": 1.05
+      },
+      "j5_pit30_20bp": {
+        "cagr_pct": 29.2,
+        "maxdd_pct": 15.79,
+        "calmar": 1.85,
+        "sharpe": 1.53
+      },
+      "j8_pit30_20bp": {
+        "cagr_pct": 41.24,
+        "maxdd_pct": 16.62,
+        "calmar": 2.48,
+        "sharpe": 1.93
+      }
+    },
+    "R2_V6_RISK_050": {
+      "j5_q4_20bp": {
+        "cagr_pct": 30.03,
+        "maxdd_pct": 18.56,
+        "calmar": 1.62,
+        "sharpe": 1.51,
+        "maxuw_months": 18.8
+      },
+      "j5_q4_stress": {
+        "cagr_pct": 21.76,
+        "maxdd_pct": 20.16,
+        "calmar": 1.08,
+        "sharpe": 1.17
+      },
+      "j5_pit30_20bp": {
+        "cagr_pct": 32.78,
+        "maxdd_pct": 17.11,
+        "calmar": 1.92,
+        "sharpe": 1.67
+      },
+      "j8_pit30_20bp": {
+        "cagr_pct": 40.57,
+        "maxdd_pct": 16.6,
+        "calmar": 2.44,
+        "sharpe": 1.9
+      }
+    },
+    "R3_C2_WICK_005": {
+      "j5_q4_20bp": {
+        "cagr_pct": 32.89,
+        "maxdd_pct": 19.16,
+        "calmar": 1.72,
+        "sharpe": 1.59,
+        "maxuw_months": 11.5
+      },
+      "j5_q4_stress": {
+        "cagr_pct": 25.05,
+        "maxdd_pct": 20.65,
+        "calmar": 1.21,
+        "sharpe": 1.29
+      },
+      "j5_pit30_20bp": {
+        "cagr_pct": 36.31,
+        "maxdd_pct": 16.78,
+        "calmar": 2.16,
+        "sharpe": 1.77
+      },
+      "j8_pit30_20bp": {
+        "cagr_pct": 42.44,
+        "maxdd_pct": 16.21,
+        "calmar": 2.62,
+        "sharpe": 1.94
+      }
+    },
+    "R3_C2_CLOSE_150_005": {
+      "j5_q4_20bp": {
+        "cagr_pct": 32.92,
+        "maxdd_pct": 17.83,
+        "calmar": 1.85,
+        "sharpe": 1.59,
+        "maxuw_months": 11.5
+      },
+      "j5_q4_stress": {
+        "cagr_pct": 24.04,
+        "maxdd_pct": 20.58,
+        "calmar": 1.17,
+        "sharpe": 1.24
+      },
+      "j5_pit30_20bp": {
+        "cagr_pct": 34.17,
+        "maxdd_pct": 17.69,
+        "calmar": 1.93,
+        "sharpe": 1.69
+      },
+      "j8_pit30_20bp": {
+        "cagr_pct": 42.29,
+        "maxdd_pct": 17.15,
+        "calmar": 2.47,
+        "sharpe": 1.93
+      }
+    },
+    "R4_MAKER_000": {
+      "j5_q4_20bp": {
+        "cagr_pct": 33.21,
+        "maxdd_pct": 17.86,
+        "calmar": 1.86,
+        "sharpe": 1.61,
+        "maxuw_months": 11.7
+      },
+      "j5_q4_stress": {
+        "cagr_pct": 23.71,
+        "maxdd_pct": 20.54,
+        "calmar": 1.15,
+        "sharpe": 1.23
+      },
+      "j5_pit30_20bp": {
+        "cagr_pct": 34.52,
+        "maxdd_pct": 17.72,
+        "calmar": 1.95,
+        "sharpe": 1.71
+      },
+      "j8_pit30_20bp": {
+        "cagr_pct": 41.67,
+        "maxdd_pct": 17.71,
+        "calmar": 2.35,
+        "sharpe": 1.93
+      }
+    },
+    "R4_MAKER_010": {
+      "j5_q4_20bp": {
+        "cagr_pct": 32.44,
+        "maxdd_pct": 17.82,
+        "calmar": 1.82,
+        "sharpe": 1.57,
+        "maxuw_months": 11.8
+      },
+      "j5_q4_stress": {
+        "cagr_pct": 23.21,
+        "maxdd_pct": 19.71,
+        "calmar": 1.18,
+        "sharpe": 1.21
+      },
+      "j5_pit30_20bp": {
+        "cagr_pct": 35.19,
+        "maxdd_pct": 16.45,
+        "calmar": 2.14,
+        "sharpe": 1.74
+      },
+      "j8_pit30_20bp": {
+        "cagr_pct": 41.03,
+        "maxdd_pct": 16.5,
+        "calmar": 2.49,
+        "sharpe": 1.9
+      }
+    }
+  },
+  "physical_truncation_checks": {
+    "V0_A96": [
+      {
+        "cutoff": "2022-06-30",
+        "checked_days": 545,
+        "max_abs_eq_diff": 0.0
+      },
+      {
+        "cutoff": "2023-12-31",
+        "checked_days": 1094,
+        "max_abs_eq_diff": 0.0
+      },
+      {
+        "cutoff": "2024-09-30",
+        "checked_days": 1368,
+        "max_abs_eq_diff": 0.0
+      },
+      {
+        "cutoff": "2025-06-30",
+        "checked_days": 1641,
+        "max_abs_eq_diff": 0.0
+      }
+    ],
+    "R1_12H_DC20": [
+      {
+        "cutoff": "2022-06-30",
+        "checked_days": 545,
+        "max_abs_eq_diff": 0.0
+      },
+      {
+        "cutoff": "2023-12-31",
+        "checked_days": 1094,
+        "max_abs_eq_diff": 0.0
+      },
+      {
+        "cutoff": "2024-09-30",
+        "checked_days": 1368,
+        "max_abs_eq_diff": 0.0
+      },
+      {
+        "cutoff": "2025-06-30",
+        "checked_days": 1641,
+        "max_abs_eq_diff": 0.0
+      }
+    ],
+    "R3_C2_CLOSE_150_005": [
+      {
+        "cutoff": "2022-06-30",
+        "checked_days": 545,
+        "max_abs_eq_diff": 0.0
+      },
+      {
+        "cutoff": "2023-12-31",
+        "checked_days": 1094,
+        "max_abs_eq_diff": 0.0
+      },
+      {
+        "cutoff": "2024-09-30",
+        "checked_days": 1368,
+        "max_abs_eq_diff": 0.0
+      },
+      {
+        "cutoff": "2025-06-30",
+        "checked_days": 1641,
+        "max_abs_eq_diff": 0.0
+      }
+    ],
+    "R4_MAKER_000": [
+      {
+        "cutoff": "2022-06-30",
+        "checked_days": 545,
+        "max_abs_eq_diff": 0.0
+      },
+      {
+        "cutoff": "2023-12-31",
+        "checked_days": 1094,
+        "max_abs_eq_diff": 0.0
+      },
+      {
+        "cutoff": "2024-09-30",
+        "checked_days": 1368,
+        "max_abs_eq_diff": 0.0
+      },
+      {
+        "cutoff": "2025-06-30",
+        "checked_days": 1641,
+        "max_abs_eq_diff": 0.0
+      }
+    ]
+  }
+}

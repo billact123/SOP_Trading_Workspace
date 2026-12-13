@@ -16,6 +16,69 @@ def _utc_now() -> str:
     return datetime.now(tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def calc_adverse_slippage_bps(
+    side: str,
+    expected_price: float,
+    filled_price: float,
+    direction: int = 1,
+) -> float:
+    """计算有方向真实滑点（bps，正数恒代表不利滑点，负数代表有利价格改善）。
+
+    - 买入成交（多头 OPEN 或空头 CLOSE/SL/TP）：filled > expected 为不利滑点（正）
+    - 卖出成交（空头 OPEN 或多头 CLOSE/SL/TP）：filled < expected 为不利滑点（正）
+    """
+    exp = float(expected_price or 0.0)
+    fil = float(filled_price or 0.0)
+    if exp <= 0.0 or fil <= 0.0:
+        return 0.0
+    d = 1 if int(direction or 1) >= 0 else -1
+    is_open = str(side or "").strip().upper().startswith("OPEN")
+    is_buy_fill = (d == 1 and is_open) or (d == -1 and not is_open)
+    if is_buy_fill:
+        return ((fil - exp) / exp) * 10000.0
+    return ((exp - fil) / exp) * 10000.0
+
+
+def infer_fill_category(
+    engine: str,
+    side: str,
+    note: str = "",
+    explicit_category: str = "",
+) -> str:
+    """将成交归入标准五维滑点分类：ENTRY / SL / GAP_SL / TP / CORE / MANUAL_EXIT。"""
+    exp = str(explicit_category or "").strip().upper()
+    if exp:
+        return exp
+    eng_u = str(engine or "").strip().upper()
+    side_u = str(side or "").strip().upper()
+    note_s = str(note or "")
+    if eng_u == "CORE":
+        return "CORE"
+    if side_u.startswith("OPEN"):
+        return "ENTRY"
+    if side_u == "GAP_SL" or "跳空" in note_s:
+        return "GAP_SL"
+    if "时间止损" in note_s or "满10" in note_s:
+        return "MANUAL_EXIT"
+    if side_u == "SL_CLOSE" or "止损" in note_s or "SL" in side_u:
+        return "SL"
+    if side_u == "TP_CLOSE" or "止盈" in note_s or "TP" in side_u:
+        return "TP"
+    return "MANUAL_EXIT"
+
+
+def _calc_percentile(sorted_vals: List[float], q: float) -> float:
+    if not sorted_vals:
+        return 0.0
+    if len(sorted_vals) == 1:
+        return sorted_vals[0]
+    pos = max(0.0, min(1.0, q)) * (len(sorted_vals) - 1)
+    lo = int(pos)
+    hi = min(len(sorted_vals) - 1, lo + 1)
+    frac = pos - lo
+    return sorted_vals[lo] * (1.0 - frac) + sorted_vals[hi] * frac
+
+
 class _AutoClosingConnection(sqlite3.Connection):
     """离开 with 上下文时保留 SQLite 自动提交/回滚语义并强制 close() 释放句柄。"""
 
@@ -196,6 +259,18 @@ class StateDB:
                     external_id TEXT NOT NULL UNIQUE,
                     created_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS passive_yield (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ts TEXT NOT NULL,
+                    yield_date TEXT NOT NULL,
+                    asset TEXT NOT NULL DEFAULT 'USDT',
+                    amount_usdt REAL NOT NULL,
+                    source TEXT NOT NULL DEFAULT 'MANUAL',
+                    external_id TEXT NOT NULL UNIQUE,
+                    note TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
                 """
             )
             # 幂等迁移：为多空双向策略补齐 direction 列（1=做多, -1=做空），兼容存量美股数据库
@@ -203,6 +278,11 @@ class StateDB:
                 cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({tbl})").fetchall()}
                 if "direction" not in cols:
                     conn.execute(f"ALTER TABLE {tbl} ADD COLUMN direction INTEGER NOT NULL DEFAULT 1")
+            fill_cols = {r["name"] for r in conn.execute("PRAGMA table_info(execution_fills)").fetchall()}
+            if "direction" not in fill_cols:
+                conn.execute("ALTER TABLE execution_fills ADD COLUMN direction INTEGER NOT NULL DEFAULT 1")
+            if "category" not in fill_cols:
+                conn.execute("ALTER TABLE execution_fills ADD COLUMN category TEXT NOT NULL DEFAULT ''")
             eq_cols = {r["name"] for r in conn.execute("PRAGMA table_info(equity_snapshots)").fetchall()}
             for col_name, col_def in (
                 ("nav", "REAL NOT NULL DEFAULT 1.0"),
@@ -225,8 +305,86 @@ class StateDB:
             conn.execute(
                 "CREATE UNIQUE INDEX IF NOT EXISTS idx_execution_fills_idem ON execution_fills(idempotency_key) WHERE idempotency_key IS NOT NULL"
             )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_execution_fills_cat_id ON execution_fills(category, id DESC)"
+            )
         self._backfill_legacy_nav_if_needed()
         self._ensure_legacy_nav_init_ms()
+        self._migrate_legacy_execution_fills()
+
+    def _migrate_legacy_execution_fills(self) -> None:
+        """存量库一次性幂等迁移：回填 execution_fills 的真实多空方向、五维分类，并用有方向公式重算历史反号滑点。"""
+        if self.get_state("exec_fills_v2_migrated", "") == "1":
+            return
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id, trade_date, symbol, engine, side, expected_price, filled_price, note, idempotency_key, direction, category FROM execution_fills"
+            ).fetchall()
+            for r in rows:
+                old_cat = str(r["category"] or "").strip()
+                side_u = str(r["side"] or "").strip().upper()
+                sym = str(r["symbol"] or "").strip().upper()
+                tdate = str(r["trade_date"] or "")
+                fil_px = float(r["filled_price"] or 0.0)
+                exp_px = float(r["expected_price"] or 0.0)
+                idem = r["idempotency_key"]
+                real_dir: Optional[int] = None
+
+                # 优先通过 idempotency_key 精确对齐 trade_history 真实多空方向
+                if idem:
+                    tr = conn.execute(
+                        "SELECT direction FROM trade_history WHERE idempotency_key = ? LIMIT 1", (idem,)
+                    ).fetchone()
+                    if tr is not None:
+                        real_dir = 1 if int(tr["direction"] or 1) >= 0 else -1
+
+                if real_dir is None:
+                    if side_u.startswith("OPEN"):
+                        pos_rows = conn.execute(
+                            "SELECT direction, entry_price FROM positions WHERE symbol = ? AND entry_date = ?",
+                            (sym, tdate),
+                        ).fetchall()
+                        for pr in pos_rows:
+                            if fil_px <= 0 or abs(float(pr["entry_price"] or 0.0) - fil_px) <= max(1e-4, 0.002 * fil_px):
+                                real_dir = 1 if int(pr["direction"] or 1) >= 0 else -1
+                                break
+                        if real_dir is None:
+                            tr_rows = conn.execute(
+                                "SELECT direction, entry_price FROM trade_history WHERE symbol = ? AND entry_date = ?",
+                                (sym, tdate),
+                            ).fetchall()
+                            for tr in tr_rows:
+                                if fil_px <= 0 or abs(float(tr["entry_price"] or 0.0) - fil_px) <= max(1e-4, 0.002 * fil_px):
+                                    real_dir = 1 if int(tr["direction"] or 1) >= 0 else -1
+                                    break
+                    else:
+                        tr_rows = conn.execute(
+                            "SELECT direction, exit_price FROM trade_history WHERE symbol = ? AND exit_date = ? ORDER BY id DESC",
+                            (sym, tdate),
+                        ).fetchall()
+                        for tr in tr_rows:
+                            if fil_px <= 0 or abs(float(tr["exit_price"] or 0.0) - fil_px) <= max(1e-4, 0.002 * fil_px):
+                                real_dir = 1 if int(tr["direction"] or 1) >= 0 else -1
+                                break
+                        if real_dir is None and len(tr_rows) == 1:
+                            real_dir = 1 if int(tr_rows[0]["direction"] or 1) >= 0 else -1
+
+                if real_dir is None:
+                    real_dir = 1 if int(r["direction"] or 1) >= 0 else -1
+                new_cat = infer_fill_category(r["engine"], side_u, r["note"], explicit_category=old_cat)
+                new_slip = calc_adverse_slippage_bps(side_u, exp_px, fil_px, direction=real_dir)
+                conn.execute(
+                    "UPDATE execution_fills SET direction = ?, category = ?, slippage_bps = ? WHERE id = ?",
+                    (real_dir, new_cat, new_slip, int(r["id"])),
+                )
+            conn.execute(
+                """
+                INSERT INTO bot_state(key, value, updated_at)
+                VALUES ('exec_fills_v2_migrated', '1', ?)
+                ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at
+                """,
+                (_utc_now(),),
+            )
 
     def _ensure_legacy_nav_init_ms(self) -> None:
         """存量升级兜底：若已标记 nav_initialized=1 但缺少 nav_init_ms，按最早快照或建账时间戳补齐。"""
@@ -429,6 +587,7 @@ class StateDB:
         mark_initialized: bool = False,
         manual_bindings: Optional[List[tuple[int, str]]] = None,
         extra_state: Optional[Dict[str, str]] = None,
+        archive_prior_yield: bool = False,
     ) -> List[Dict[str, Any]]:
         """在单个 BEGIN IMMEDIATE 原子事务内一次性写入出入金流水、手工绑定与 NAV 状态，消除并发撕裂。"""
         now_iso = _utc_now()
@@ -492,6 +651,14 @@ class StateDB:
                         """,
                         (k, v, now_iso),
                     )
+                if archive_prior_yield:
+                    conn.execute(
+                        """
+                        UPDATE passive_yield
+                        SET note = 'ARCHIVED_PREV_EPOCH'
+                        WHERE COALESCE(note, '') NOT IN ('BASELINE_PRE_INIT', 'ARCHIVED_PREV_EPOCH')
+                        """
+                    )
                 conn.execute("COMMIT;")
             except Exception:
                 conn.execute("ROLLBACK;")
@@ -540,10 +707,16 @@ class StateDB:
                     bak = self.db_path.with_suffix(f".bak_{datetime.now(tz=timezone.utc).strftime('%Y%m%d_%H%M%S')}.db")
                     self.backup_to(bak)
                 with self._connect() as conn:
-                    for tbl in ("positions", "pending_signals", "equity_snapshots", "capital_flows", "funding_income", "trade_history", "execution_fills"):
+                    for tbl in ("positions", "pending_signals", "equity_snapshots", "capital_flows", "funding_income", "passive_yield", "trade_history", "execution_fills"):
                         conn.execute(f"DELETE FROM {tbl}")
                     conn.execute(
-                        "DELETE FROM bot_state WHERE key LIKE 'nav_%' OR key IN ('peak_equity','paused','breaker_latched','breaker_core_done','paper_wallet_balance','last_post_close_date','last_market_open_date','crypto_last_4h_bar_ms','crypto_last_sig_ms_json','us_last_sig_dates_json','pending_resume_json','pending_flatten_json')"
+                        """
+                        DELETE FROM bot_state
+                        WHERE key NOT IN (
+                            'runtime_mode', 'runtime_venue', 'runtime_ledger_group',
+                            'last_tg_offset', 'tg_offset_initialized', 'exec_fills_v2_migrated'
+                        )
+                        """
                     )
             self.set_state("runtime_mode", mode_n)
             self.set_state("runtime_venue", venue_n)
@@ -720,6 +893,74 @@ class StateDB:
                 "SELECT * FROM funding_income WHERE income_date LIKE ? ORDER BY id ASC", (f"{year_month}%",)
             ).fetchall()
             return [dict(r) for r in rows]
+
+    def record_passive_yield(
+        self,
+        ts_str: str,
+        yield_date: str,
+        asset: str,
+        amount_usdt: float,
+        source: str,
+        external_id: str,
+        note: str = "",
+    ) -> bool:
+        """幂等记录闲置资金生息收益（Simple Earn / BFUSD / 手动 LDUSDT 补登），与交易盈亏独立分账。"""
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT OR IGNORE INTO passive_yield(
+                    ts, yield_date, asset, amount_usdt, source, external_id, note, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (ts_str, yield_date, str(asset or "USDT").upper(), float(amount_usdt), str(source or "MANUAL").upper(), external_id, note, _utc_now()),
+            )
+            return cur.rowcount > 0
+
+    def get_passive_yield_by_month(self, year_month: str) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM passive_yield WHERE yield_date LIKE ? AND COALESCE(note, '') NOT IN ('BASELINE_PRE_INIT', 'ARCHIVED_PREV_EPOCH') ORDER BY id ASC",
+                (f"{year_month}%",),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_recent_passive_yields(self, limit: int = 10) -> List[Dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM passive_yield WHERE COALESCE(note, '') NOT IN ('BASELINE_PRE_INIT', 'ARCHIVED_PREV_EPOCH') ORDER BY id DESC LIMIT ?",
+                (max(1, int(limit)),),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_total_passive_yield(self, up_to_month: Optional[str] = None) -> float:
+        with self._connect() as conn:
+            if up_to_month:
+                row = conn.execute(
+                    "SELECT COALESCE(SUM(amount_usdt), 0.0) AS s FROM passive_yield WHERE COALESCE(note, '') NOT IN ('BASELINE_PRE_INIT', 'ARCHIVED_PREV_EPOCH') AND substr(yield_date, 1, 7) <= ?",
+                    (up_to_month,),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    "SELECT COALESCE(SUM(amount_usdt), 0.0) AS s FROM passive_yield WHERE COALESCE(note, '') NOT IN ('BASELINE_PRE_INIT', 'ARCHIVED_PREV_EPOCH')"
+                ).fetchone()
+            return float(row["s"] if row else 0.0)
+
+    def delete_last_manual_passive_yield(self) -> Optional[Dict[str, Any]]:
+        """撤销最近一条手动登记的生息记录（用于 /yield_undo 纠偏，不动自动同步流水）。"""
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT * FROM passive_yield
+                WHERE source IN ('MANUAL', 'LDUSDT_MANUAL')
+                  AND COALESCE(note, '') NOT IN ('BASELINE_PRE_INIT', 'ARCHIVED_PREV_EPOCH')
+                ORDER BY id DESC LIMIT 1
+                """
+            ).fetchone()
+            if row is None:
+                return None
+            rec = dict(row)
+            conn.execute("DELETE FROM passive_yield WHERE id = ?", (int(rec["id"]),))
+            return rec
 
     # --- positions ---
     def get_open_positions(self) -> Dict[str, PositionRecord]:
@@ -917,6 +1158,7 @@ class StateDB:
         expected_price: float = 0.0,
         fill_fee_usdt: Optional[float] = None,
         idempotency_key: Optional[str] = None,
+        fill_category: str = "",
     ) -> Tuple[bool, float]:
         """在单个 BEGIN IMMEDIATE 事务内原子完成持仓扣减/关仓、历史盈亏落库与滑点记录（防撕裂与幂等防重）。"""
         qty = float(filled_qty)
@@ -934,13 +1176,8 @@ class StateDB:
 
         exp_px = float(expected_price) if expected_price > 0 else float(exit_price)
         side_u = fill_side.upper()
-        if exp_px > 0:
-            if side_u == "OPEN":
-                slip_bps = ((exit_price - exp_px) / exp_px) * 10000.0
-            else:
-                slip_bps = ((exp_px - exit_price) / exp_px) * 10000.0
-        else:
-            slip_bps = 0.0
+        slip_bps = calc_adverse_slippage_bps(side_u, exp_px, exit_price, direction=direction)
+        cat_u = infer_fill_category(pos.engine, side_u, exit_reason, explicit_category=fill_category)
         notional = abs(exit_price * qty)
         f_fee = float(fill_fee_usdt) if fill_fee_usdt is not None else float(fee_usdt)
 
@@ -1002,12 +1239,12 @@ class StateDB:
                         """
                         INSERT OR IGNORE INTO execution_fills(
                             ts, trade_date, symbol, engine, side, expected_price, filled_price,
-                            slippage_bps, qty, notional_usdt, fee_usdt, note, idempotency_key
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            slippage_bps, qty, notional_usdt, fee_usdt, note, idempotency_key, direction, category
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             now_iso, exit_date, pos.symbol, pos.engine, side_u, exp_px, exit_price,
-                            slip_bps, qty, notional, f_fee, exit_reason, idempotency_key,
+                            slip_bps, qty, notional, f_fee, exit_reason, idempotency_key, direction, cat_u,
                         ),
                     )
                 conn.execute("COMMIT;")
@@ -1133,50 +1370,129 @@ class StateDB:
         fee_usdt: float = 0.0,
         note: str = "",
         idempotency_key: Optional[str] = None,
+        direction: int = 1,
+        category: str = "",
     ) -> float:
-        """记录实盘/模拟成交滑点（bps，正数表示不利滑点），用于月度归因。"""
+        """记录实盘/模拟成交滑点（bps，按多空方向修正，正数恒表示不利滑点），用于五维监控与月度归因。"""
         side_u = side.upper()
-        if expected_price > 0:
-            if side_u == "OPEN":
-                slip_bps = ((filled_price - expected_price) / expected_price) * 10000.0
-            else:
-                slip_bps = ((expected_price - filled_price) / expected_price) * 10000.0
-        else:
-            slip_bps = 0.0
+        dir_n = 1 if int(direction or 1) >= 0 else -1
+        slip_bps = calc_adverse_slippage_bps(side_u, expected_price, filled_price, direction=dir_n)
+        cat_u = infer_fill_category(engine, side_u, note, explicit_category=category)
         notional = abs(filled_price * qty)
         with self._connect() as conn:
             conn.execute(
                 """
                 INSERT OR IGNORE INTO execution_fills(
                     ts, trade_date, symbol, engine, side, expected_price, filled_price,
-                    slippage_bps, qty, notional_usdt, fee_usdt, note, idempotency_key
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    slippage_bps, qty, notional_usdt, fee_usdt, note, idempotency_key, direction, category
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     _utc_now(), trade_date, symbol, engine, side_u, expected_price, filled_price,
-                    slip_bps, qty, notional, fee_usdt, note, idempotency_key,
+                    slip_bps, qty, notional, fee_usdt, note, idempotency_key, dir_n, cat_u,
                 ),
             )
         return slip_bps
 
-    def get_recent_sl_slippage_stats(self, limit: int = 30) -> Dict[str, Any]:
-        """统计最近 N 笔真实止损平仓成交的平均与最差滑点（bps），自动剔除 [估算] 记录。"""
+    @staticmethod
+    def _summarize_slippage_values(vals: List[float], notional_usdt: float = 0.0) -> Dict[str, Any]:
+        cnt = len(vals)
+        if cnt == 0:
+            return {
+                "count": 0,
+                "avg_bps": 0.0,
+                "p50_bps": 0.0,
+                "p90_bps": 0.0,
+                "max_bps": 0.0,
+                "notional_usdt": round(notional_usdt, 2),
+            }
+        sv = sorted(vals)
+        return {
+            "count": cnt,
+            "avg_bps": round(sum(vals) / cnt, 2),
+            "p50_bps": round(_calc_percentile(sv, 0.50), 2),
+            "p90_bps": round(_calc_percentile(sv, 0.90), 2),
+            "max_bps": round(sv[-1], 2),
+            "notional_usdt": round(notional_usdt, 2),
+        }
+
+    def get_slippage_breakdown(
+        self,
+        year_month: Optional[str] = None,
+        limit: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """按五维分类（ENTRY / SL / GAP_SL / TP / CORE / MANUAL_EXIT）汇总真实滑点均值、P50、P90 与最差值（自动剔除 [估算]）。"""
+        with self._connect() as conn:
+            if year_month:
+                rows = conn.execute(
+                    "SELECT engine, side, slippage_bps, notional_usdt, note, category FROM execution_fills WHERE trade_date LIKE ? AND note NOT LIKE '%[估算]%' ORDER BY id DESC",
+                    (f"{year_month}%",),
+                ).fetchall()
+            elif limit is not None:
+                rows = conn.execute(
+                    "SELECT engine, side, slippage_bps, notional_usdt, note, category FROM execution_fills WHERE note NOT LIKE '%[估算]%' ORDER BY id DESC LIMIT ?",
+                    (max(1, int(limit)),),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT engine, side, slippage_bps, notional_usdt, note, category FROM execution_fills WHERE note NOT LIKE '%[估算]%' ORDER BY id DESC"
+                ).fetchall()
+
+        buckets: Dict[str, List[float]] = {k: [] for k in ("ENTRY", "SL", "GAP_SL", "TP", "CORE", "MANUAL_EXIT")}
+        not_by_cat: Dict[str, float] = {k: 0.0 for k in buckets}
+        all_vals: List[float] = []
+        all_not = 0.0
+        for r in rows:
+            cat = infer_fill_category(r["engine"], r["side"], r["note"], explicit_category=r["category"] or "")
+            if cat not in buckets:
+                buckets[cat] = []
+                not_by_cat[cat] = 0.0
+            v = float(r["slippage_bps"])
+            nt = float(r["notional_usdt"] or 0.0)
+            buckets[cat].append(v)
+            not_by_cat[cat] += nt
+            all_vals.append(v)
+            all_not += nt
+
+        return {
+            "overall": self._summarize_slippage_values(all_vals, all_not),
+            "categories": {k: self._summarize_slippage_values(vals, not_by_cat[k]) for k, vals in buckets.items()},
+        }
+
+    def get_recent_category_slippage_stats(self, categories: List[str], limit: int = 30) -> Dict[str, Any]:
+        """统计最近 N 笔指定分类真实成交的滑点统计（SQL 原生按分类过滤 LIMIT，彻底杜绝高频他类成交截断）。"""
+        wanted_list = sorted({str(c).strip().upper() for c in categories if str(c).strip()})
+        if not wanted_list:
+            return self._summarize_slippage_values([])
+        lim = max(1, int(limit))
+        placeholders = ",".join("?" for _ in wanted_list)
         with self._connect() as conn:
             rows = conn.execute(
-                """
-                SELECT slippage_bps FROM execution_fills
-                WHERE side IN ('SL_CLOSE', 'CLOSE')
-                  AND (side = 'SL_CLOSE' OR note LIKE '%止损%')
+                f"""
+                SELECT engine, side, slippage_bps, notional_usdt, note, category
+                FROM execution_fills
+                WHERE category IN ({placeholders})
                   AND note NOT LIKE '%[估算]%'
-                ORDER BY id DESC LIMIT ?
+                ORDER BY id DESC
+                LIMIT ?
                 """,
-                (max(1, int(limit)),),
+                (*wanted_list, lim),
             ).fetchall()
-        vals = [float(r["slippage_bps"]) for r in rows]
-        cnt = len(vals)
-        avg_bps = (sum(vals) / cnt) if cnt > 0 else 0.0
-        max_bps = max(vals) if vals else 0.0
-        return {"count": cnt, "avg_bps": round(avg_bps, 2), "max_bps": round(max_bps, 2)}
+        wanted = set(wanted_list)
+        vals: List[float] = []
+        tot_not = 0.0
+        for r in rows:
+            cat = infer_fill_category(r["engine"], r["side"], r["note"], explicit_category=r["category"] or "")
+            if cat in wanted:
+                vals.append(float(r["slippage_bps"]))
+                tot_not += float(r["notional_usdt"] or 0.0)
+                if len(vals) >= lim:
+                    break
+        return self._summarize_slippage_values(vals, tot_not)
+
+    def get_recent_sl_slippage_stats(self, limit: int = 30) -> Dict[str, Any]:
+        """统计最近 N 笔真实止损平仓成交（不含隔夜跳空 GAP_SL 与 [估算]）的平均/P50/P90/最差滑点（bps）。"""
+        return self.get_recent_category_slippage_stats(["SL"], limit=limit)
 
     def get_monthly_attribution(self, year_month: Optional[str] = None) -> Dict[str, Any]:
         """按月份汇总平仓盈亏、手续费/资金费、实盘成交滑点与净值回撤。"""
@@ -1209,6 +1525,10 @@ class StateDB:
             fund_rows = conn.execute(
                 "SELECT * FROM funding_income WHERE income_date LIKE ? ORDER BY id ASC", (like_pat,)
             ).fetchall()
+            yield_rows = conn.execute(
+                "SELECT * FROM passive_yield WHERE yield_date LIKE ? AND COALESCE(note, '') NOT IN ('BASELINE_PRE_INIT', 'ARCHIVED_PREV_EPOCH') ORDER BY id ASC",
+                (like_pat,),
+            ).fetchall()
 
         trade_count = len(tr_rows)
         win_count = sum(1 for r in tr_rows if float(r["net_pnl_usdt"]) > 0)
@@ -1237,8 +1557,9 @@ class StateDB:
         core_fee_usdt = sum(float(r["fee_usdt"]) for r in core_rows)
         core_net_pnl = sum(float(r["net_pnl_usdt"]) for r in core_rows)
 
-        fill_count = len(fill_rows)
-        slips = [float(r["slippage_bps"]) for r in fill_rows]
+        real_fill_rows = [r for r in fill_rows if "[估算]" not in str(r["note"] or "")]
+        fill_count = len(real_fill_rows)
+        slips = [float(r["slippage_bps"]) for r in real_fill_rows]
         avg_slip = (sum(slips) / fill_count) if fill_count > 0 else 0.0
         max_slip = max(slips) if slips else 0.0
         total_notional = sum(float(r["notional_usdt"]) for r in fill_rows)
@@ -1253,6 +1574,9 @@ class StateDB:
         withdraw_usdt = sum(-float(r["amount_usdt"]) for r in flow_rows if float(r["amount_usdt"]) < 0)
         net_flow_usdt = deposit_usdt - withdraw_usdt
         real_funding_income_usdt = sum(float(r["amount_usdt"]) for r in fund_rows)
+        passive_yield_usdt = sum(float(r["amount_usdt"]) for r in yield_rows)
+        cum_passive_yield_usdt = self.get_total_passive_yield(up_to_month=ym)
+        slip_breakdown = self.get_slippage_breakdown(year_month=ym)
 
         start_nav = (
             float(anchor_row["nav"])
@@ -1262,12 +1586,18 @@ class StateDB:
         end_nav = float(eq_rows[-1]["nav"]) if eq_rows and "nav" in eq_rows[-1].keys() else 1.0
         twr_ret_pct = ((end_nav / start_nav - 1.0) * 100.0) if (eq_rows and start_nav > 0) else 0.0
 
-        total_equity_change_usdt = (end_eq - start_eq) if eq_rows else (net_flow_usdt + net_pnl + real_funding_income_usdt)
-        total_equity_change_pct = ((total_equity_change_usdt / start_eq) * 100.0) if start_eq > 0 else 0.0
         start_np = float(anchor_row["net_principal"] or 0.0) if (anchor_row is not None and "net_principal" in anchor_row.keys()) else 0.0
         end_np = float(eq_rows[-1]["net_principal"] or 0.0) if (eq_rows and "net_principal" in eq_rows[-1].keys()) else 0.0
         effective_net_flow = (end_np - start_np) if (eq_rows and start_np > 0 and end_np > 0) else net_flow_usdt
-        strategy_pnl_usdt = (end_eq - start_eq - effective_net_flow) if eq_rows else (net_pnl + real_funding_income_usdt)
+        if eq_rows:
+            total_equity_change_usdt = end_eq - start_eq
+            strategy_pnl_usdt = end_eq - start_eq - effective_net_flow
+            pure_trading_pnl_usdt = strategy_pnl_usdt - passive_yield_usdt
+        else:
+            pure_trading_pnl_usdt = net_pnl + real_funding_income_usdt
+            strategy_pnl_usdt = pure_trading_pnl_usdt + passive_yield_usdt
+            total_equity_change_usdt = net_flow_usdt + strategy_pnl_usdt
+        total_equity_change_pct = ((total_equity_change_usdt / start_eq) * 100.0) if start_eq > 0 else 0.0
         flow_pct_of_start = ((net_flow_usdt / start_eq) * 100.0) if start_eq > 0 else 0.0
         strategy_pnl_pct_of_start = ((strategy_pnl_usdt / start_eq) * 100.0) if start_eq > 0 else 0.0
 
@@ -1283,6 +1613,7 @@ class StateDB:
         if eq_rows and "net_principal" in eq_rows[-1].keys() and float(eq_rows[-1]["net_principal"]) > 0:
             net_principal_usdt = float(eq_rows[-1]["net_principal"])
         cum_strategy_pnl_usdt = (end_eq - net_principal_usdt) if (eq_rows and net_principal_usdt > 0) else 0.0
+        cum_pure_trading_pnl_usdt = (cum_strategy_pnl_usdt - cum_passive_yield_usdt) if (eq_rows and net_principal_usdt > 0) else 0.0
 
         return {
             "year_month": ym,
@@ -1334,4 +1665,10 @@ class StateDB:
             "pnl_share_of_change_pct": pnl_share_of_change_pct,
             "net_principal_usdt": round(net_principal_usdt, 2),
             "cum_strategy_pnl_usdt": round(cum_strategy_pnl_usdt, 2),
+            "passive_yield_usdt": round(passive_yield_usdt, 2),
+            "passive_yield_count": len(yield_rows),
+            "pure_trading_pnl_usdt": round(pure_trading_pnl_usdt, 2),
+            "cum_passive_yield_usdt": round(cum_passive_yield_usdt, 2),
+            "cum_pure_trading_pnl_usdt": round(cum_pure_trading_pnl_usdt, 2),
+            "slippage_breakdown": slip_breakdown,
         }

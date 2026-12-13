@@ -25,8 +25,12 @@
 | `/status` | 美股 + 加密 | 看体检单：总钱数、真实回撤、H1 自动减速档位、美股大盘天气 | 每周必看 / 心里不踏实时 |
 | `/positions` | 美股 + 加密 | 看现在手里拿着哪些股票或币、均价和止损价是多少 | 每周核对 / 抽查持仓时 |
 | `/pending` | 仅美股 | 看今晚收盘排上队、明天开盘准备买的股票名单 | 收到 TV 美股日线预警后抽查 |
-| `/monthly [YYYY-MM]` | 美股 + 加密 | 看月度账单：自己充了多少钱、策略真赚/亏了多少钱、滑点多少 | 每月 1 号复盘 |
-| `/rebalance <对面净值>` | 美股 + 加密 | 算美股和加密有没有偏离 `65/35` 超过 `±8%`，直接告诉你转多少钱 | 每月 1 号或大涨大跌后 |
+| `/monthly [YYYY-MM]` | 美股 + 加密 | 看月度三拆账单：外部本金、纯策略交易 Alpha、闲置生息与分类滑点 | 每月 1 号复盘 |
+| `/slippage [YYYY-MM\|recent\|all]` | 美股 + 加密 | 看五维真实成交滑点体检（开仓/常规止损/跳空止损/止盈/核卫，含均/P50/P90/最差） | 抽查滑点 / 收到滑点告警时 |
+| `/yield [金额U] [YYYY-MM-DD] [备注]` | 美股 + 加密 | 查看闲置生息账本，或手动补登一笔 `LDUSDT` / `Simple Earn` 利息（仅分账不改净值；支持指定归属日期） | 月末核对生息或补登 `LDUSDT` 时 |
+| `/yield_undo` | 美股 + 加密 | 撤销最近一笔手动 `/yield` 补登记录（不动自动同步的官方派息流水） | `/yield` 手误输错时 |
+| `/screen [fast\|all]` | 仅美股 | 后台只读体检 34 只观察池与全盘替补（纯只读，绝不自动改实盘池） | 季度池体检时 |
+| `/rebalance [对面净值]` | 美股 + 加密 | 算美股和加密有没有偏离 `65/35` 超过 `±8%`（已自动只读挂载兄弟库，直接发 `/rebalance` 即可，也可手动传参覆写） | 每月 1 号或大涨大跌后 |
 | `/flows` | 美股 + 加密 | 看最近 10 笔出入金流水（查机器有没有自动记上账） | 每次充钱/提现/划转后 |
 | `/deposit <金额> [备注]` | 美股 + 加密 | 手动补记一笔“转入”（**仅当 `/flows` 没自动记上时才用**） | 极少数自动流水漏同步时 |
 | `/withdraw <金额> [备注]` | 美股 + 加密 | 手动补记一笔“转出”（**仅当 `/flows` 没自动记上时才用**） | 极少数自动流水漏同步时 |
@@ -86,8 +90,8 @@
 
 ### 第 5 步：加密风险档位说明（默认主线 + 一键稳健备用）
 
-- **默认主线（已配好，不用改）**：`bot/config/crypto_settings.yaml` 中 `risk_per_trade: 0.0143`（方案 B 进取档 `1.43%`），配合已开启的 H1 自动降档，10,000 次压力抽样下撞 40% 熔断概率约 **`5.4%`**。
-- **想更稳怎么办（一键备用改法）**：如果你跑了一阵觉得加密波动还是太大、想睡得更香，只需把 `bot/config/crypto_settings.yaml` 里的 `risk_per_trade` 从 `0.0143` 改成 **`0.0115`**（稳健档 `1.15%`，撞 40% 熔断概率直接压到 **`0.9%`**），然后重启加密容器即可，其他参数一个都不用动。
+- **默认主线（已配好，不用改）**：`bot/config/crypto_settings.yaml` 中 `risk_per_trade: 0.0143`（方案 B 进取档 `1.43%`），配合已开启的 `H1a` 自动降档与方案 2 动态定仓（`C1+C3`），5 年撞 40% 熔断概率保守单腿约 **`2.6%`**（双线耦合块抽样约 **`1.35%–2.4%`**）。
+- **想更稳怎么办（一键备用改法）**：如果你跑了一阵觉得加密波动还是太大、想睡得更香，只需把 `bot/config/crypto_settings.yaml` 里的 `risk_per_trade` 从 `0.0143` 改成 **`0.0115`**（稳健档 `1.15%`，5 年撞 40% 熔断概率进一步压至 **`< 1.0%`**），然后重启加密容器即可，其他参数一个都不用动。
 
 ---
 
@@ -109,15 +113,15 @@
 | **运行状态** | 显示 `🟢 运行中`（不是意外暂停） |
 | **真实回撤与 H1 档位** | 没触发降档就是满档；触发了“一档/二档减速”也属于正常保护（见第 5 章） |
 | **美股大盘宏观天气** | 看当前是 **牛市满配（100% 闲钱扫 QQQ）**、**谨慎半配（50% 扫 QQQ）** 还是 **深熊避险（0% 清空 QQQ）**——**如果从深熊转回半配/牛市，立刻检查自己有没有把 Simple Earn 里的钱赎回！** |
-| **当前持仓** | 粗略核对一下仓位数量没超上限（美股卫星最多 4 只引擎 A + 2 只引擎 C + 1 只 QQQ 底仓；加密最多 3 个币） |
+| **当前持仓** | 粗略核对一下仓位数量没超上限（美股卫星最多 4 只引擎 A + 1 只 QQQ 底仓，引擎 B/C 已关闭；加密最多 3 个币） |
 
 > **小提醒**：加密策略为了避开周末假突破，**每周六、周日（UTC 时间）自动禁止开新仓**，所以周末加密没动静完全正常；但手里已经开好的仓位，24 小时止损/止盈照常守护。
 
 ### 3. 每月（3 分钟，月初 1 号）
 
-1. **看月报**：月初 1 号两边会自动发月度战报（也可以随时手动发 `/monthly` 或 `/monthly 2026-12` 查看）：
-   - 核对“累计净投入本金”和“策略真实盈亏”是否符合你自己的记账直觉；
-   - 扫一眼成交滑点（加密平均止损滑点超过 `0.30%` 属于警戒线）。
+1. **看月报与滑点体检**：月初 1 号两边会自动发月度战报（也可以随时手动发 `/monthly` 或 `/monthly 2026-12`、`/slippage` 查看）：
+   - 核对“外部净转入本金 / 纯策略交易 Alpha / 闲置生息”三拆数据是否符合你的直觉（若加密采用 `LDUSDT` 汇率升值生息，可在月底发一次 `/yield 金额 LDUSDT月结` 补登分账，不影响总净值与熔断）；
+   - 发 `/slippage` 扫一眼五维滑点分布（警戒线：加密近 30 笔止损 `> 30 bps` 或开仓 `> 15 bps`；美股近 15 笔非跳空执行 `> 25 bps`，隔夜跳空 `GAP_SL` 单独归类不混入常规告警）。
 2. **做一次 `65/35` 跨赛道体检**：
    - 先看两边 `/status` 里的总资产，再在任一边发 `/rebalance 对面子账号净值`（具体用法见第 4 章）；
    - 如果提示在 **`±8%` 舒适带宽内**，什么都不用调；超过 `±8%` 再按机器算出的精确金额做一次币安划转。
@@ -140,7 +144,7 @@
 
 | 常见原因 | 大白话解释 | 需要干预吗？ |
 | :--- | :--- | :---: |
-| **槽位已经满了** | 加密最多同时拿 3 个币；美股卫星最多拿 4 只引擎 A + 2 只引擎 C，满员时按强弱排序择优 | ❌ 不需要 |
+| **槽位已经满了** | 加密最多同时拿 3 个币；美股卫星最多拿 4 只引擎 A（引擎 B/C 已关闭），满员时按强弱排序择优 | ❌ 不需要 |
 | **刚平过，在冷却期** | 同一标的刚止损/止盈完会冷静一下（美股冷 3 个交易日，加密冷 4 根 4H 柱）防止反复挨打 | ❌ 不需要 |
 | **加密周末禁开新仓** | UTC 周六/周日加密强制不开新仓 | ❌ 不需要 |
 | **大盘深熊或处于暂停** | 美股深熊期间或你手动发过 `/pause`、触发硬熔断时，会拦住新开仓 | ❌ 不需要 |
@@ -157,13 +161,12 @@
 3. **只有漏同步才手动补登**：如果你等了一轮巡检（15 分钟以上）发 `/flows` 发现那笔划转没出现在列表里，再用 `/deposit 金额 备注`（转入）或 `/withdraw 金额 备注`（转出）补登一次。**千万不要看到已经自动同步了又手动敲一遍！**
 4. **全额提现后以后再充钱**：如果哪天你把某个子账号清空提现到只剩 `$10` 以下且空仓，系统会自动进入休眠保护；以后重新打钱进去，会自动从 **`NAV = 1.0000`** 开启新账，不会拉爆净值也不会误触熔断。
 
-### 二、🔴 硬红线 2：跨赛道 `65/35` 调仓（`/rebalance` 正确姿势）
+### 二、跨赛道 `65/35` 调仓（`/rebalance` 正确姿势）
 
-因为美股和加密两个容器是**彻底物理隔离**的，彼此看不到对方的数据库，所以发 `/rebalance` 时必须手动带对面子账号的净值：
+美股和加密两个容器虽物理隔离，但已通过 Docker **只读互挂对方 SQLite 数据库**，因此日常直接发无参 `/rebalance` 即可自动读取对面最新净值（也可手动带参数 `/rebalance 对面净值` 覆写）：
 
-1. 在加密机器人发 `/status`，记下加密总资产（例如 `7000`）；
-2. 切到美股机器人，发送：`/rebalance 7000`（反过来在加密机器人里发 `/rebalance 美股净值` 也一样）；
-3. 机器人会立刻发回一张中文卡片：
+1. 在任一边直接发送 `/rebalance`（如提示兄弟库读取异常，先去对面发 `/status` 记下总资产，再发 `/rebalance 7000`）；
+2. 机器人会立刻发回一张中文卡片：
    - 提示 **“权重处于 ±8% 舒适带宽内，无需调拨”** → 直接收工；
    - 提示 **“加密超配 / 美股超配，请划转 XXX U”** → 去币安 App 通过主账号做一次内部划转，把对应金额转到另一边（记得美股要落到 **Funding 资金钱包 USDC**，加密落到 **U 本位合约 USDT**）；
    - 转完等 15 分钟，两边各发一次 `/flows` 确认都入账即可。
@@ -173,7 +176,7 @@
 #### 1. 美股线：深熊闲置 USDC 放币安 `Simple Earn`（活期赚币）
 
 - **什么时候放**：美股大盘进入 **深熊避险**（收盘战报提示 `QQQ` 已清零、卫星也空了，Funding 资金钱包里趴着大笔闲置 USDC）时，直接在币安 App 把这笔闲置 USDC 申购同一美股子账号下的 **Simple Earn 活期赚币** 吃零摩擦利息。
-- **为什么不会误触熔断**：机器人已经接通了 Simple Earn 接口，会把活期里的稳定币自动计入账户总净值，**不会把你转去吃息的钱误当成亏损**。
+- **为什么不会误触熔断**：机器人已经接通了 Simple Earn 持仓与活期派息接口，会把活期里的稳定币自动计入账户总净值，并把每日派息自动记入独立的 `passive_yield` 生息账本，在 `/monthly` 与网页看板里与纯交易 Alpha 自动三拆（即使派息接口偶发异常也只标黄提示，绝不干扰主净值与 35% 熔断守护）。
 - **⚠️ 绝对红线（必记！）**：美股机器人下单买股票和买 `QQQ` **严格只扣资金钱包（Funding）里的 USDC**，它不会自动帮你从活期里赎回！
   - 一旦某天早上看到美股收盘战报提示大盘从深熊转暖（切回 **谨慎半配 50%** 或 **牛市满配 100%**），**务必在当天美股开盘前（北京时间晚上 21:00 前）在币安 App 把 Simple Earn 活期里的 USDC 赎回回资金钱包（Funding）**！不然开盘时机器人会因为 Funding 没钱而买不到股/踏空。
 
@@ -181,7 +184,7 @@
 
 - **前置必做（⚠️ 绝对红线）**：在币安 App 切到加密子账号 → 进入 U 本位合约右上角设置 → 资产模式切换为 **「联合保证金模式（Multi-Assets Mode）」**。
   - 如果没开联合保证金模式，你买的 `BFUSD / LDUSDT` **不算合约保证金**，机器人日志也会发出警告！
-- **资金分配建议**：在加密 U 本位合约钱包里，保留约 **10%~15% 的纯 USDT** 用来应付日常 8 小时资金费率和平仓结算，剩下的 **85%~90% 闲置资金** 换成 `BFUSD` 或 `LDUSDT` 当生息保证金。
+- **资金分配建议与生息分账**：在加密 U 本位合约钱包里，保留约 **10%~15% 的纯 USDT** 用来应付日常 8 小时资金费率和平仓结算，剩下的 **85%~90% 闲置资金** 换成 `BFUSD` 或 `LDUSDT` 当生息保证金。若持有 `BFUSD`，机器人会自动拉取 `BFUSD_REWARD` 每日派息入生息账本；若持有 `LDUSDT`（汇率升值无每日派息流水），月底可顺手发一条 `/yield 金额 LDUSDT月结` 拆出纯交易 Alpha，完全不改动总净值与 40% 熔断线。
 
 ---
 
@@ -196,7 +199,7 @@
 | **突然想全部清仓落袋或紧急离场** | 🟠 主动风控 | 你主观决定暂时退出市场 | 在对应机器人发 `/flatten` → 核对弹出的持仓清单 → 点确认按钮（自动市价全平 + 自动进入暂停状态） |
 | **临时不想开新仓，但想让手里老仓按原止损继续跑** | 🟢 常规操作 | 休假、观察或准备提现前 | 发 `/pause`（不影响已有持仓止损）；想恢复时发 `/resume` |
 | **发 `/status` 半天没回，或早 8 点没收到报平安** | 🔴 需排查 | 可能是容器挂了、VPS 断网、或 Telegram 网络波动 | ① 等 2 分钟再试一次 `/status`；<br>② 还是没回，开电脑连东京 VPS 执行第 6 章第 1、2 组命令看容器绿不绿和最新日志 |
-| **收到“连续 30 笔止损均滑点 > 0.30%”或“现货闲置稳定币 / 联合保证金告警”** | 🟠 需核查 | ① 滑点告警：近期流动性变差或盘口插针多；<br>② 现货闲置：钱放错到 Spot 钱包了；<br>③ 联合保证金告警：买了 BFUSD/LDUSDT 却没开多资产模式 | ① 滑点告警：看 `/monthly` 核对，必要时切电脑查成交明细；<br>② 放错钱包：在币安 App 把 USDC 转到 **Funding 资金钱包**；<br>③ 联合保证金：去币安加密子账号合约设置打开 **Multi-Assets Mode** |
+| **收到滑点红线告警（加密止损 `>30bp` / 加密开仓 `>15bp` / 美股非跳空 `>25bp`）或“现货闲置稳定币 / 联合保证金告警”** | 🟠 需核查 | ① 滑点告警：近期盘口深度变差、冲击成本抬升或插针频繁（多空方向已校正，美股隔夜跳空 `GAP_SL` 已单独剔除防误报）；<br>② 现货闲置：钱放错到 Spot 钱包了；<br>③ 联合保证金告警：买了 BFUSD/LDUSDT 却没开多资产模式 | ① 滑点告警：发 `/slippage` 查五维分布（均/P50/P90），确认是否持续超标再评估执行优化储备方案；<br>② 放错钱包：在币安 App 把 USDC 转到 **Funding 资金钱包**；<br>③ 联合保证金：去币安加密子账号合约设置打开 **Multi-Assets Mode** |
 | **半夜看到美股夜盘剧烈插针，担心假扫止损** | 🟢 已有保护 | 美股现货 `23/5` 客户端止损守护已内置非正盘保护（点差超 `0.8%` 虚价过滤 + 连续 3 次确认才触发） | **不要手动关守护**，等次日看 Telegram 战报核对即可 |
 
 ---
@@ -284,6 +287,69 @@ ssh -N -L 8080:127.0.0.1:8080 -L 8081:127.0.0.1:8081 <你的用户>@<东京VPS_I
 - 美股只读看板：`http://127.0.0.1:8080`
 - 加密只读看板：`http://127.0.0.1:8081`
 
-### 6. 以后拉取 GitHub 新代码热更新
+### 6. 拉取 GitHub 新代码零停机热升级与紧急回滚标准卡
 
-每次工作区推送新代码后，东京 VPS 的标准热备 + 拉取 + 重建 + 验收命令，直接照抄 [`docs/audit_round4_cleanroom_and_h1_upgrade_20261210.md`](audit_round4_cleanroom_and_h1_upgrade_20261210.md) 第 3 节即可（切记拉完代码把 `bot/data`、`bot/logs`、`bot/data_crypto`、`bot/logs_crypto` 属主保持为 `10001:10001`）。
+**A. 零停机热升级（严禁先 `docker rm -f` 杀容器造成 15s 止损守护真空；自带 `trap` 权限兜底）：**
+
+```bash
+(
+  set -euo pipefail
+  cd ~/SOP_Trading_Workspace
+
+  # 1) 升级前双线 SQLite 在线热备（绝不丢历史净值与持仓）
+  TS=$(date +%Y%m%d_%H%M%S)
+  sudo mkdir -p bot/data/backups bot/data_crypto/backups
+  if [ -f bot/data/sop_bot.db ]; then
+    sudo sqlite3 bot/data/sop_bot.db ".backup 'bot/data/backups/sop_bot_pre_upg_${TS}.db'"
+  fi
+  if [ -f bot/data_crypto/sop_crypto.db ]; then
+    sudo sqlite3 bot/data_crypto/sop_crypto.db ".backup 'bot/data_crypto/backups/sop_crypto_pre_upg_${TS}.db'"
+  fi
+
+  # 2) 注册退出兜底 trap：无论 git pull 成功还是中途失败，一律强制恢复 10001:10001，杜绝容器失去写权限崩溃
+  trap 'sudo chown -R 10001:10001 ~/SOP_Trading_Workspace/bot/data ~/SOP_Trading_Workspace/bot/logs ~/SOP_Trading_Workspace/bot/data_crypto ~/SOP_Trading_Workspace/bot/logs_crypto 2>/dev/null || true' EXIT
+  sudo chown "$(id -u):$(id -g)" bot/data bot/data/*.py
+  git pull --ff-only origin main
+  sudo chown -R 10001:10001 bot/data bot/logs bot/data_crypto bot/logs_crypto
+
+  # 3) 零真空热重建：不执行 docker rm -f，镜像构建期间旧容器继续守护 15s 止损，构完后秒级替换
+  cd bot/deploy
+  sudo docker compose -f docker-compose.yml up -d --build
+  sudo docker compose --env-file ../.env.crypto -f docker-compose.crypto.yml up -d --build
+
+  # 4) 线上验收：4 容器 healthy、双看板 /health 与容器内专项单测
+  sleep 35
+  sudo docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
+  curl -fsS http://127.0.0.1:8080/health && echo ""
+  curl -fsS http://127.0.0.1:8081/health && echo ""
+  sudo docker exec sop-us-v4-bot python -m pytest -o cache_dir=/tmp/pytest_cache -p no:cacheprovider bot/tests/test_slippage_and_yield_attribution.py -v
+)
+```
+
+**B. 紧急回滚卡（仅当新版本出现严重异常需退回旧提交时使用，先停写库并清 WAL 防库损坏）：**
+
+```bash
+(
+  set -euo pipefail
+  cd ~/SOP_Trading_Workspace/bot/deploy
+  # 1) 先停双线写入容器（避免覆盖 SQLite 时发生 WAL 损坏）
+  sudo docker compose -f docker-compose.yml stop sop-us-v4-bot
+  sudo docker compose --env-file ../.env.crypto -f docker-compose.crypto.yml stop sop-crypto-v7-bot
+
+  # 2) 若需同步回退数据库备份，把 <备份时间戳> 替换为步骤 1 的实际文件名（务必同时删除 -wal 与 -shm！）
+  # sudo rm -f ../data/sop_bot.db-wal ../data/sop_bot.db-shm
+  # sudo cp ../data/backups/sop_bot_pre_upg_<备份时间戳>.db ../data/sop_bot.db
+  # sudo rm -f ../data_crypto/sop_crypto.db-wal ../data_crypto/sop_crypto.db-shm
+  # sudo cp ../data_crypto/backups/sop_crypto_pre_upg_<备份时间戳>.db ../data_crypto/sop_crypto.db
+
+  # 3) 回退代码到稳定基线并恢复权限重建
+  cd ~/SOP_Trading_Workspace
+  trap 'sudo chown -R 10001:10001 ~/SOP_Trading_Workspace/bot/data ~/SOP_Trading_Workspace/bot/logs ~/SOP_Trading_Workspace/bot/data_crypto ~/SOP_Trading_Workspace/bot/logs_crypto 2>/dev/null || true' EXIT
+  sudo chown "$(id -u):$(id -g)" bot/data bot/data/*.py
+  git checkout a96ebae
+  sudo chown -R 10001:10001 bot/data bot/logs bot/data_crypto bot/logs_crypto
+  cd bot/deploy
+  sudo docker compose -f docker-compose.yml up -d --build
+  sudo docker compose --env-file ../.env.crypto -f docker-compose.crypto.yml up -d --build
+)
+```

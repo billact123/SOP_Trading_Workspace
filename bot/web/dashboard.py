@@ -83,13 +83,40 @@ def _read_db_overview(db_path: Path) -> Dict[str, Any]:
             m_fund = conn.execute("SELECT * FROM funding_income WHERE income_date LIKE ?", (f"{ym}%",)).fetchall()
         except sqlite3.OperationalError:
             m_fund = []
-        slips = [float(r["slippage_bps"]) for r in m_fills]
+        try:
+            m_yield = conn.execute(
+                "SELECT * FROM passive_yield WHERE yield_date LIKE ? AND COALESCE(note, '') NOT IN ('BASELINE_PRE_INIT', 'ARCHIVED_PREV_EPOCH')",
+                (f"{ym}%",),
+            ).fetchall()
+        except sqlite3.OperationalError:
+            m_yield = []
+        real_fills = [r for r in m_fills if "[估算]" not in str(r["note"] or "")]
+        slips = [float(r["slippage_bps"]) for r in real_fills]
+        entry_slips = [
+            float(r["slippage_bps"])
+            for r in real_fills
+            if (
+                (str(r["category"] or "").upper() == "ENTRY")
+                if "category" in r.keys() and str(r["category"] or "")
+                else (str(r["engine"] or "").upper() != "CORE" and str(r["side"] or "").upper().startswith("OPEN"))
+            )
+        ]
+        sl_slips = [
+            float(r["slippage_bps"])
+            for r in real_fills
+            if (
+                (str(r["category"] or "").upper() == "SL")
+                if "category" in r.keys() and str(r["category"] or "")
+                else (str(r["side"] or "").upper() == "SL_CLOSE" or ("止损" in str(r["note"] or "") and "跳空" not in str(r["note"] or "")))
+            )
+        ]
         sat_cnt_m = sum(1 for r in m_trades if str(r["engine"]).upper() != "CORE")
         core_cnt_m = len(m_trades) - sat_cnt_m
         deposit_m = sum(float(r["amount_usdt"]) for r in m_flows if float(r["amount_usdt"]) > 0)
         withdraw_m = sum(-float(r["amount_usdt"]) for r in m_flows if float(r["amount_usdt"]) < 0)
         net_flow_m = deposit_m - withdraw_m
         real_fund_m = sum(float(r["amount_usdt"]) for r in m_fund)
+        passive_yield_m = sum(float(r["amount_usdt"]) for r in m_yield)
         anchor_eq = dict(prev_m_eq_row) if (m_eq and prev_m_eq_row is not None) else (m_eq[0] if m_eq else None)
         start_eq_m = float(anchor_eq["real_equity"]) if anchor_eq is not None else 0.0
         end_eq_m = float(m_eq[-1]["real_equity"]) if m_eq else 0.0
@@ -101,9 +128,12 @@ def _read_db_overview(db_path: Path) -> Dict[str, Any]:
         start_np_m = float(anchor_eq.get("net_principal", 0.0) or 0.0) if anchor_eq is not None else 0.0
         end_np_m = float(m_eq[-1].get("net_principal", 0.0) or 0.0) if m_eq else 0.0
         eff_flow_m = (end_np_m - start_np_m) if (m_eq and start_np_m > 0 and end_np_m > 0) else net_flow_m
-        strat_pnl_m = (end_eq_m - start_eq_m - eff_flow_m) if m_eq else (
-            sum(float(r["net_pnl_usdt"]) for r in m_trades) + real_fund_m
-        )
+        if m_eq:
+            strat_pnl_m = end_eq_m - start_eq_m - eff_flow_m
+            pure_trading_m = strat_pnl_m - passive_yield_m
+        else:
+            pure_trading_m = sum(float(r["net_pnl_usdt"]) for r in m_trades) + real_fund_m
+            strat_pnl_m = pure_trading_m + passive_yield_m
         monthly = {
             "year_month": ym,
             "trade_count": len(m_trades),
@@ -111,12 +141,16 @@ def _read_db_overview(db_path: Path) -> Dict[str, Any]:
             "core_trade_count": core_cnt_m,
             "net_pnl_usdt": round(sum(float(r["net_pnl_usdt"]) for r in m_trades), 2),
             "cost_usdt": round(sum(float(r["fee_usdt"]) + float(r["funding_usdt"]) for r in m_trades), 2),
-            "fill_count": len(m_fills),
+            "fill_count": len(real_fills),
             "avg_slippage_bps": round(sum(slips) / len(slips), 2) if slips else 0.0,
             "deposit_usdt": round(deposit_m, 2),
             "withdraw_usdt": round(withdraw_m, 2),
             "net_flow_usdt": round(net_flow_m, 2),
             "strategy_pnl_usdt": round(strat_pnl_m, 2),
+            "passive_yield_usdt": round(passive_yield_m, 2),
+            "pure_trading_pnl_usdt": round(pure_trading_m, 2),
+            "entry_avg_slippage_bps": round(sum(entry_slips) / len(entry_slips), 2) if entry_slips else 0.0,
+            "sl_avg_slippage_bps": round(sum(sl_slips) / len(sl_slips), 2) if sl_slips else 0.0,
             "twr_ret_pct": round(twr_ret_m, 2),
             "real_funding_income_usdt": round(real_fund_m, 2),
         }
@@ -288,7 +322,7 @@ def render_dashboard_html(overview: Dict[str, Any], logs: List[str]) -> str:
     run_mode = str(st.get("runtime_mode") or os.getenv("SOP_RUN_MODE") or "paper").upper()
     mode_badge_color = "#dc2626" if run_mode == "LIVE" else ("#d97706" if run_mode == "SEMI_AUTO" else "#0284c7")
     mode_badge_txt = "🔴 LIVE 实盘" if run_mode == "LIVE" else ("🟠 SEMI_AUTO 半自动" if run_mode == "SEMI_AUTO" else "🔵 PAPER 模拟盘")
-    max_slots_str = str(st.get("max_slots") or os.getenv("MAX_SLOTS") or "8")
+    max_slots_str = str(st.get("max_slots") or os.getenv("MAX_SLOTS") or "4")
 
     return f"""<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -307,9 +341,9 @@ pre{{background:#0f172a;padding:12px;border-radius:8px;overflow:auto;max-height:
 <div class="grid">
   <div class="card"><div class="muted">系统状态</div><div class="kpi">{'🛑 已暂停' if paused else '🟢 运行中'}</div><div class="muted">模式: {html.escape(run_mode)} · 只读隔离</div></div>
   <div class="card"><div class="muted">账户总资产 / 策略净值</div><div class="kpi">{float(latest_eq.get('real_equity', 0.0)):.2f} U</div><div class="muted">NAV {cur_nav:.4f} | 真实回撤 {float(latest_eq.get('dd_pct', 0.0)):.2f}% | 杠杆 {float(latest_eq.get('leverage', 0.0)):.2f}x</div></div>
-  <div class="card"><div class="muted">大盘四态宏观</div><div class="kpi" style="font-size:16px">{html.escape(str(macro.get('regime_text', '待收盘更新')))}</div><div class="muted">QQQ={macro.get('qqq_close', '-')} | VIX={macro.get('vix_close', '-')}</div></div>
+  <div class="card"><div class="muted">大盘四态宏观</div><div class="kpi" style="font-size:16px">{html.escape(str(macro.get('regime_text', '待收盘更新')))}</div><div class="muted">QQQ={html.escape(str(macro.get('qqq_close', '-')))} | VIX={html.escape(str(macro.get('vix_close', '-')))}</div></div>
   <div class="card"><div class="muted">持仓槽位</div><div class="kpi">卫星 {sat_cnt} / {html.escape(max_slots_str)} 槽</div><div class="muted">{html.escape(core_lbl)} | 收盘: {html.escape(str(st.get('last_post_close_date', '-')))}</div></div>
-  <div class="card"><div class="muted">本月归因 ({html.escape(str(monthly.get('year_month', '-')))})</div><div class="kpi">{float(monthly.get('strategy_pnl_usdt', monthly.get('net_pnl_usdt', 0.0))):+.2f} U ({float(monthly.get('twr_ret_pct', 0.0)):+.2f}%)</div><div class="muted">净转入 {float(monthly.get('net_flow_usdt', 0.0)):+.2f}U | 累计本金 {net_principal:.0f}U | 费 {float(monthly.get('cost_usdt', 0.0)):.2f}U | 滑点 {float(monthly.get('avg_slippage_bps', 0.0)):+.1f}bps</div></div>
+  <div class="card"><div class="muted">本月归因 ({html.escape(str(monthly.get('year_month', '-')))})</div><div class="kpi">{float(monthly.get('strategy_pnl_usdt', monthly.get('net_pnl_usdt', 0.0))):+.2f} U ({float(monthly.get('twr_ret_pct', 0.0)):+.2f}%)</div><div class="muted">纯交易 {float(monthly.get('pure_trading_pnl_usdt', monthly.get('strategy_pnl_usdt', 0.0))):+.2f}U | 生息 {float(monthly.get('passive_yield_usdt', 0.0)):+.2f}U | 净转入 {float(monthly.get('net_flow_usdt', 0.0)):+.2f}U</div><div class="muted">累计本金 {net_principal:.0f}U | 费 {float(monthly.get('cost_usdt', 0.0)):.2f}U | 滑点均 {float(monthly.get('avg_slippage_bps', 0.0)):+.1f} / 开 {float(monthly.get('entry_avg_slippage_bps', 0.0)):+.1f} / 损 {float(monthly.get('sl_avg_slippage_bps', 0.0)):+.1f}bps</div></div>
 </div>
 <h2>策略单位净值曲线（已剔除出入金干扰）</h2><div class="card">{_render_equity_svg(eq_list)}</div>
 <h2>当前持仓与止损挂单</h2><table><thead><tr><th>标的</th><th>名称</th><th>引擎</th><th>数量</th><th>均价</th><th>当前止损</th><th>止盈</th><th>持仓</th></tr></thead><tbody>{pos_rows}</tbody></table>

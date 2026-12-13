@@ -104,13 +104,13 @@ def run_part1() -> Dict[str, Any]:
     spy63 = build_clean_spy_r63(spy)
 
     main34 = [s for s in us_syms.values() if "main34" in s.tags]
-    hyb27 = [s for s in us_syms.values() if ("main34" in s.tags or "legacy" in s.tags)]
-    crash53 = [s for s in us_syms.values() if ("main34" in s.tags or "crashed" in s.tags)]
+    hyb27 = [s for s in us_syms.values() if ("main34" in s.tags or "legacy2000" in s.tags)]
+    crash53 = [s for s in us_syms.values() if ("main34" in s.tags or "crashed19" in s.tags)]
     indep34 = [s for s in us_syms.values() if "indep34" in s.tags]
     q4_out = {"ORCLUSDT", "BABAUSDT", "COSTUSDT", "BRKBUSDT", "INTCUSDT"}
     q4_in = [us_syms[k] for k in ("CRWDUSDT", "PDDUSDT", "CCLUSDT", "RKTUSDT", "MRNAUSDT")]
     q4_new34 = [s for s in main34 if s.symbol not in q4_out] + q4_in
-    legacy_only = [s for s in us_syms.values() if "legacy" in s.tags and "main34" not in s.tags]
+    legacy_only = [s for s in us_syms.values() if "legacy2000" in s.tags and "main34" not in s.tags]
     hyb27_q4 = list({s.symbol: s for s in (q4_new34 + legacy_only)}.values())
 
     us_base_cfg = CleanUsCfg(code="V0_BASE")
@@ -293,7 +293,7 @@ def run_part1() -> Dict[str, Any]:
         tr_qqq, tr_spy, tr_vix = tr_syms["QQQUSDT"], tr_syms["SPYUSDT"], tr_syms["VIX"]
         tr_reg, tr_sh = build_clean_us_macro(tr_qqq, tr_vix, vix_thr=28.0)
         tr_spy63 = build_clean_spy_r63(tr_spy)
-        tr_pool = [s for s in tr_syms.values() if (("main34" in s.tags or "legacy" in s.tags) if use_hyb else ("main34" in s.tags))]
+        tr_pool = [s for s in tr_syms.values() if (("main34" in s.tags or "legacy2000" in s.tags) if use_hyb else ("main34" in s.tags))]
         r_utr = run_clean_us(tr_pool, tr_qqq, tr_reg, tr_sh, tr_spy63, us_u1u4_cfg, start_d, "2026-12-31", record_details=True)
 
         full_ueq = dict(zip(ref_u["_dates"], ref_u["_eq"]))

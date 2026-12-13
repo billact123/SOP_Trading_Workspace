@@ -19,6 +19,7 @@ import json
 import logging
 import math
 import os
+import re
 import secrets
 import sys
 import tempfile
@@ -34,7 +35,14 @@ from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 from dotenv import load_dotenv
 
-from bot.core.capital_ledger import apply_manual_capital_flow, format_monthly_capital_section, sync_capital_and_nav
+from bot.core.capital_ledger import (
+    apply_manual_capital_flow,
+    apply_manual_passive_yield,
+    format_monthly_capital_section,
+    format_slippage_report_card,
+    sync_capital_and_nav,
+    undo_manual_passive_yield,
+)
 from bot.core.models import ContractSpec, PositionRecord
 from bot.core.portfolio import compute_dd_throttle_multipliers
 from bot.core.rebalance_monitor import (
@@ -227,22 +235,48 @@ class CryptoBotEngine:
         self.db.set_state("crypto_last_sig_ms_json", json.dumps(mp, ensure_ascii=False))
 
     def _check_and_alert_sl_slippage(self) -> Optional[Dict]:
-        """审计红线：检查最近 N 笔止损均滑点是否超过阈值（默认 30 笔 > 30 bps = 0.30%）。"""
-        mon = self.settings.get("monitoring") or {}
-        win = int(mon.get("sl_slippage_alert_window", 30))
-        thr_bps = float(mon.get("sl_slippage_alert_bps", 30.0))
-        stats = self.db.get_recent_sl_slippage_stats(limit=win)
-        if stats["count"] >= win and stats["avg_bps"] > thr_bps:
-            today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-            if self.db.get_state("last_sl_slip_alert_date", "") != today_str:
-                self.db.set_state("last_sl_slip_alert_date", today_str)
-                self.notifier.send_message(
-                    f"⚠️ <b>[SOP_Crypto_v7 止损滑点红线告警]</b>\n"
-                    f"近 {stats['count']} 笔止损均滑点 <b>{stats['avg_bps']:+.1f} bps</b> ({stats['avg_bps']/100.0:.2f}%) "
-                    f"已超过 {thr_bps:.0f} bps 红线（最差 {stats['max_bps']:+.1f} bps）！\n"
-                    f"请核查币安盘口流动性或评估是否暂降风险档位。"
-                )
-        return stats
+        """审计红线：检查最近 N 笔真实止损（多空方向已校正）均滑点是否超过阈值（默认 30 笔 > 30 bps），全异常隔离。"""
+        try:
+            mon = self.settings.get("monitoring") or {}
+            win = max(1, int(mon.get("sl_slippage_alert_window") or 30))
+            thr_bps = float(mon.get("sl_slippage_alert_bps") or 30.0)
+            stats = self.db.get_recent_sl_slippage_stats(limit=win)
+            if stats["count"] >= win and stats["avg_bps"] > thr_bps:
+                today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+                if self.db.get_state("last_sl_slip_alert_date", "") != today_str:
+                    self.db.set_state("last_sl_slip_alert_date", today_str)
+                    self.notifier.send_message(
+                        f"⚠️ <b>[SOP_Crypto_v7 止损滑点红线告警]</b>\n"
+                        f"近 {stats['count']} 笔止损均滑点 <b>{stats['avg_bps']:+.1f} bps</b> ({stats['avg_bps']/100.0:.2f}%) "
+                        f"已超过 {thr_bps:.0f} bps 红线（P50 {stats['p50_bps']:+.1f} / P90 {stats['p90_bps']:+.1f} / 最差 {stats['max_bps']:+.1f} bps）！\n"
+                        f"请核查币安盘口流动性或评估是否暂降风险档位。"
+                    )
+            return stats
+        except Exception as exc:
+            logger.warning("加密止损滑点告警检查异常（已隔离，不影响主交易流程）: %s", exc)
+            return None
+
+    def _check_and_alert_entry_slippage(self) -> Optional[Dict]:
+        """开仓滑点红线：检查最近 N 笔开仓（默认 30 笔）均滑点是否超过阈值（默认 15 bps），全异常隔离。"""
+        try:
+            mon = self.settings.get("monitoring") or {}
+            win = max(1, int(mon.get("entry_slippage_alert_window") or 30))
+            thr_bps = float(mon.get("entry_slippage_alert_bps") or 15.0)
+            stats = self.db.get_recent_category_slippage_stats(["ENTRY"], limit=win)
+            if stats["count"] >= win and stats["avg_bps"] > thr_bps:
+                today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+                if self.db.get_state("last_entry_slip_alert_date", "") != today_str:
+                    self.db.set_state("last_entry_slip_alert_date", today_str)
+                    self.notifier.send_message(
+                        f"⚠️ <b>[SOP_Crypto_v7 开仓滑点告警]</b>\n"
+                        f"近 {stats['count']} 笔开仓均滑点 <b>{stats['avg_bps']:+.1f} bps</b> "
+                        f"(P50 {stats['p50_bps']:+.1f} / P90 {stats['p90_bps']:+.1f} / 最差 {stats['max_bps']:+.1f} bps) "
+                        f"已超过 {thr_bps:.0f} bps 红线！请评估盘口冲击与下单模式。"
+                    )
+            return stats
+        except Exception as exc:
+            logger.warning("加密开仓滑点告警检查异常（已隔离，不影响主交易流程）: %s", exc)
+            return None
 
     def _record_equity_snapshot(self, acc: Optional[AccountSnapshot] = None, nav_st: Optional[Any] = None):
         try:
@@ -366,6 +400,7 @@ class CryptoBotEngine:
         ref_px: float,
         reason: str,
         side_tag: str = "CLOSE",
+        fill_category: str = "",
     ) -> tuple[bool, float, float]:
         """平仓结算单一入口：按实际 filled_qty 扣减持仓，部分成交保持 OPEN 绝不删仓变裸仓（C-4）。"""
         pre_qty = pos.qty
@@ -395,6 +430,7 @@ class CryptoBotEngine:
             expected_price=ref_px if ref_px > 0 else exit_px,
             fill_fee_usdt=exit_px * filled * 0.0005,
             idempotency_key=idem,
+            fill_category=fill_category,
         )
         if not applied:
             return False, 0.0, 0.0
@@ -439,12 +475,13 @@ class CryptoBotEngine:
 
                 if hit_sl or hit_tp:
                     reason = "模拟盘原生止损触发" if hit_sl else "模拟盘V6止盈触发"
-                    side_tag = "SL_CLOSE" if hit_sl else "CLOSE"
+                    side_tag = "SL_CLOSE" if hit_sl else "TP_CLOSE"
+                    cat_tag = "SL" if hit_sl else "TP"
                     exp_px = pos.cur_sl if hit_sl else float(pos.tp_price or check_px)
                     res = self.broker.close_position_protective(sym, pos.qty, spec, direction=d)
                     if res.success and float(res.filled_qty or 0.0) > 0:
                         fully_closed, filled_q, net_r = self._apply_close_fill_to_position(
-                            pos, res, spec, today_str, exp_px, reason, side_tag=side_tag
+                            pos, res, spec, today_str, exp_px, reason, side_tag=side_tag, fill_category=cat_tag
                         )
                         triggered.append({
                             "symbol": sym, "reason": reason, "exit_price": res.avg_price,
@@ -546,7 +583,8 @@ class CryptoBotEngine:
                 exp_px = float(pos.tp_price) if is_tp else pos.cur_sl
                 est_tag = " [估算]" if is_estimated else ""
                 reason = ("24H原生止盈触发" if is_tp else "24H原生止损触发") + est_tag
-                side_tag = "CLOSE" if is_tp else "SL_CLOSE"
+                side_tag = "TP_CLOSE" if is_tp else "SL_CLOSE"
+                cat_tag = "TP" if is_tp else "SL"
                 self.db.apply_close_position_atomic(
                     pos=pos,
                     exit_date=today_str,
@@ -561,6 +599,7 @@ class CryptoBotEngine:
                     expected_price=exp_px,
                     fill_fee_usdt=fee_est * 0.5,
                     idempotency_key=f"CR_WD:{sym}:{pos.entry_date}:{getattr(pos, 'created_at', '') or today_str}",
+                    fill_category=cat_tag,
                 )
                 closed_syms.append(sym)
                 dir_lbl = "做多" if d_val >= 0 else "做空"
@@ -833,8 +872,10 @@ class CryptoBotEngine:
                 if res.action == "TRAIL_BREACHED_CLOSE":
                     if res.success and float(res.filled_qty or 0.0) > 0:
                         self._apply_close_fill_to_position(
-                            pos, res, spec, today_str, t.new_sl, "4H追踪止损击穿平仓", side_tag="SL_CLOSE"
+                            pos, res, spec, today_str, t.new_sl, "4H追踪止损击穿平仓",
+                            side_tag="SL_CLOSE", fill_category="SL",
                         )
+                        self._check_and_alert_sl_slippage()
                     else:
                         if (d == 1 and t.new_peak_fav > pos.peak_fav) or (d == -1 and t.new_peak_fav < pos.peak_fav):
                             pos.peak_fav = t.new_peak_fav
@@ -1017,6 +1058,7 @@ class CryptoBotEngine:
                         self.db.record_execution_fill(
                             today_str, cand.symbol, cand.engine, "OPEN", entry_est, res.avg_price,
                             res.filled_qty, res.avg_price * res.filled_qty * 0.0005, f"4H开仓({self.mode})",
+                            direction=cand.direction, category="ENTRY",
                         )
                         cur_notional += res.filled_qty * res.avg_price
                         opened.append({
@@ -1024,6 +1066,7 @@ class CryptoBotEngine:
                             "qty": res.filled_qty, "avg_price": res.avg_price, "sl": plan.initial_sl, "tp": tp_px,
                             "target_risk_pct": round(cand_eff_risk * 100.0, 4), "risk_tag": risk_meta["tag"],
                         })
+                        self._check_and_alert_entry_slippage()
                     else:
                         skipped.append({"symbol": cand.symbol, "reason": res.message})
                         if res.action == "OPEN_NAKED_EMERGENCY_FAILED" and res.filled_qty > 0:
@@ -1121,19 +1164,33 @@ class CryptoBotEngine:
                     failed.append({"symbol": sym, "reason": "未获取到合约精度"})
                     continue
                 try:
+                    try:
+                        bid1_f, ask1_f = self.broker.get_book_ticker(sym)
+                        ref_px_f = bid1_f if d == 1 else ask1_f
+                    except Exception:
+                        ref_px_f = 0.0
                     res = self.broker.close_position_protective(sym, qty, spec, exit_slip, direction=d)
                     self.db.log_audit("CRYPTO_FLATTEN", sym, {"qty": qty, "reason": reason}, res.__dict__)
                     if res.success and float(res.filled_qty or 0.0) > 0:
                         filled_q = float(res.filled_qty)
                         net_r = 0.0
                         net_pct = 0.0
+                        exp_px_f = ref_px_f if ref_px_f > 0 else res.avg_price
                         if pos:
                             fully_closed, filled_q, net_r = self._apply_close_fill_to_position(
-                                pos, res, spec, today_str, res.avg_price, reason, side_tag="CLOSE"
+                                pos, res, spec, today_str, exp_px_f, reason,
+                                side_tag="CLOSE", fill_category="MANUAL_EXIT",
                             )
                             net_pct = (d * (res.avg_price - pos.entry_price) / pos.entry_price * 100.0) if pos.entry_price > 0 else 0.0
                             if not fully_closed:
                                 failed.append({"symbol": sym, "reason": f"部分成交 {filled_q:.4f}/{qty:.4f}，剩余仍 OPEN"})
+                        else:
+                            self.db.record_execution_fill(
+                                today_str, sym, "?", "CLOSE",
+                                exp_px_f, res.avg_price, filled_q,
+                                res.avg_price * filled_q * 0.0005, reason,
+                                direction=d, category="MANUAL_EXIT",
+                            )
                         closed.append({"symbol": sym, "qty": filled_q, "exit_price": res.avg_price, "net_r": round(net_r, 2), "net_pct": round(net_pct, 2)})
                     else:
                         failed.append({"symbol": sym, "reason": res.message or "平仓未成交"})
@@ -1154,6 +1211,7 @@ class CryptoBotEngine:
         ym = year_month or datetime.now(timezone.utc).strftime("%Y-%m")
         m = self.db.get_monthly_attribution(ym)
         sl_st = self.db.get_recent_sl_slippage_stats(30)
+        ent_st = self.db.get_recent_category_slippage_stats(["ENTRY"], limit=30)
         cap_lines = format_monthly_capital_section(m)
         real_fund = float(m.get("real_funding_income_usdt", 0.0))
         fund_cnt = int(m.get("funding_record_count", 0))
@@ -1162,8 +1220,9 @@ class CryptoBotEngine:
             f"📅 <b>[SOP_Crypto_v7 月度实盘归因] {m['year_month']}</b>",
             *cap_lines,
             f"平仓统计: {m['sat_trade_count']} 笔 | 胜率 {m['sat_win_rate_pct']:.1f}% | 净盈亏 <b>{m['sat_net_pnl_usdt']:+.2f}U</b>",
-            f"盈亏与费用: 毛利 {m['gross_pnl_usdt']:+.2f}U | 手续费 -{m['fee_usdt']:.2f}U | 资金费 {fund_txt} | 平仓净额 <b>{m['net_pnl_usdt']:+.2f} USDT</b>",
-            f"止损滑点监控: 近 {sl_st['count']} 笔止损均滑点 {sl_st['avg_bps']:+.1f} bps (最差 {sl_st['max_bps']:+.1f} bps)",
+            f"盈亏与费用: 毛利 {m['gross_pnl_usdt']:+.2f}U | 手续费 -{m['fee_usdt']:.2f}U | 永续资金费 {fund_txt} | 平仓净额 <b>{m['net_pnl_usdt']:+.2f} USDT</b>",
+            f"止损滑点监控: 近 {sl_st['count']} 笔止损均滑点 {sl_st['avg_bps']:+.1f} bps (P50 {sl_st['p50_bps']:+.1f} / P90 {sl_st['p90_bps']:+.1f} / 最差 {sl_st['max_bps']:+.1f} bps)",
+            f"开仓滑点监控: 近 {ent_st['count']} 笔开仓均滑点 {ent_st['avg_bps']:+.1f} bps (P50 {ent_st['p50_bps']:+.1f} / P90 {ent_st['p90_bps']:+.1f} / 最差 {ent_st['max_bps']:+.1f} bps)",
         ]
         return "\n".join(lines)
 
@@ -1264,7 +1323,9 @@ class CryptoBotEngine:
                 self.db.record_execution_fill(
                     today_str, sym, eng, "OPEN", entry_est, res.avg_price, res.filled_qty,
                     res.avg_price * res.filled_qty * 0.0005, f"半自动审批开仓({self.mode})",
+                    direction=direction, category="ENTRY",
                 )
+                self._check_and_alert_entry_slippage()
                 self.db.update_pending_signal_status(sig_id, "EXECUTED", f"成交@{res.avg_price:.4f}")
                 return (
                     f"✅ 已执行 [{eng} {'做多' if direction == 1 else '做空'}] {sym} 量={res.filled_qty} "
@@ -1443,6 +1504,14 @@ class CryptoBotEngine:
                 if flow_deg
                 else ""
             )
+            yield_deg = nav_st.yield_sync_degraded or (self.db.get_state("yield_sync_degraded", "0") == "1")
+            yield_warn = (
+                "\n⚠️ <b>生息流水提示: BFUSD 奖励接口读取异常（不影响主净值与熔断，LDUSDT/BFUSD 可用 /yield 补登）</b>"
+                if yield_deg
+                else ""
+            )
+            cum_y = self.db.get_total_passive_yield() if hasattr(self.db, "get_total_passive_yield") else 0.0
+            cum_alpha = nav_st.cum_strategy_pnl - cum_y
             self.notifier.send_message(
                 f"🪙 <b>[SOP_Crypto_v7 系统状态]</b>\n"
                 f"模式: <b>{self.mode}</b> | 状态: <b>{'🛑 已暂停' if self.db.is_paused() else '🟢 运行中'}</b>\n"
@@ -1450,8 +1519,8 @@ class CryptoBotEngine:
                 f"单位净值 NAV: <b>{nav_st.nav:.4f}</b> (高点 {nav_st.peak_nav:.4f} | 真实回撤 {nav_st.dd_pct*100:.2f}% / 熔断 {self._max_dd_breaker_pct()*100:.0f}%)\n"
                 f"风控档位(H1): <b>{throttle_lbl}</b> (基准 {base_risk*100:.2f}% → 多 <b>{long_eff*100:.2f}%</b> / 空 <b>{short_eff*100:.2f}%</b>)\n"
                 f"动态定仓(C1/C3): BTC日ATR%={atrp_txt} [{c1_lbl} | 空头{short_eff/max(long_eff, 1e-9):.2f}x]\n"
-                f"累计净投入本金: {nav_st.net_principal:.2f}U | 累计策略盈亏: <b>{nav_st.cum_strategy_pnl:+.2f}U</b>\n"
-                f"持仓: {len(self.db.get_open_positions())}/{self.strategy.max_slots} 槽 | 最近 4H 扫描: {self.db.get_state('last_post_close_date', '未运行')}{flow_warn}"
+                f"累计净投入本金: {nav_st.net_principal:.2f}U | 累计策略盈亏: <b>{nav_st.cum_strategy_pnl:+.2f}U</b> (纯交易 {cum_alpha:+.2f}U + 生息 {cum_y:+.2f}U)\n"
+                f"持仓: {len(self.db.get_open_positions())}/{self.strategy.max_slots} 槽 | 最近 4H 扫描: {self.db.get_state('last_post_close_date', '未运行')}{flow_warn}{yield_warn}"
             )
             return "STATUS"
         if cmd == "/rebalance":
@@ -1491,6 +1560,97 @@ class CryptoBotEngine:
             ym = parts[1].strip() if len(parts) > 1 else None
             self.notifier.send_message(self.format_monthly_report(ym))
             return "MONTHLY"
+        if cmd == "/slippage":
+            parts = text.split()
+            arg = parts[1].strip().lower() if len(parts) > 1 else "recent"
+            mon = self.settings.get("monitoring") or {}
+            sl_win = max(1, int(mon.get("sl_slippage_alert_window") or 30))
+            sl_thr = float(mon.get("sl_slippage_alert_bps") or 30.0)
+            ent_win = max(1, int(mon.get("entry_slippage_alert_window") or 30))
+            ent_thr = float(mon.get("entry_slippage_alert_bps") or 15.0)
+            if arg in ("recent", "all"):
+                bd = self.db.get_slippage_breakdown(limit=60 if arg == "recent" else None)
+                scope_lbl = "最近 60 笔" if arg == "recent" else "全部历史"
+            elif re.fullmatch(r"\d{4}-\d{2}", arg):
+                bd = self.db.get_slippage_breakdown(year_month=arg)
+                scope_lbl = f"月份 {arg}"
+            else:
+                self.notifier.send_message(
+                    f"❌ [SOP_Crypto_v7] 参数格式无效 (<code>{html.escape(arg[:32])}</code>)。用法: <code>/slippage [recent|all|YYYY-MM]</code>"
+                )
+                return "SLIPPAGE_ERROR"
+            sl_st = self.db.get_recent_sl_slippage_stats(limit=sl_win)
+            ent_st = self.db.get_recent_category_slippage_stats(["ENTRY"], limit=ent_win)
+            a_lines = [
+                f"🔔 止损警戒线（近 {sl_st['count']}/{sl_win} 笔）: 均 <b>{sl_st['avg_bps']:+.1f} bps</b> / 阈值 {sl_thr:.0f} bps",
+                f"🔔 开仓警戒线（近 {ent_st['count']}/{ent_win} 笔）: 均 <b>{ent_st['avg_bps']:+.1f} bps</b> / 阈值 {ent_thr:.0f} bps",
+            ]
+            self.notifier.send_message(format_slippage_report_card("SOP_Crypto_v7", bd, scope_lbl, a_lines))
+            return "SLIPPAGE"
+        if cmd == "/yield_undo":
+            try:
+                res_u = undo_manual_passive_yield(self.db)
+                rm = res_u["removed"]
+                self.notifier.send_message(
+                    f"↩️ <b>[SOP_Crypto_v7 已撤销最近手动生息]</b>\n"
+                    f"已移除: {rm['yield_date']} <b>{float(rm['amount_usdt']):+.4f} {rm['asset']}</b> ({html.escape(str(rm['note']))})\n"
+                    f"剩余累计生息: <b>{res_u['total_yield_usdt']:+.2f}U</b>"
+                )
+                return "YIELD_UNDONE"
+            except Exception as exc:
+                self.notifier.send_message(f"❌ [SOP_Crypto_v7] 撤销失败: {html.escape(str(exc))}")
+                return "YIELD_ERROR"
+        if cmd == "/yield":
+            parts = text.split(maxsplit=2)
+            if len(parts) < 2:
+                rows = self.db.get_recent_passive_yields(8)
+                tot_y = self.db.get_total_passive_yield()
+                if not rows:
+                    self.notifier.send_message(
+                        f"💰 <b>[SOP_Crypto_v7 闲置生息账本]</b> 累计 <b>{tot_y:+.2f}U</b>\n"
+                        "暂无记录。手动补登（如 LDUSDT 升值）用法: <code>/yield 18.50 [YYYY-MM-DD] [LDUSDT月结]</code>"
+                    )
+                else:
+                    lines = [f"💰 <b>[SOP_Crypto_v7 闲置生息账本]</b> 累计 <b>{tot_y:+.2f}U</b>（最近 {len(rows)} 笔）"]
+                    for yr in rows:
+                        lines.append(
+                            f"  • {yr['yield_date']} <b>{float(yr['amount_usdt']):+.4f} {yr['asset']}</b> [{yr['source']}] {html.escape(str(yr['note']))}"
+                        )
+                    self.notifier.send_message("\n".join(lines))
+                return "YIELD_LIST"
+            try:
+                amt_y = float(parts[1])
+                rest = parts[2].strip() if len(parts) > 2 else ""
+                y_date_override: Optional[str] = None
+                note_y = "LDUSDT/BFUSD手动补登"
+                if rest:
+                    toks = rest.split(maxsplit=1)
+                    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", toks[0]):
+                        y_date_override = toks[0]
+                        note_y = toks[1].strip() if len(toks) > 1 else "LDUSDT/BFUSD手动补登"
+                    else:
+                        note_y = rest
+                src_y = "LDUSDT_MANUAL" if "LDUSDT" in note_y.upper() else "MANUAL"
+                tg_msg_id = msg.get("message_id")
+                ext_override = f"YIELD_MANUAL:TG:{tg_msg_id}" if tg_msg_id else None
+                res_y = apply_manual_passive_yield(
+                    self.db,
+                    amt_y,
+                    asset="USDT",
+                    source=src_y,
+                    note=note_y,
+                    external_id_override=ext_override,
+                    yield_date_override=y_date_override,
+                )
+                self.notifier.send_message(
+                    f"💰 <b>[SOP_Crypto_v7 闲置生息已登记]</b>\n"
+                    f"日期: {res_y['yield_date']} | 金额: <b>{res_y['amount_usdt']:+.4f} {res_y['asset']}</b> ({html.escape(note_y)})\n"
+                    f"累计生息总额: <b>{res_y['total_yield_usdt']:+.2f}U</b>（误输可发 /yield_undo 撤销）"
+                )
+                return "YIELD_ADDED"
+            except Exception as exc:
+                self.notifier.send_message(f"❌ [SOP_Crypto_v7] 生息登记失败: {html.escape(str(exc))}")
+                return "YIELD_ERROR"
         if cmd in ("/deposit", "/withdraw"):
             parts = text.split(maxsplit=2)
             if len(parts) < 2:
@@ -1560,7 +1720,10 @@ class CryptoBotEngine:
                 "🪙 <b>SOP_Crypto_v7 远程指令</b>\n"
                 "/status — 查看净值、回撤、复利基数与状态\n"
                 "/positions — 查看当前多空持仓与止损/止盈\n"
-                "/monthly [YYYY-MM] — 月度本金/盈亏双维度归因与滑点监控\n"
+                "/monthly [YYYY-MM] — 月度本金/纯交易Alpha/生息三拆归因\n"
+                "/slippage [YYYY-MM|recent|all] — 查看五维多空成交滑点体检\n"
+                "/yield [金额U] [YYYY-MM-DD] [备注] — 查看或补登 BFUSD/LDUSDT 生息\n"
+                "/yield_undo — 撤销最近一笔手动生息补登\n"
                 "/rebalance [美股净值U] — 检查 65/35 跨赛道再平衡偏离度\n"
                 "/deposit <金额> / /withdraw <金额> — 手动登记出入金\n"
                 "/flows — 查看最近外部资金划转流水\n"

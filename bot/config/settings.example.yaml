@@ -20,7 +20,7 @@ execution:
   semi_auto_timeout_minutes: 30
 
 capital:
-  # B 1.5% 档位（普通美股现货 0% 费率 · 严格零杠杆 · 27年 +13,129% / 夏普 1.00 / 近10年 +1,876.8%）
+  # B 1.5% 档位（普通美股现货 0% 隔夜费 · 严格零杠杆 · a96ebae 真实修复口径：Q4_NEW34 10Y +942.7% / 27Y 真实 HYB27 +3,791% / PIT30 +2,817%）
   # 设为 0.0 表示按美股子账号全额真实净值无上限自动复利与 QQQ 核卫扫入（灰度试跑可设如 1000.0 或 10000.0）
   capital_cap_usdt: 0.0
   paper_initial_equity: 10000.0
@@ -103,6 +103,11 @@ web_dashboard:
 liquidity:
   min_24h_vol_usdt: 5000000.0
   max_spread_pct: 0.0025
+
+monitoring:
+  # 美股非跳空常规执行（开仓/常规止损/核卫）连续 N 笔均滑点超阈值触发 Telegram 告警（隔夜跳空 GAP_SL 单列不误报）
+  exec_slippage_alert_window: 15
+  exec_slippage_alert_bps: 25.0
 
 market_data:
   # 数据源路由: auto (有 TWELVEDATA_API_KEY 优先 TwelveData + 美联储 FRED VIX, 否则回退 Yahoo) | twelvedata | yahoo

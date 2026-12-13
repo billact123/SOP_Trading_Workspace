@@ -401,7 +401,7 @@ def main() -> None:
     spy63 = ue.spy_r63_map(spy)
 
     old34 = [s for s in syms.values() if "main34" in tags[s.symbol]]
-    hyb27_old = [s for s in syms.values() if ("main34" in tags[s.symbol] or "legacy" in tags[s.symbol])]
+    hyb27_old = [s for s in syms.values() if ("main34" in tags[s.symbol] or "legacy2000" in tags[s.symbol])]
 
     # 加载 Q4 新 5 股构造 Q4_NEW34（严格 34 只：剔除 ORCL/BABA/COST/BRK-B/INTC，加入 CRWD/PDD/CCL/RKT/MRNA）
     data_27y = ROOT / "backtest" / "data" / "us_27y_audit"
@@ -415,7 +415,7 @@ def main() -> None:
     q4_new34 = [s for s in old34 if s.symbol not in Q4_OUT] + q4_in_syms
     assert len(q4_new34) == 34, f"Expected 34 in Q4_NEW34, got {len(q4_new34)}"
 
-    legacy_only = [s for s in syms.values() if "legacy" in tags[s.symbol] and "main34" not in tags[s.symbol]]
+    legacy_only = [s for s in syms.values() if "legacy2000" in tags[s.symbol] and "main34" not in tags[s.symbol]]
     hyb27_q4 = list({s.symbol: s for s in (q4_new34 + legacy_only)}.values())
 
     all_us = list({s.symbol: s for s in (old34 + q4_new34 + hyb27_old + hyb27_q4)}.values())

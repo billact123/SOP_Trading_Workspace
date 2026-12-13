@@ -316,4 +316,4 @@ def test_b15_dynamic_breaker_telegram_and_web_rendering(tmp_path: Path) -> None:
     )
     assert "SOP_US_v4" in html_out
     assert "宏观三态盾" in html_out
-    assert "卫星 0 / 8 槽" in html_out
+    assert "卫星 0 / 4 槽" in html_out

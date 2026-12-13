@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import logging
+import threading
 import time
 import urllib.parse
 import uuid
@@ -52,9 +53,19 @@ class BinanceFuturesAdapter(BrokerAdapter):
         self.timeout_sec = timeout_sec
         self.recv_window = recv_window
         self.base_url = (base_url or self.BASE_URL).rstrip("/")
+        self.sapi_base_url = "https://api.binance.com"
         self.use_algo_conditional = bool(use_algo_conditional)
         self._time_offset_ms = 0
         self._spec_cache: Dict[str, ContractSpec] = {}
+        self._req_tls = threading.local()
+        self._yield_cache_ttl_sec: float = 1800.0
+        self._yield_err_backoff_sec: float = 120.0
+        self._last_yield_fetch_ts: float = 0.0
+        self._last_yield_since_ms: Optional[int] = None
+        self._cached_yield_rows: List[Dict] = []
+        self._last_yield_err_ts: float = 0.0
+        self._last_yield_err_msg: str = ""
+        self._last_bfusd_balance: float = 0.0
 
         self.session = requests.Session()
         if api_key:
@@ -90,7 +101,14 @@ class BinanceFuturesAdapter(BrokerAdapter):
                 time.sleep(0.5 * attempt)
         raise RuntimeError(f"币安公开请求 {path} 失败: {last_err}")
 
-    def _signed_request(self, method: str, path: str, params: Optional[Dict[str, Any]] = None) -> Any:
+    def _signed_request(
+        self,
+        method: str,
+        path: str,
+        params: Optional[Dict[str, Any]] = None,
+        timeout_override: Optional[float] = None,
+        max_attempts_override: Optional[int] = None,
+    ) -> Any:
         if not self.api_key or not self.api_secret:
             raise RuntimeError("实盘签名请求需要配置 BINANCE_API_KEY 与 BINANCE_API_SECRET")
         payload = dict(params or {})
@@ -103,11 +121,16 @@ class BinanceFuturesAdapter(BrokerAdapter):
 
         method_u = method.upper()
         is_write = method_u in ("POST", "PUT", "DELETE")
-        max_attempts = 1 if is_write else 3
+        tls_to = getattr(self._req_tls, "fast_read_timeout", None)
+        tls_att = getattr(self._req_tls, "fast_read_max_attempts", None)
+        eff_timeout = timeout_override if timeout_override is not None else tls_to
+        eff_attempts = max_attempts_override if max_attempts_override is not None else tls_att
+        req_timeout = float(eff_timeout) if (not is_write and eff_timeout) else float(self.timeout_sec)
+        max_attempts = 1 if is_write else int(eff_attempts or 3)
         last_err: Optional[Exception] = None
         for attempt in range(1, max_attempts + 1):
             try:
-                resp = self.session.request(method_u, url, timeout=self.timeout_sec)
+                resp = self.session.request(method_u, url, timeout=req_timeout)
                 if resp.status_code in (429, 418):
                     retry_after = float(resp.headers.get("Retry-After", 1.5 * attempt) or (1.5 * attempt))
                     if not is_write and attempt < max_attempts:
@@ -403,17 +426,21 @@ class BinanceFuturesAdapter(BrokerAdapter):
 
     def get_account_snapshot(self) -> AccountSnapshot:
         acc = self._signed_request("GET", "/fapi/v2/account")
-        if acc.get("multiAssetsMargin") is False:
-            for a in acc.get("assets", []) or []:
-                if not isinstance(a, dict):
-                    continue
-                asset_name = str(a.get("asset", "")).upper()
-                if asset_name in ("BFUSD", "LDUSDT") and float(a.get("walletBalance", 0.0) or 0.0) > 1.0:
-                    logger.warning(
-                        "⚠️ 检测到永续子账号持有 %.2f %s 但未开启联合保证金模式 (multiAssetsMargin=false)，该部分资产未计入合约保证金！",
-                        float(a.get("walletBalance", 0.0) or 0.0),
-                        asset_name,
-                    )
+        bfusd_bal = 0.0
+        for a in acc.get("assets", []) or []:
+            if not isinstance(a, dict):
+                continue
+            asset_name = str(a.get("asset", "")).upper()
+            wb = float(a.get("walletBalance", 0.0) or 0.0)
+            if asset_name == "BFUSD":
+                bfusd_bal = max(bfusd_bal, wb)
+            if acc.get("multiAssetsMargin") is False and asset_name in ("BFUSD", "LDUSDT") and wb > 1.0:
+                logger.warning(
+                    "⚠️ 检测到永续子账号持有 %.2f %s 但未开启联合保证金模式 (multiAssetsMargin=false)，该部分资产未计入合约保证金！",
+                    wb,
+                    asset_name,
+                )
+        self._last_bfusd_balance = bfusd_bal
         positions = acc.get("positions", [])
         total_notional = 0.0
         open_cnt = 0
@@ -450,85 +477,267 @@ class BinanceFuturesAdapter(BrokerAdapter):
             cur = nxt + 1
         return chunks
 
+    def _signed_sapi_get(self, path: str, params: Optional[Dict[str, Any]] = None) -> Any:
+        """向币安主站 SAPI（api.binance.com）发送单次快超时只读签名请求（用于 BFUSD Earn 奖励历史）。"""
+        if not self.api_key or not self.api_secret:
+            raise RuntimeError("SAPI 只读请求需要配置 BINANCE_API_KEY 与 BINANCE_API_SECRET")
+        payload = dict(params or {})
+        payload["recvWindow"] = self.recv_window
+        payload["timestamp"] = int(time.time() * 1000) + self._time_offset_ms
+        query = urllib.parse.urlencode(payload, doseq=True)
+        sig = hmac.new(self.api_secret.encode("utf-8"), query.encode("utf-8"), hashlib.sha256).hexdigest()
+        url = f"{self.sapi_base_url}{path}?{query}&signature={sig}"
+        resp = self.session.request("GET", url, timeout=min(float(self.timeout_sec), 5.0))
+        data = resp.json() if (resp.text and resp.text.strip()) else {}
+        if resp.status_code >= 400:
+            code = int(data.get("code", resp.status_code)) if isinstance(data, dict) else resp.status_code
+            msg = str(data.get("msg", resp.text)) if isinstance(data, dict) else resp.text
+            raise BinanceAPIError(code, msg)
+        return data
+
+    def _fetch_income_paginated(
+        self,
+        income_type: str,
+        start_time_ms: Optional[int],
+        now_ms: int,
+        chunk_days: int = 85,
+        max_pages_per_chunk: int = 10,
+    ) -> List[Dict[str, Any]]:
+        """带满 1000 条时间游标推进的 /fapi/v1/income 分片抓取，防长停机或高频记录截断最新流水。"""
+        all_rows: List[Dict[str, Any]] = []
+        for c_start, c_end in self._iter_income_chunks(start_time_ms, now_ms, chunk_days=chunk_days):
+            cur_start = c_start
+            for _ in range(max_pages_per_chunk):
+                params: Dict[str, Any] = {"incomeType": income_type, "limit": 1000}
+                if cur_start is not None:
+                    params["startTime"] = cur_start
+                if c_end is not None:
+                    params["endTime"] = c_end
+                rows = self._signed_request("GET", "/fapi/v1/income", params)
+                if not isinstance(rows, list) or not rows:
+                    break
+                valid_rows = [r for r in rows if isinstance(r, dict)]
+                all_rows.extend(valid_rows)
+                if len(rows) < 1000:
+                    break
+                max_ts = max((int(r.get("time", 0) or 0) for r in valid_rows), default=0)
+                if max_ts <= 0 or (cur_start is not None and max_ts < cur_start):
+                    break
+                nxt_start = max_ts + 1
+                if c_end is not None and nxt_start > c_end:
+                    break
+                cur_start = nxt_start
+        return all_rows
+
+    @staticmethod
+    def _iter_explicit_sapi_chunks(since_ms: Optional[int], now_ms: int, chunk_days: int = 28) -> List[Tuple[int, int]]:
+        span_ms = max(1, int(chunk_days)) * 86400 * 1000
+        start = int(since_ms) if (since_ms and since_ms > 0) else (now_ms - span_ms)
+        if start >= now_ms:
+            return [(max(0, now_ms - 60_000), now_ms)]
+        chunks: List[Tuple[int, int]] = []
+        cur = start
+        while cur <= now_ms:
+            nxt = min(now_ms, cur + span_ms)
+            chunks.append((cur, nxt))
+            if nxt >= now_ms:
+                break
+            cur = nxt + 1
+        return chunks
+
     def get_capital_flows(self, start_time_ms: Optional[int] = None) -> List[Dict]:
-        """拉取币安 U 本位永续子账号官方划转流水（incomeType=TRANSFER，支持 >85 天自动分片）。"""
+        """拉取币安 U 本位永续子账号官方划转流水（incomeType=TRANSFER，支持 >85 天分片与 1000 条翻页）。"""
         if not self.api_key or not self.api_secret:
             return []
         now_ms = int(time.time() * 1000) + self._time_offset_ms
         usd_assets = {"USDT", "USDC", "BFUSD", "LDUSDT", "BUSD", "FDUSD"}
         out: List[Dict] = []
         seen_ids: set[str] = set()
-        for c_start, c_end in self._iter_income_chunks(start_time_ms, now_ms, chunk_days=85):
-            params: Dict[str, Any] = {"incomeType": "TRANSFER", "limit": 1000}
-            if c_start is not None:
-                params["startTime"] = c_start
-            if c_end is not None:
-                params["endTime"] = c_end
-            rows = self._signed_request("GET", "/fapi/v1/income", params)
-            if not isinstance(rows, list):
+        for r in self._fetch_income_paginated("TRANSFER", start_time_ms, now_ms, chunk_days=85):
+            asset = str(r.get("asset", "")).upper()
+            if asset not in usd_assets:
                 continue
-            for r in rows:
-                if not isinstance(r, dict):
-                    continue
-                asset = str(r.get("asset", "")).upper()
-                if asset not in usd_assets:
-                    continue
-                amt = float(r.get("income", 0.0) or 0.0)
-                if abs(amt) <= 1e-8:
-                    continue
-                tran_id = str(r.get("tranId") or f"{r.get('time', 0)}:{amt}")
-                ext_id = f"FT:{tran_id}"
-                if ext_id in seen_ids:
-                    continue
-                seen_ids.add(ext_id)
-                out.append(
-                    {
-                        "external_id": ext_id,
-                        "ts_ms": int(r.get("time", 0) or 0),
-                        "amount_usdt": amt,
-                        "asset": asset,
-                        "source": "BINANCE_FUTURES_TRANSFER",
-                        "note": str(r.get("info") or "永续子账号划转"),
-                    }
-                )
+            amt = float(r.get("income", 0.0) or 0.0)
+            if abs(amt) <= 1e-8:
+                continue
+            tran_id = str(r.get("tranId") or f"{r.get('time', 0)}:{amt}")
+            ext_id = f"FT:{tran_id}"
+            if ext_id in seen_ids:
+                continue
+            seen_ids.add(ext_id)
+            out.append(
+                {
+                    "external_id": ext_id,
+                    "ts_ms": int(r.get("time", 0) or 0),
+                    "amount_usdt": amt,
+                    "asset": asset,
+                    "source": "BINANCE_FUTURES_TRANSFER",
+                    "note": str(r.get("info") or "永续子账号划转"),
+                }
+            )
         return out
 
     def get_funding_income(self, start_time_ms: Optional[int] = None) -> List[Dict]:
-        """拉取币安 U 本位永续官方 8H 资金费收支流水（incomeType=FUNDING_FEE，支持 >85 天自动分片）。"""
+        """拉取币安 U 本位永续官方 8H 资金费收支流水（incomeType=FUNDING_FEE，支持 >85 天分片与 1000 条翻页）。"""
         if not self.api_key or not self.api_secret:
             return []
         now_ms = int(time.time() * 1000) + self._time_offset_ms
         out: List[Dict] = []
         seen_ids: set[str] = set()
-        for c_start, c_end in self._iter_income_chunks(start_time_ms, now_ms, chunk_days=85):
-            params: Dict[str, Any] = {"incomeType": "FUNDING_FEE", "limit": 1000}
-            if c_start is not None:
-                params["startTime"] = c_start
-            if c_end is not None:
-                params["endTime"] = c_end
-            rows = self._signed_request("GET", "/fapi/v1/income", params)
-            if not isinstance(rows, list):
+        for r in self._fetch_income_paginated("FUNDING_FEE", start_time_ms, now_ms, chunk_days=85):
+            amt = float(r.get("income", 0.0) or 0.0)
+            if abs(amt) <= 1e-10:
                 continue
-            for r in rows:
-                if not isinstance(r, dict):
-                    continue
-                amt = float(r.get("income", 0.0) or 0.0)
-                if abs(amt) <= 1e-10:
-                    continue
-                tran_id = str(r.get("tranId") or f"{r.get('time', 0)}:{r.get('symbol', '')}:{amt}")
-                ext_id = f"FF:{tran_id}"
-                if ext_id in seen_ids:
-                    continue
-                seen_ids.add(ext_id)
-                out.append(
-                    {
-                        "external_id": ext_id,
-                        "ts_ms": int(r.get("time", 0) or 0),
-                        "symbol": str(r.get("symbol", "")).upper(),
-                        "asset": str(r.get("asset", "USDT")).upper(),
-                        "amount_usdt": amt,
-                    }
-                )
+            tran_id = str(r.get("tranId") or f"{r.get('time', 0)}:{r.get('symbol', '')}:{amt}")
+            ext_id = f"FF:{tran_id}"
+            if ext_id in seen_ids:
+                continue
+            seen_ids.add(ext_id)
+            out.append(
+                {
+                    "external_id": ext_id,
+                    "ts_ms": int(r.get("time", 0) or 0),
+                    "symbol": str(r.get("symbol", "")).upper(),
+                    "asset": str(r.get("asset", "USDT")).upper(),
+                    "amount_usdt": amt,
+                }
+            )
+        return out
+
+    def get_passive_yield_records(
+        self,
+        start_time_ms: Optional[int] = None,
+        force_refresh: bool = False,
+    ) -> List[Dict]:
+        """拉取 BFUSD 每日生息奖励（FAPI BFUSD_REWARD + SAPI /sapi/v1/bfusd/history/rewardsHistory 双源兜底 + 30 分钟 TTL 节流）。"""
+        if not self.api_key or not self.api_secret:
+            return []
+        since = int(start_time_ms) if (start_time_ms and start_time_ms > 0) else None
+        now_mono = time.monotonic()
+        if (
+            (not force_refresh)
+            and self._last_yield_err_ts > 0.0
+            and (now_mono - self._last_yield_err_ts) < self._yield_err_backoff_sec
+        ):
+            raise RuntimeError(f"BFUSD 生息接口负缓存退避中({int(self._yield_err_backoff_sec)}s): {self._last_yield_err_msg}")
+        if (
+            (not force_refresh)
+            and self._last_yield_fetch_ts > 0.0
+            and (now_mono - self._last_yield_fetch_ts) < self._yield_cache_ttl_sec
+            and (
+                (since is None and self._last_yield_since_ms is None)
+                or (since is not None and self._last_yield_since_ms is not None and since >= self._last_yield_since_ms)
+            )
+        ):
+            return list(self._cached_yield_rows)
+
+        now_ms = int(time.time() * 1000) + self._time_offset_ms
+        usd_assets = {"USDT", "USDC", "BFUSD", "LDUSDT", "BUSD", "FDUSD"}
+        out: List[Dict] = []
+        seen_ids: set[str] = set()
+        seen_fingerprints: set[tuple[str, str, int]] = set()
+        fapi_err: Optional[Exception] = None
+
+        prev_timeout = getattr(self._req_tls, "fast_read_timeout", None)
+        prev_attempts = getattr(self._req_tls, "fast_read_max_attempts", None)
+        self._req_tls.fast_read_timeout = min(float(self.timeout_sec), 5.0)
+        self._req_tls.fast_read_max_attempts = 1
+        try:
+            try:
+                fapi_rows = self._fetch_income_paginated("BFUSD_REWARD", since, now_ms, chunk_days=85)
+                for r in fapi_rows:
+                    asset = str(r.get("asset", "USDT")).upper()
+                    if asset not in usd_assets:
+                        continue
+                    amt = float(r.get("income", 0.0) or 0.0)
+                    if abs(amt) <= 1e-10:
+                        continue
+                    ts_ms = int(r.get("time", 0) or now_ms)
+                    tran_id = str(r.get("tranId") or f"{ts_ms}:{asset}:{amt:.8f}")
+                    ext_id = f"BFUSD_RWD:{tran_id}"
+                    if ext_id in seen_ids:
+                        continue
+                    seen_ids.add(ext_id)
+                    day_key = time.strftime("%Y-%m-%d", time.gmtime(ts_ms / 1000.0))
+                    seen_fingerprints.add((day_key, asset, int(round(amt * 10000))))
+                    out.append(
+                        {
+                            "external_id": ext_id,
+                            "ts_ms": ts_ms,
+                            "amount_usdt": amt,
+                            "asset": asset,
+                            "source": "BFUSD_REWARD",
+                            "note": str(r.get("info") or "BFUSD每日生息奖励"),
+                        }
+                    )
+            except Exception as exc:
+                fapi_err = exc
+
+            # 仅当 FAPI 未采集到记录且运行于实盘主网时，尝试官方 Earn SAPI /sapi/v1/bfusd/history/rewardsHistory 兜底
+            is_mainnet = "testnet" not in self.base_url.lower() and "demo-" not in self.base_url.lower()
+            sapi_err: Optional[Exception] = None
+            if (not out) and is_mainnet:
+                try:
+                    for c_start, c_end in self._iter_explicit_sapi_chunks(since, now_ms, chunk_days=28):
+                        for page in range(1, 6):
+                            data = self._signed_sapi_get(
+                                "/sapi/v1/bfusd/history/rewardsHistory",
+                                {"startTime": c_start, "endTime": c_end, "current": page, "size": 100},
+                            )
+                            rows = data.get("rows", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
+                            if not isinstance(rows, list) or not rows:
+                                break
+                            for r in rows:
+                                if not isinstance(r, dict):
+                                    continue
+                                asset = str(r.get("rewardAsset") or r.get("asset") or "USDT").upper()
+                                if asset not in usd_assets:
+                                    continue
+                                amt = float(r.get("rewardsAmount") or r.get("amount") or r.get("rewards") or 0.0)
+                                if abs(amt) <= 1e-10:
+                                    continue
+                                ts_ms = int(r.get("time", 0) or now_ms)
+                                day_key = time.strftime("%Y-%m-%d", time.gmtime(ts_ms / 1000.0))
+                                fp = (day_key, asset, int(round(amt * 10000)))
+                                ext_id = f"BFUSD_SAPI:{asset}:{ts_ms}:{amt:.8f}"
+                                if ext_id in seen_ids or fp in seen_fingerprints:
+                                    continue
+                                seen_ids.add(ext_id)
+                                seen_fingerprints.add(fp)
+                                out.append(
+                                    {
+                                        "external_id": ext_id,
+                                        "ts_ms": ts_ms,
+                                        "amount_usdt": amt,
+                                        "asset": asset,
+                                        "source": "BFUSD_REWARD",
+                                        "note": "BFUSD每日生息奖励(SAPI)",
+                                    }
+                                )
+                            if len(rows) < 100:
+                                break
+                except Exception as exc:
+                    sapi_err = exc
+                    if fapi_err is None:
+                        logger.debug("SAPI bfusd/rewardsHistory 兜底读取失败（若未持有 BFUSD 可忽略）: %s", exc)
+
+            if fapi_err is not None and not out:
+                raise fapi_err
+            if sapi_err is not None and not out and self._last_bfusd_balance > 10.0:
+                raise sapi_err
+        except Exception as exc:
+            self._last_yield_err_ts = time.monotonic()
+            self._last_yield_err_msg = str(exc)[:180]
+            raise
+        finally:
+            self._req_tls.fast_read_timeout = prev_timeout
+            self._req_tls.fast_read_max_attempts = prev_attempts
+
+        self._last_yield_err_ts = 0.0
+        self._last_yield_err_msg = ""
+        self._last_yield_fetch_ts = time.monotonic()
+        self._last_yield_since_ms = since
+        self._cached_yield_rows = list(out)
         return out
 
     def get_exchange_positions(self) -> Dict[str, Dict]:

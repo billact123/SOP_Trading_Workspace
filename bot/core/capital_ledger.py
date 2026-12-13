@@ -9,12 +9,15 @@
 
 from __future__ import annotations
 
+import html
 import logging
+import math
+import re
 import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from bot.core.portfolio import check_drawdown_breaker
 
@@ -41,6 +44,8 @@ class NavStatus:
     new_funding_count: int = 0
     residual_alerted: bool = False
     flow_sync_degraded: bool = False
+    new_yield_count: int = 0
+    yield_sync_degraded: bool = False
 
 
 def _now_ms() -> int:
@@ -61,6 +66,8 @@ def sync_capital_and_nav(
     capital_cap_usdt: float,
     max_dd_breaker_pct: float,
     notify_flows: bool = True,
+    sync_passive_yield: bool = True,
+    prefetched_yield: Optional[Tuple[List[Dict[str, Any]], Optional[Exception]]] = None,
 ) -> NavStatus:
     """对齐账户最新净值、同步外部出入金与资金费流水，并返回基于 NAV 的真实回撤。"""
     residual_msg: Optional[str] = None
@@ -74,7 +81,9 @@ def sync_capital_and_nav(
 
         raw_flows: List[Dict[str, Any]] = []
         raw_fund: List[Dict[str, Any]] = []
+        raw_yield: List[Dict[str, Any]] = []
         flow_sync_degraded = False
+        yield_sync_degraded = False
         if mode != "paper":
             # 先拉外部流水再取净值快照，消除“余额先变、流水未到”导致的假亏损/假收益瞬时错位
             lookback_ms = 48 * 3600 * 1000
@@ -97,6 +106,28 @@ def sync_capital_and_nav(
                 except Exception as exc:
                     logger.warning("拉取资金费流水失败: %s", exc)
                     raw_fund = []
+            # 生息流水完全隔离：异常仅置 yield_sync_degraded 标黄提示，绝不污染 flow_sync_degraded 误锁熔断
+            if prefetched_yield is not None:
+                pf_rows, pf_err = prefetched_yield
+                if pf_err is not None:
+                    logger.warning("拉取闲置生息流水失败（仅影响生息分账，不影响主净值与熔断守护）: %s", pf_err)
+                    raw_yield = []
+                    yield_sync_degraded = True
+                    db.set_state("yield_sync_degraded", "1")
+                else:
+                    raw_yield = list(pf_rows or [])
+                    if db.get_state("yield_sync_degraded", "0") != "0":
+                        db.set_state("yield_sync_degraded", "0")
+            elif sync_passive_yield and hasattr(broker, "get_passive_yield_records"):
+                try:
+                    raw_yield = broker.get_passive_yield_records(start_time_ms=query_since_ms) or []
+                    if db.get_state("yield_sync_degraded", "0") != "0":
+                        db.set_state("yield_sync_degraded", "0")
+                except Exception as exc:
+                    logger.warning("拉取闲置生息流水失败（仅影响生息分账，不影响主净值与熔断守护）: %s", exc)
+                    raw_yield = []
+                    yield_sync_degraded = True
+                    db.set_state("yield_sync_degraded", "1")
 
         acc = broker.get_account_snapshot()
         cur_eq = float(acc.total_margin_balance)
@@ -176,7 +207,9 @@ def sync_capital_and_nav(
 
         new_flows: List[Dict[str, Any]] = []
         new_funding_count = 0
+        new_yield_count = 0
         residual_alerted = False
+        can_reactivate_epoch = False
 
         baseline_flows_to_commit: List[Dict[str, Any]] = []
         unitized_flows_to_commit: List[Dict[str, Any]] = []
@@ -254,6 +287,7 @@ def sync_capital_and_nav(
                 net_principal = cur_eq
                 last_nav = 1.0
                 is_dormant = False
+                nav_init_ms = now_ms
                 for f in fresh_flows:
                     amt = float(f["amount_usdt"])
                     ts_ms = int(f.get("ts_ms") or now_ms)
@@ -340,6 +374,36 @@ def sync_capital_and_nav(
                 ):
                     new_funding_count += 1
 
+            # 2.5) 同步闲置生息流水（Simple Earn / BFUSD），建账/新纪元前历史归档为 BASELINE_PRE_INIT 防跨纪元污染
+            if hasattr(db, "record_passive_yield") and raw_yield:
+                try:
+                    for yd in raw_yield:
+                        if not isinstance(yd, dict):
+                            continue
+                        ext_id = str(yd.get("external_id", ""))
+                        amt_y = float(yd.get("amount_usdt", 0.0) or 0.0)
+                        if not ext_id or (not math.isfinite(amt_y)) or abs(amt_y) <= 1e-10:
+                            continue
+                        ts_y = int(yd.get("ts_ms") or now_ms)
+                        ts_iso, y_date = _ms_to_iso(ts_y)
+                        is_pre_init = just_initialized or can_reactivate_epoch or (nav_init_ms > 0 and ts_y <= nav_init_ms)
+                        y_note = "BASELINE_PRE_INIT" if is_pre_init else str(yd.get("note", "自动同步生息"))
+                        if db.record_passive_yield(
+                            ts_str=ts_iso,
+                            yield_date=y_date,
+                            asset=str(yd.get("asset", "USDT")),
+                            amount_usdt=amt_y,
+                            source=str(yd.get("source", "SIMPLE_EARN")),
+                            external_id=ext_id,
+                            note=y_note,
+                        ):
+                            if not is_pre_init:
+                                new_yield_count += 1
+                except Exception as exc:
+                    logger.warning("写入闲置生息流水异常（已隔离，不影响主净值与熔断守护）: %s", exc)
+                    yield_sync_degraded = True
+                    db.set_state("yield_sync_degraded", "1")
+
             # 3) 空仓残差异常检测兜底（仅当无官方流水捕获、流水分片清洁且非休眠空仓净值显著跳变时提醒）
             if (not is_dormant) and (not flow_sync_degraded) and (not fresh_flows) and (not manual_bindings) and (not just_initialized) and prev_eq > 0 and cur_eq > 0:
                 open_local = db.get_open_positions()
@@ -347,6 +411,7 @@ def sync_capital_and_nav(
                     last_iso = _ms_to_iso(max(0, last_sync_ms))[0] if last_sync_ms > 0 else ""
                     recent_realized = 0.0
                     recent_funding = 0.0
+                    recent_yield = 0.0
                     residual_query_ok = True
                     try:
                         with db._connect() as conn:
@@ -359,13 +424,27 @@ def sync_capital_and_nav(
                                     "SELECT COALESCE(SUM(amount_usdt), 0.0) AS s FROM funding_income WHERE created_at >= ?",
                                     (last_iso,),
                                 ).fetchone()
+                                try:
+                                    # 严禁扣减手动 /yield 补登（LDUSDT/MANUAL 仅作月度分账，避免月底手动补登反向误触未知出金告警）
+                                    row_y = conn.execute(
+                                        """
+                                        SELECT COALESCE(SUM(amount_usdt), 0.0) AS s FROM passive_yield
+                                        WHERE ts > ?
+                                          AND source NOT IN ('MANUAL', 'LDUSDT_MANUAL')
+                                          AND COALESCE(note, '') NOT IN ('BASELINE_PRE_INIT', 'ARCHIVED_PREV_EPOCH')
+                                        """,
+                                        (last_iso,),
+                                    ).fetchone()
+                                except Exception:
+                                    row_y = None
                                 recent_realized = float(row_t["s"] if row_t else 0.0)
                                 recent_funding = float(row_f["s"] if row_f else 0.0)
+                                recent_yield = float(row_y["s"] if row_y else 0.0)
                     except Exception as exc:
                         residual_query_ok = False
                         logger.warning("空仓残差计算查询历史成交/资金费失败，跳过本轮残差告警: %s", exc)
                     if residual_query_ok:
-                        residual = (cur_eq - prev_eq) - recent_realized - recent_funding
+                        residual = (cur_eq - prev_eq) - recent_realized - recent_funding - recent_yield
                         thr = max(50.0, 0.02 * prev_eq)
                         if abs(residual) > thr:
                             today_str = datetime.now(tz=timezone.utc).strftime("%Y-%m-%d")
@@ -421,8 +500,10 @@ def sync_capital_and_nav(
                 last_sync_ms=sync_ms_to_save,
                 peak_equity=eq_peak_adjusted,
                 flows_to_insert=all_flows_to_commit,
+                nav_init_ms=now_ms if can_reactivate_epoch else None,
                 manual_bindings=manual_bindings,
                 extra_state=nav_extra,
+                archive_prior_yield=bool(can_reactivate_epoch),
             )
             for cf in committed:
                 if cf.get("note") == "BASELINE_PRE_INIT":
@@ -481,6 +562,8 @@ def sync_capital_and_nav(
         new_funding_count=new_funding_count,
         residual_alerted=residual_alerted,
         flow_sync_degraded=flow_sync_degraded,
+        new_yield_count=new_yield_count,
+        yield_sync_degraded=yield_sync_degraded,
     )
 
 
@@ -646,14 +729,130 @@ def apply_manual_capital_flow(
     }
 
 
+def apply_manual_passive_yield(
+    db: Any,
+    amount_usdt: float,
+    asset: str = "USDT",
+    source: str = "MANUAL",
+    note: str = "Telegram手动生息补登",
+    external_id_override: Optional[str] = None,
+    yield_date_override: Optional[str] = None,
+    ref_equity_usdt: Optional[float] = None,
+) -> Dict[str, Any]:
+    """通过 /yield 手动登记闲置生息收益（严格校验有限数、合理金额上限与归属日期，仅用于 Alpha/生息分账）。"""
+    amt = float(amount_usdt)
+    if (not math.isfinite(amt)) or abs(amt) <= 1e-8:
+        raise ValueError("生息金额必须为有限非零数字")
+    ref_eq = float(ref_equity_usdt or 0.0)
+    if ref_eq <= 0.0 and hasattr(db, "get_nav_state"):
+        ref_eq = float((db.get_nav_state() or {}).get("last_equity", 0.0) or 0.0)
+    max_allowed = max(1000.0, 0.20 * ref_eq)
+    if abs(amt) > max_allowed:
+        raise ValueError(f"单笔生息金额 {amt:+.2f}U 超出合理防误触上限 ({max_allowed:.0f}U)，请检查是否误将日期当作金额")
+
+    now_ms = _now_ms()
+    ts_iso, yield_date = _ms_to_iso(now_ms)
+    if yield_date_override:
+        yd_clean = str(yield_date_override).strip()
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", yd_clean):
+            raise ValueError(f"归属日期格式无效 ({yd_clean})，需为 YYYY-MM-DD")
+        try:
+            datetime.strptime(yd_clean, "%Y-%m-%d")
+        except ValueError as exc:
+            raise ValueError(f"归属日期无效 ({yd_clean})") from exc
+        yield_date = yd_clean
+        ts_iso = f"{yd_clean}T23:59:59Z"
+
+    ext_id = external_id_override or f"YIELD_MANUAL:{now_ms}:{amt:+.6f}"
+    inserted = db.record_passive_yield(
+        ts_str=ts_iso,
+        yield_date=yield_date,
+        asset=asset,
+        amount_usdt=amt,
+        source=source,
+        external_id=ext_id,
+        note=note,
+    )
+    if not inserted:
+        raise ValueError(f"该条生息记录已登记 ({ext_id})，跳过重复写入")
+    return {
+        "yield_date": yield_date,
+        "amount_usdt": round(amt, 4),
+        "asset": str(asset or "USDT").upper(),
+        "source": str(source or "MANUAL").upper(),
+        "note": note,
+        "total_yield_usdt": round(db.get_total_passive_yield(), 2),
+    }
+
+
+def undo_manual_passive_yield(db: Any) -> Dict[str, Any]:
+    """撤销最近一笔手动 /yield 补登记录（不影响自动同步的 Simple Earn / BFUSD 流水）。"""
+    removed = db.delete_last_manual_passive_yield() if hasattr(db, "delete_last_manual_passive_yield") else None
+    if removed is None:
+        raise ValueError("当前没有可撤销的手动生息补登记录")
+    return {
+        "removed": removed,
+        "total_yield_usdt": round(db.get_total_passive_yield(), 2),
+    }
+
+
+def format_slippage_report_card(
+    strategy_label: str,
+    breakdown: Dict[str, Any],
+    scope_label: str,
+    alert_lines: Optional[List[str]] = None,
+) -> str:
+    """格式化五维滑点体检中文卡片（供 /slippage 指令复用）。"""
+    ov = breakdown.get("overall") or {}
+    cats = breakdown.get("categories") or {}
+    cat_labels = [
+        ("ENTRY", "开仓成交"),
+        ("SL", "常规止损"),
+        ("GAP_SL", "隔夜跳空止损"),
+        ("TP", "限价止盈"),
+        ("CORE", "核卫底仓调仓"),
+        ("MANUAL_EXIT", "其他平仓"),
+    ]
+    lines = [
+        f"🎯 <b>[{html.escape(str(strategy_label))} 执行滑点体检] {html.escape(str(scope_label))}</b>",
+        f"总真实成交: <b>{int(ov.get('count', 0))} 笔</b> | 总均滑点 <b>{float(ov.get('avg_bps', 0.0)):+.2f} bps</b> "
+        f"(P50 {float(ov.get('p50_bps', 0.0)):+.1f} / P90 {float(ov.get('p90_bps', 0.0)):+.1f} / 最差 {float(ov.get('max_bps', 0.0)):+.1f} bps)",
+    ]
+    has_any = False
+    for code, cn in cat_labels:
+        st = cats.get(code) or {}
+        cnt = int(st.get("count", 0))
+        if cnt <= 0:
+            continue
+        has_any = True
+        lines.append(
+            f"  • {cn}: {cnt} 笔 | 均 <b>{float(st.get('avg_bps', 0.0)):+.1f}</b> | "
+            f"P50 {float(st.get('p50_bps', 0.0)):+.1f} | P90 {float(st.get('p90_bps', 0.0)):+.1f} | 最差 {float(st.get('max_bps', 0.0)):+.1f} bps"
+        )
+    if not has_any:
+        lines.append("  • 暂无非估算真实成交滑点记录。")
+    if alert_lines:
+        lines.extend(alert_lines)
+    lines.append("<i>注：正数表示不利滑点，负数表示有利改善；已按多空方向校正并剔除 [估算] 记录。</i>")
+    return "\n".join(lines)
+
+
 def format_monthly_capital_section(m: Dict[str, Any]) -> List[str]:
-    """生成月报中统一的「资产规模变动拆解 + 基金净值法真实策略归因」中文区块。"""
+    """生成月报中统一的「资产规模变动拆解 + 基金净值法真实策略归因（含纯交易 Alpha 与生息三拆）」中文区块。"""
+    passive_y = float(m.get("passive_yield_usdt", 0.0) or 0.0)
+    pure_alpha = float(m.get("pure_trading_pnl_usdt", m.get("strategy_pnl_usdt", 0.0)) or 0.0)
+    cum_yield = float(m.get("cum_passive_yield_usdt", 0.0) or 0.0)
+    cum_pure = float(m.get("cum_pure_trading_pnl_usdt", m.get("cum_strategy_pnl_usdt", 0.0)) or 0.0)
+
     if m.get("start_equity", 0.0) <= 0:
         flow_line = (
             f"外部出入金: 转入 +{m.get('deposit_usdt', 0.0):.2f}U / 转出 -{m.get('withdraw_usdt', 0.0):.2f}U "
             f"(净转入 {m.get('net_flow_usdt', 0.0):+.2f}U)"
         )
-        return ["资产变动: 本月暂无足够净值快照", flow_line]
+        out_empty = ["资产变动: 本月暂无足够净值快照", flow_line]
+        if abs(passive_y) > 1e-6 or int(m.get("passive_yield_count", 0) or 0) > 0:
+            out_empty.append(f"  • 💰 闲置生息收益: <b>{passive_y:+.2f}U</b> ({int(m.get('passive_yield_count', 0))} 笔)")
+        return out_empty
 
     chg_u = float(m.get("total_equity_change_usdt", 0.0))
     chg_pct = float(m.get("total_equity_change_pct", 0.0))
@@ -670,7 +869,9 @@ def format_monthly_capital_section(m: Dict[str, Any]) -> List[str]:
     return [
         f"资产变动: {m['start_equity']:.2f}U → {m['end_equity']:.2f}U (总规模 <b>{chg_u:+.2f}U / {chg_pct:+.2f}%</b>)",
         f"  • 💵 外部净转入本金: <b>{net_flow:+.2f}U</b> (占月初 {flow_pct:+.2f}%{flow_share_txt} | 转入 +{m['deposit_usdt']:.2f}U / 转出 -{m['withdraw_usdt']:.2f}U)",
-        f"  • 📈 策略交易净盈亏: <b>{strat_pnl:+.2f}U</b> (占月初 {strat_pct:+.2f}%{pnl_share_txt})",
+        f"  • 📈 策略交易净盈亏(含息总计): <b>{strat_pnl:+.2f}U</b> (占月初 {strat_pct:+.2f}%{pnl_share_txt})",
+        f"    ├─ 🎯 纯策略交易 Alpha: <b>{pure_alpha:+.2f}U</b>",
+        f"    └─ 💰 闲置生息收益: <b>{passive_y:+.2f}U</b> ({int(m.get('passive_yield_count', 0))} 笔)",
         f"真实策略表现(剔除出入金): NAV {m['start_nav']:.4f} → {m['end_nav']:.4f} (<b>真实收益 {m['twr_ret_pct']:+.2f}%</b> | 真实最大回撤 {m['max_dd_pct']:.2f}%)",
-        f"累计账本: 净投入本金 {m['net_principal_usdt']:.2f}U | 累计策略总盈亏 <b>{m['cum_strategy_pnl_usdt']:+.2f}U</b>",
+        f"累计账本: 净投入本金 {m['net_principal_usdt']:.2f}U | 累计策略总盈亏 <b>{m['cum_strategy_pnl_usdt']:+.2f}U</b> (纯交易 {cum_pure:+.2f}U + 生息 {cum_yield:+.2f}U)",
     ]

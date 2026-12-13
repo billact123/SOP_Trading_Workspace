@@ -6,6 +6,7 @@ import csv
 import hashlib
 import hmac
 import logging
+import threading
 import time
 import urllib.parse
 import uuid
@@ -93,6 +94,14 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         self.last_flow_fetch_had_error: bool = False
         self.last_snapshot_used_closed_ref: bool = False
         self._last_simple_earn_cash: float = 0.0
+        self._req_tls = threading.local()
+        self._yield_cache_ttl_sec: float = 1800.0
+        self._yield_err_backoff_sec: float = 120.0
+        self._last_yield_fetch_ts: float = 0.0
+        self._last_yield_since_ms: Optional[int] = None
+        self._cached_yield_rows: List[Dict] = []
+        self._last_yield_err_ts: float = 0.0
+        self._last_yield_err_msg: str = ""
 
         # 建立内部符号 (NVDAUSDT / BRKBUSDT) <-> 美股现货代码 (NVDA / BRK.B) 双向映射（内置宏观核心 ETF）
         self._to_equity: Dict[str, str] = {"QQQUSDT": "QQQ", "SPYUSDT": "SPY"}
@@ -298,7 +307,14 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 time.sleep(0.5 * attempt)
         raise RuntimeError(f"币安美股现货公开请求 {path} 失败: {last_err}")
 
-    def _signed_request(self, method: str, path: str, params: Optional[Dict[str, Any]] = None) -> Any:
+    def _signed_request(
+        self,
+        method: str,
+        path: str,
+        params: Optional[Dict[str, Any]] = None,
+        timeout_override: Optional[float] = None,
+        max_attempts_override: Optional[int] = None,
+    ) -> Any:
         if not self.api_key or not self.api_secret:
             raise RuntimeError("美股现货实盘签名请求需要配置 BINANCE_API_KEY 与 BINANCE_API_SECRET")
         payload = dict(params or {})
@@ -310,10 +326,16 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         url = f"{self.SPOT_BASE_URL}{path}?{query}&signature={sig}"
 
         last_err: Optional[Exception] = None
-        max_net_attempts = 1 if method.upper() == "POST" else 3
-        for attempt in range(1, 4):
+        tls_to = getattr(self._req_tls, "fast_read_timeout", None)
+        tls_att = getattr(self._req_tls, "fast_read_max_attempts", None)
+        eff_timeout = timeout_override if timeout_override is not None else tls_to
+        eff_attempts = max_attempts_override if max_attempts_override is not None else tls_att
+        req_timeout = float(eff_timeout) if eff_timeout else float(self.timeout_sec)
+        max_net_attempts = 1 if method.upper() == "POST" else int(eff_attempts or 3)
+        max_loop = max(1, max_net_attempts) + 1  # 预留 1 次 -1021 校时重试
+        for attempt in range(1, max_loop + 1):
             try:
-                resp = self.session.request(method, url, timeout=self.timeout_sec)
+                resp = self.session.request(method, url, timeout=req_timeout)
                 if not resp.text or not resp.text.strip():
                     data: Any = {}
                 else:
@@ -321,7 +343,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 if resp.status_code >= 400:
                     code = int(data.get("code", resp.status_code)) if isinstance(data, dict) else resp.status_code
                     msg = str(data.get("msg", resp.text)) if isinstance(data, dict) else resp.text
-                    if code == -1021:
+                    if code == -1021 and attempt < max_loop:
                         self.sync_server_time()
                         payload["timestamp"] = int(time.time() * 1000) + self._time_offset_ms
                         query = urllib.parse.urlencode(payload, doseq=True)
@@ -785,6 +807,118 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             self.last_flow_fetch_had_error = True
             logger.warning("读取提现历史失败: %s", exc)
 
+        return out
+
+    @staticmethod
+    def _iter_explicit_time_chunks(
+        since_ms: Optional[int],
+        now_ms: int,
+        chunk_days: int = 28,
+    ) -> List[Tuple[int, int]]:
+        """生成必带 startTime 与 endTime 的严格时间切片（≤ chunk_days，满足币安 Simple Earn 30 天硬限制）。"""
+        span_ms = max(1, int(chunk_days)) * 86400 * 1000
+        start = int(since_ms) if (since_ms and since_ms > 0) else (now_ms - span_ms)
+        if start >= now_ms:
+            return [(max(0, now_ms - 60_000), now_ms)]
+        chunks: List[Tuple[int, int]] = []
+        cur = start
+        while cur <= now_ms:
+            nxt = min(now_ms, cur + span_ms)
+            chunks.append((cur, nxt))
+            if nxt >= now_ms:
+                break
+            cur = nxt + 1
+        return chunks
+
+    def get_passive_yield_records(
+        self,
+        start_time_ms: Optional[int] = None,
+        force_refresh: bool = False,
+    ) -> List[Dict]:
+        """拉取美股子账号币安 Simple Earn 活期稳定币派息流水（严格 ≤28 天双端分片、5s 单次快超时与 30 分钟 TTL 节流）。"""
+        if not self.api_key or not self.api_secret:
+            return []
+        since = int(start_time_ms) if (start_time_ms and start_time_ms > 0) else None
+        now_mono = time.monotonic()
+        if (
+            (not force_refresh)
+            and self._last_yield_err_ts > 0.0
+            and (now_mono - self._last_yield_err_ts) < self._yield_err_backoff_sec
+        ):
+            raise RuntimeError(f"Simple Earn 生息接口负缓存退避中({int(self._yield_err_backoff_sec)}s): {self._last_yield_err_msg}")
+        if (
+            (not force_refresh)
+            and self._last_yield_fetch_ts > 0.0
+            and (now_mono - self._last_yield_fetch_ts) < self._yield_cache_ttl_sec
+            and (
+                (since is None and self._last_yield_since_ms is None)
+                or (since is not None and self._last_yield_since_ms is not None and since >= self._last_yield_since_ms)
+            )
+        ):
+            return list(self._cached_yield_rows)
+
+        usd_assets = set(self.USD_CASH_ASSETS)
+        now_ms = int(time.time() * 1000) + self._time_offset_ms
+        out: List[Dict] = []
+        seen_ids: set[str] = set()
+        prev_timeout = getattr(self._req_tls, "fast_read_timeout", None)
+        prev_attempts = getattr(self._req_tls, "fast_read_max_attempts", None)
+        self._req_tls.fast_read_timeout = min(float(self.timeout_sec), 5.0)
+        self._req_tls.fast_read_max_attempts = 1
+        try:
+            for c_start, c_end in self._iter_explicit_time_chunks(since, now_ms, chunk_days=28):
+                for page in range(1, 6):
+                    params: Dict[str, Any] = {
+                        "type": "ALL",
+                        "startTime": c_start,
+                        "endTime": c_end,
+                        "current": page,
+                        "size": 100,
+                    }
+                    data = self._signed_request("GET", "/sapi/v1/simple-earn/flexible/history/rewardsRecord", params)
+                    rows = data.get("rows", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
+                    if not isinstance(rows, list) or not rows:
+                        break
+                    for r in rows:
+                        if not isinstance(r, dict):
+                            continue
+                        asset = str(r.get("asset", "")).upper()
+                        if asset not in usd_assets:
+                            continue
+                        amt = float(r.get("rewards", 0.0) or 0.0)
+                        if abs(amt) <= 1e-10:
+                            continue
+                        ts_ms = int(r.get("time", 0) or now_ms)
+                        r_type = str(r.get("type", "REALTIME")).upper()
+                        proj = str(r.get("projectId", "") or "").strip()
+                        ext_id = f"SE_RWD:{asset}:{proj}:{ts_ms}:{r_type}:{amt:.8f}"
+                        if ext_id in seen_ids:
+                            continue
+                        seen_ids.add(ext_id)
+                        out.append(
+                            {
+                                "external_id": ext_id,
+                                "ts_ms": ts_ms,
+                                "amount_usdt": amt,
+                                "asset": asset,
+                                "source": "SIMPLE_EARN",
+                                "note": f"Simple Earn活期派息({r_type})",
+                            }
+                        )
+                    if len(rows) < 100:
+                        break
+        except Exception as exc:
+            self._last_yield_err_ts = time.monotonic()
+            self._last_yield_err_msg = str(exc)[:180]
+            raise
+        finally:
+            self._req_tls.fast_read_timeout = prev_timeout
+            self._req_tls.fast_read_max_attempts = prev_attempts
+        self._last_yield_err_ts = 0.0
+        self._last_yield_err_msg = ""
+        self._last_yield_fetch_ts = time.monotonic()
+        self._last_yield_since_ms = since
+        self._cached_yield_rows = list(out)
         return out
 
     def get_open_orders(self, symbol: Optional[str] = None) -> List[Dict]:
