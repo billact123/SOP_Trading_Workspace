@@ -204,6 +204,16 @@ class UsScreenRow:
     smoothness_pct: float = 0.0
     er63: float = 0.0
     r2_63: float = 0.0
+    med_dollar_vol_126d_m: float = 0.0
+    s7_quant_score: float = 0.0
+    s7_rank: int = 0
+    buffer_status: str = ""
+    rev_growth_yoy_pct: Optional[float] = None
+    eps_growth_yoy_pct: Optional[float] = None
+    gross_margin_pct: Optional[float] = None
+    fcf_positive: Optional[bool] = None
+    fundamental_delta: float = 0.0
+    fundamental_tag: str = ""
 
 
 @dataclass
@@ -409,6 +419,12 @@ def evaluate_us_symbol(
     below_ratio = below_cnt / max(1, len(valid_e200))
 
     dv20 = sum(bars[k].close * bars[k].volume for k in range(max(0, i - 19), i + 1)) / min(20, i + 1) / 1e6
+    dvs_126 = [
+        bars[k].close * bars[k].volume / 1e6
+        for k in range(max(0, i - 125), i + 1)
+        if bars[k].close > 0 and bars[k].volume > 0
+    ]
+    med_dv126 = statistics.median(dvs_126) if dvs_126 else dv20
 
     # 1) 波动率护城河适配分 (0-25): 甜点区 2.5% ~ 6.5%
     if 2.5 <= atr_pct_med63 <= 6.5:
@@ -555,7 +571,303 @@ def evaluate_us_symbol(
         smoothness_pct=smooth_pct,
         er63=er63_val,
         r2_63=r2_63_val,
+        med_dollar_vol_126d_m=round(med_dv126, 1),
     )
+
+
+def _pct_ranks(vals: List[float]) -> List[float]:
+    """计算 0.0~1.0 横截面百分位排位（越大越接近 1.0）。"""
+    n = len(vals)
+    if n <= 1:
+        return [1.0] * n
+    order = sorted(range(n), key=lambda i: vals[i])
+    out = [0.0] * n
+    for rank, idx in enumerate(order):
+        out[idx] = rank / (n - 1)
+    return out
+
+
+def score_fundamental_accelerator(
+    rev_yoy_pct: Optional[float],
+    eps_yoy_pct: Optional[float],
+    gross_margin_pct: Optional[float],
+    fcf_positive: Optional[bool],
+) -> Tuple[float, str]:
+    """根据公开财报季度同比增速与盈利质量计算基本面加速器软分（硬封顶 -4.0 ~ +8.0）。"""
+    if rev_yoy_pct is None and eps_yoy_pct is None and gross_margin_pct is None and fcf_positive is None:
+        return 0.0, "—"
+
+    delta = 0.0
+    if rev_yoy_pct is not None:
+        if rev_yoy_pct >= 25.0:
+            delta += 3.0
+        elif rev_yoy_pct >= 12.0:
+            delta += 1.5
+        elif rev_yoy_pct < 0.0:
+            delta -= 1.5
+
+    if eps_yoy_pct is not None:
+        if eps_yoy_pct >= 25.0:
+            delta += 3.0
+        elif eps_yoy_pct >= 10.0:
+            delta += 1.5
+        elif eps_yoy_pct < -20.0:
+            delta -= 1.5
+
+    if gross_margin_pct is not None and fcf_positive is True and gross_margin_pct >= 40.0:
+        delta += 2.0
+    elif fcf_positive is False:
+        delta -= 1.0
+
+    clamped = round(max(-4.0, min(8.0, delta)), 1)
+    if clamped >= 5.0:
+        tag = "🔥 业绩加速"
+    elif clamped >= 2.0:
+        tag = "✅ 基本面稳健"
+    elif clamped <= -2.0:
+        tag = "⚠️ 基本面承压"
+    else:
+        tag = "⚪ 基本面中性"
+    return clamped, tag
+
+
+def _extract_quarterly_series(
+    facts_us_gaap: Dict[str, Any],
+    concept_names: List[str],
+    unit: str = "USD",
+) -> List[Tuple[str, float]]:
+    """从 SEC EDGAR XBRL companyfacts 提取去重按截止日期升序的季度流量序列。"""
+    for cname in concept_names:
+        cnode = facts_us_gaap.get(cname) or {}
+        items = (cnode.get("units") or {}).get(unit) or []
+        if not items:
+            continue
+        by_end: Dict[str, float] = {}
+        for it in items:
+            form = str(it.get("form") or "").upper()
+            if form not in ("10-Q", "10-K"):
+                continue
+            start_s = str(it.get("start") or "")
+            end_s = str(it.get("end") or "")
+            if not start_s or not end_s:
+                continue
+            try:
+                days = (datetime.strptime(end_s, "%Y-%m-%d") - datetime.strptime(start_s, "%Y-%m-%d")).days
+            except Exception:
+                continue
+            # 仅取单季(约 75~105 天)数据以计算同比，避免把年度累计误当单季
+            if 70 <= days <= 110 and it.get("val") is not None:
+                by_end[end_s] = float(it["val"])
+        if len(by_end) >= 5:
+            return sorted(by_end.items(), key=lambda x: x[0])
+    return []
+
+
+def parse_sec_xbrl_facts(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """解析 SEC EDGAR companyfacts JSON，返回最新季度营收同比、盈利同比、毛利率与自由现金流。"""
+    us_gaap = ((payload.get("facts") or {}).get("us-gaap")) or {}
+    rev_ser = _extract_quarterly_series(
+        us_gaap,
+        ["RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues", "SalesRevenueNet"],
+    )
+    ni_ser = _extract_quarterly_series(us_gaap, ["NetIncomeLoss", "ProfitLoss"])
+    gp_ser = _extract_quarterly_series(us_gaap, ["GrossProfit"])
+    ocf_ser = _extract_quarterly_series(us_gaap, ["NetCashProvidedByUsedInOperatingActivities"])
+    capex_ser = _extract_quarterly_series(us_gaap, ["PaymentsToAcquirePropertyPlantAndEquipment"])
+
+    def _yoy(ser: List[Tuple[str, float]]) -> Optional[float]:
+        if len(ser) < 5:
+            return None
+        cur_d, cur_v = ser[-1]
+        cur_dt = datetime.strptime(cur_d, "%Y-%m-%d")
+        best: Optional[Tuple[int, float]] = None
+        for pd, pv in ser[:-1]:
+            pdt = datetime.strptime(pd, "%Y-%m-%d")
+            diff = abs((cur_dt - pdt).days - 365)
+            if diff <= 35 and (best is None or diff < best[0]):
+                best = (diff, pv)
+        if best is None or abs(best[1]) < 1e-6:
+            return None
+        return round((cur_v - best[1]) / abs(best[1]) * 100.0, 1)
+
+    rev_yoy = _yoy(rev_ser)
+    eps_yoy = _yoy(ni_ser)
+    gm_pct: Optional[float] = None
+    if rev_ser and gp_ser and rev_ser[-1][0] == gp_ser[-1][0] and rev_ser[-1][1] > 0:
+        gm_pct = round(gp_ser[-1][1] / rev_ser[-1][1] * 100.0, 1)
+    fcf_pos: Optional[bool] = None
+    if ocf_ser:
+        cap_v = capex_ser[-1][1] if (capex_ser and capex_ser[-1][0] == ocf_ser[-1][0]) else 0.0
+        fcf_pos = (ocf_ser[-1][1] - abs(cap_v)) > 0.0
+
+    return {
+        "rev_growth_yoy_pct": rev_yoy,
+        "eps_growth_yoy_pct": eps_yoy,
+        "gross_margin_pct": gm_pct,
+        "fcf_positive": fcf_pos,
+    }
+
+
+def load_sec_cik_map_cached(cache_dir: Path, ttl_hours: float = 168.0, proxy_url: str = "") -> Dict[str, str]:
+    """拉取并缓存 SEC 官方 ticker -> 10位CIK 映射表。"""
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    p = cache_dir / "sec_company_tickers.json"
+    if p.exists() and (time.time() - p.stat().st_mtime) < ttl_hours * 3600.0:
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    try:
+        sess = requests.Session()
+        if proxy_url:
+            sess.proxies = {"http": proxy_url, "https": proxy_url}
+        resp = sess.get(
+            "https://www.sec.gov/files/company_tickers.json",
+            headers={"User-Agent": "SOPTradingResearch/1.0 (contact@sop-research.local)"},
+            timeout=8,
+        )
+        resp.raise_for_status()
+        raw = resp.json()
+        mapping: Dict[str, str] = {}
+        for item in (raw.values() if isinstance(raw, dict) else []):
+            tk = str(item.get("ticker") or "").strip().upper().replace(".", "-")
+            cik = str(item.get("cik_str") or "").strip()
+            if tk and cik.isdigit():
+                mapping[tk] = cik.zfill(10)
+        if mapping:
+            p.write_text(json.dumps(mapping), encoding="utf-8")
+        return mapping
+    except Exception as exc:
+        logger.debug("拉取 SEC CIK 映射失败: %s", exc)
+        return {}
+
+
+def fetch_sec_fundamentals_cached(
+    yahoo_ticker: str,
+    cache_dir: Path,
+    cik_map: Dict[str, str],
+    ttl_hours: float = 168.0,
+    proxy_url: str = "",
+) -> Dict[str, Any]:
+    """拉取并缓存单只美股 SEC XBRL 季度基本面摘要（失败自动写 24H 负缓存）。"""
+    tk = yahoo_ticker.strip().upper()
+    cik = cik_map.get(tk)
+    if not cik:
+        return {}
+    f_dir = cache_dir / "sec_fundamentals"
+    f_dir.mkdir(parents=True, exist_ok=True)
+    cp = f_dir / f"{tk}.json"
+    if cp.exists():
+        age = time.time() - cp.stat().st_mtime
+        try:
+            cached = json.loads(cp.read_text(encoding="utf-8"))
+            if cached.get("_neg") and age < 86400.0:
+                return {}
+            if (not cached.get("_neg")) and age < ttl_hours * 3600.0:
+                return cached
+        except Exception:
+            pass
+    try:
+        sess = requests.Session()
+        if proxy_url:
+            sess.proxies = {"http": proxy_url, "https": proxy_url}
+        resp = sess.get(
+            f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json",
+            headers={"User-Agent": "SOPTradingResearch/1.0 (contact@sop-research.local)"},
+            timeout=5,
+        )
+        resp.raise_for_status()
+        parsed = parse_sec_xbrl_facts(resp.json())
+        cp.write_text(json.dumps(parsed, ensure_ascii=False), encoding="utf-8")
+        return parsed
+    except Exception as exc:
+        logger.debug("拉取 SEC 财报失败(%s): %s", tk, exc)
+        try:
+            cp.write_text(json.dumps({"_neg": True}), encoding="utf-8")
+        except Exception:
+            pass
+        return {}
+
+
+def apply_s7_cross_sectional_ranking(
+    in_pool_rows: List[UsScreenRow],
+    out_pool_rows: List[UsScreenRow],
+    buffer_enter_rank: int = 20,
+    buffer_exit_rank: int = 45,
+) -> None:
+    """使用 27 年回测冠军公式 S7（35%成交额+25%半年波幅+25%强弱+15%平滑度）重算全池横截面排位与缓冲区状态。"""
+    equities = [r for r in (in_pool_rows + out_pool_rows) if r.category != "etf_pos"]
+    if len(equities) < 5:
+        for r in equities:
+            r.s7_quant_score = r.quant_score
+            r.buffer_status = "观察"
+        return
+
+    r_dv = _pct_ranks([r.med_dollar_vol_126d_m for r in equities])
+    r_atr = _pct_ranks([r.atr_pct_med126 for r in equities])
+    r_rs = _pct_ranks([r.rs126_excess for r in equities])
+    r_sm = _pct_ranks([r.smoothness_pct for r in equities])
+
+    for idx, r in enumerate(equities):
+        s7 = (0.35 * r_dv[idx] + 0.25 * r_atr[idx] + 0.25 * r_rs[idx] + 0.15 * r_sm[idx]) * 100.0
+        # 币安未上架仍保留真实量化排位，但在综合得分上维持可见提示
+        r.s7_quant_score = round(s7, 1)
+        r.quant_score = r.s7_quant_score
+        r.final_score = round(max(0.0, min(100.0, r.quant_score + r.awareness_delta + r.fundamental_delta)), 1)
+
+    ranked = sorted(equities, key=lambda x: (-x.s7_quant_score, -x.final_score, x.yahoo))
+    for rank_idx, r in enumerate(ranked, 1):
+        r.s7_rank = rank_idx
+        if r.in_pool:
+            if r.verdict == "🔴 建议淘汰":
+                r.buffer_status = "🔴 硬淘汰"
+            elif rank_idx <= buffer_exit_rank:
+                r.buffer_status = "🛡️ 缓冲留任"
+            else:
+                r.buffer_status = "⚠️ 跌出缓冲"
+        else:
+            r.buffer_status = "🚀 冲进前20" if rank_idx <= buffer_enter_rank else "观察"
+
+
+def compute_sector_rotation_thermometer(all_rows: List[UsScreenRow]) -> List[Dict[str, Any]]:
+    """统计 8 大行业景气度与资金主线轮动温度计（覆盖全部扫描正股）。"""
+    eq_rows = [r for r in all_rows if r.category != "etf_pos"]
+    if not eq_rows:
+        return []
+    groups: Dict[str, List[UsScreenRow]] = {}
+    for r in eq_rows:
+        groups.setdefault(r.sector, []).append(r)
+
+    out: List[Dict[str, Any]] = []
+    for sec, rows in groups.items():
+        n = len(rows)
+        avg_s7 = round(sum(r.s7_quant_score or r.quant_score for r in rows) / n, 1)
+        avg_rs63 = round(sum(r.rs63_excess for r in rows) / n, 1)
+        avg_rs126 = round(sum(r.rs126_excess for r in rows) / n, 1)
+        above200_pct = round(sum(1 for r in rows if r.above_ema200) / n * 100.0, 0)
+        top30_cnt = sum(1 for r in rows if 0 < r.s7_rank <= 30)
+        leaders = [r.yahoo for r in sorted(rows, key=lambda x: (-x.final_score, x.yahoo))[:3]]
+        if avg_rs63 >= 8.0 and above200_pct >= 65.0:
+            temp = "🔥 主线领涨"
+        elif avg_rs63 >= 0.0 and above200_pct >= 50.0:
+            temp = "🌤️ 景气偏强"
+        elif avg_rs63 <= -8.0 or above200_pct < 35.0:
+            temp = "❄️ 弱势退潮"
+        else:
+            temp = "⚪ 震荡分化"
+        out.append({
+            "sector": sec,
+            "count": n,
+            "avg_s7": avg_s7,
+            "avg_rs63": avg_rs63,
+            "avg_rs126": avg_rs126,
+            "above200_pct": above200_pct,
+            "top30_cnt": top30_cnt,
+            "leaders": leaders,
+            "temp": temp,
+        })
+    out.sort(key=lambda x: (-x["avg_s7"], -x["avg_rs63"], x["sector"]))
+    return out
 
 
 def compute_sector_breakdown(rows: List[UsScreenRow], max_sector_weight_pct: float = 35.0) -> List[Dict[str, Any]]:
@@ -585,8 +897,11 @@ def build_us_swap_plan(
     out_pool_rows: List[UsScreenRow],
     max_swaps: int = 5,
     max_sector_weight_pct: float = 35.0,
+    use_buffer: bool = True,
+    buffer_enter_rank: int = 20,
+    buffer_exit_rank: int = 45,
 ) -> List[Dict[str, Any]]:
-    """按量化与行业分散约束生成最多 max_swaps 对季度换股建议。"""
+    """按量化与行业分散约束生成最多 max_swaps 对季度换股建议（支持进20出45留任缓冲区）。"""
     active_eq = [r for r in in_pool_rows if r.category != "etf_pos"]
     total_eq = max(1, len(active_eq))
     sec_counts: Dict[str, int] = {}
@@ -594,20 +909,23 @@ def build_us_swap_plan(
         sec_counts[r.sector] = sec_counts.get(r.sector, 0) + 1
 
     elims = [r for r in active_eq if r.verdict == "🔴 建议淘汰"]
-    yellows = [r for r in active_eq if r.verdict == "🟡 黄牌观察"]
+    yellows = [
+        r for r in active_eq
+        if r.verdict == "🟡 黄牌观察" and (not use_buffer or r.s7_rank == 0 or r.s7_rank > buffer_exit_rank)
+    ]
     elims.sort(key=lambda r: (r.is_held, r.final_score))
     yellows.sort(key=lambda r: (r.is_held, r.final_score))
     outgoing = elims + yellows
 
     incoming = [r for r in out_pool_rows if r.verdict == "🌟 建议纳入候选"]
-    incoming.sort(key=lambda r: -r.final_score)
+    # 优先选冲进全市场前20名的新龙头，再按综合分降序
+    incoming.sort(key=lambda r: (-(1 if (0 < r.s7_rank <= buffer_enter_rank) else 0), -r.final_score))
 
     swaps: List[Dict[str, Any]] = []
     used_in: Set[str] = set()
     for out_r in outgoing:
         if len(swaps) >= max_swaps:
             break
-        # 优先选择不会令单一行业超限的替补候选
         picked: Optional[UsScreenRow] = None
         for cand in incoming:
             if cand.symbol in used_in:
@@ -632,6 +950,7 @@ def build_us_swap_plan(
             "out_cn_name": out_r.cn_name,
             "out_sector": out_r.sector,
             "out_score": out_r.final_score,
+            "out_rank": out_r.s7_rank,
             "out_verdict": out_r.verdict,
             "out_is_held": out_r.is_held,
             "in_symbol": picked.symbol,
@@ -639,11 +958,84 @@ def build_us_swap_plan(
             "in_cn_name": picked.cn_name,
             "in_sector": picked.sector,
             "in_score": picked.final_score,
+            "in_rank": picked.s7_rank,
             "in_atr_pct": picked.atr_pct_med63,
             "in_rs63": picked.rs63_excess,
             "in_smoothness": picked.smoothness_pct,
+            "in_fundamental_tag": picked.fundamental_tag,
+            "in_med_dv126_m": picked.med_dollar_vol_126d_m,
+            "in_binance_spread_pct": picked.binance_spread_pct,
         })
     return swaps
+
+
+def _yahoo_to_binance_equity_ticker(yahoo_ticker: str) -> str:
+    """将 Yahoo 美股代码（如 BRK-B）转换为币安现货代码（如 BRK.B）。"""
+    return yahoo_ticker.strip().upper().replace("-", ".")
+
+
+def sync_binance_equity_liquidity(
+    in_pool_rows: List[UsScreenRow],
+    out_pool_rows: List[UsScreenRow],
+    probe: Optional[BinanceEquityProbe] = None,
+    proxy_url: str = "",
+    max_workers: int = 6,
+    top_out_limit: int = 25,
+) -> Dict[str, Any]:
+    """实时探测币安美股现货盘口点差（/sapi/v1/equity/market/quote），并把宽点差标的降档把关。"""
+    p_cli = probe or BinanceEquityProbe(proxy_url=proxy_url)
+    eq_in = [r for r in in_pool_rows if r.category != "etf_pos" and r.binance_online is True]
+    eq_out = sorted(
+        [r for r in out_pool_rows if r.category != "etf_pos" and r.binance_online is True],
+        key=lambda x: (x.s7_rank if x.s7_rank > 0 else 9999, -x.final_score),
+    )[:max(0, top_out_limit)]
+    targets = eq_in + eq_out
+    if not targets:
+        return {"probed": 0, "quoted": 0, "closed_market": 0, "wide_spread": 0}
+
+    def _probe_one(row: UsScreenRow) -> Tuple[UsScreenRow, Dict[str, Any]]:
+        tk = _yahoo_to_binance_equity_ticker(row.yahoo)
+        try:
+            return row, p_cli.probe_equity_quote(tk)
+        except Exception as exc:
+            logger.debug("探测币安美股点差失败(%s): %s", tk, exc)
+            return row, {"ok": False}
+
+    probed = quoted = closed_mkt = wide_cnt = 0
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(max(1, max_workers), len(targets))) as ex:
+        for row, qres in ex.map(_probe_one, targets):
+            probed += 1
+            if not qres.get("ok"):
+                continue
+            if not qres.get("market_open_quote"):
+                closed_mkt += 1
+                continue
+            try:
+                bid = float(qres.get("bidPrice") or 0.0)
+                ask = float(qres.get("askPrice") or 0.0)
+            except Exception:
+                continue
+            if bid <= 0.0 or ask <= 0.0 or ask < bid:
+                continue
+            quoted += 1
+            sp_pct = round((ask - bid) / ((ask + bid) / 2.0) * 100.0, 3)
+            row.binance_spread_pct = sp_pct
+            if sp_pct > 0.25:
+                wide_cnt += 1
+                msg = f"币安实测点差偏宽({sp_pct:.3f}% > 0.25%)"
+                if msg not in row.reasons:
+                    row.reasons.append(msg)
+                row.final_score = round(max(0.0, row.final_score - 4.0), 1)
+                if row.in_pool and row.verdict == "🟢 核心保留":
+                    row.verdict = "🟡 黄牌观察"
+                elif (not row.in_pool) and row.verdict == "🌟 建议纳入候选":
+                    row.verdict = "⚪ 暂不纳入"
+    return {
+        "probed": probed,
+        "quoted": quoted,
+        "closed_market": closed_mkt,
+        "wide_spread": wide_cnt,
+    }
 
 
 def _load_4h_bars(path: Path) -> List[Bar4H]:
@@ -1329,6 +1721,8 @@ def render_markdown_report(
     held_syms: Set[str],
     bn_verified: bool = False,
     bn_online_count: int = 0,
+    sector_thermometer: Optional[List[Dict[str, Any]]] = None,
+    bn_liquidity_stats: Optional[Dict[str, Any]] = None,
 ) -> str:
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     quarter = awareness_cfg.get("review_quarter", "季度复盘")
@@ -1342,8 +1736,28 @@ def render_markdown_report(
         "watchlist": "现有观察池+备选快速体检",
     }.get(scope, scope)
 
+    def _fmt_bn_cell(row: UsScreenRow) -> str:
+        if row.binance_online is False:
+            return "❌ 未上架"
+        if row.binance_spread_pct is not None:
+            flag = "⚠️" if row.binance_spread_pct > 0.25 else "✅"
+            return f"{flag} {row.binance_spread_pct:.3f}%"
+        if row.binance_online is True:
+            return "✅ 在架(休市)"
+        return "— 未校验"
+
+    liq_extra = ""
+    if bn_verified and bn_liquidity_stats:
+        q_n = int(bn_liquidity_stats.get("quoted", 0) or 0)
+        w_n = int(bn_liquidity_stats.get("wide_spread", 0) or 0)
+        c_n = int(bn_liquidity_stats.get("closed_market", 0) or 0)
+        if q_n > 0:
+            liq_extra = f" · 实时盘口点差实测 {q_n} 只" + (f"（⚠️ 宽点差 {w_n} 只）" if w_n > 0 else "（全部达标）")
+        elif c_n > 0:
+            liq_extra = f" · 当前美股休市暂无实时盘口报价（{c_n} 只已核验在架）"
+
     bn_status_line = (
-        f"✅ 币安美股在架已实测校验（可交易 {bn_online_count} 只）"
+        f"✅ 币安美股在架已实测校验（可交易 {bn_online_count} 只{liq_extra}）"
         if bn_verified
         else "⚠️ 未校验币安上架状态（本机未配 BINANCE_API_KEY 或离线模式；换股前请在币安或 VPS 上核对上架）"
     )
@@ -1369,20 +1783,39 @@ def render_markdown_report(
         "",
         "---",
         "",
-        "## 二、现网美股 34 池全量健康评分表",
+        "## 二、现网美股 34 池全量健康评分表（S7 27年冠军排位 + 进20出45缓冲）",
         "",
-        "| 代码 | 名称 | 行业 | 量化分 | 态势分 | 综合分 | 平滑度 | 63日ATR% | RS63超额 | RS126超额 | 站上EMA200 | 持仓锁 | 判定结论 | 核心原因 |",
-        "| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- | :--- |",
+        "| 代码 | 名称 | 行业 | 排位 | S7量化 | 财报加速 | 态势分 | 综合分 | 缓冲状态 | 日成交额(百万$) | 币安在架/点差 | 平滑度 | 63日ATR% | RS126超额 | 站上EMA200 | 持仓锁 | 判定结论 | 核心原因 |",
+        "| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- | :--- |",
     ]
 
     for r in sorted(in_pool_rows, key=lambda x: (-x.final_score, x.yahoo)):
         lock_s = "🔒持仓" if r.is_held else "—"
         e200_s = "✅" if r.above_ema200 else "❌"
         rsn_s = "；".join(r.reasons[:2])
+        rk_s = f"#{r.s7_rank}" if r.s7_rank > 0 else "—"
+        fund_s = f"{r.fundamental_tag}({r.fundamental_delta:+.1f})" if r.fundamental_tag and r.fundamental_tag != "—" else "—"
+        dv_s = f"{r.med_dollar_vol_126d_m:.0f}M" if r.med_dollar_vol_126d_m > 0 else f"{r.avg_dollar_vol_20d_m:.0f}M"
         lines.append(
-            f"| `{r.yahoo}` | {r.cn_name} | {r.sector} | {r.quant_score:.1f} | {r.awareness_delta:+.1f} | **{r.final_score:.1f}** | "
-            f"{r.smoothness_pct:.0f} | {r.atr_pct_med63:.2f}% | {r.rs63_excess:+.1f}% | {r.rs126_excess:+.1f}% | {e200_s} | {lock_s} | {r.verdict} | {rsn_s} |"
+            f"| `{r.yahoo}` | {r.cn_name} | {r.sector} | {rk_s} | {r.quant_score:.1f} | {fund_s} | {r.awareness_delta:+.1f} | **{r.final_score:.1f}** | "
+            f"{r.buffer_status or '—'} | {dv_s} | {_fmt_bn_cell(r)} | {r.smoothness_pct:.0f} | {r.atr_pct_med63:.2f}% | {r.rs126_excess:+.1f}% | {e200_s} | {lock_s} | {r.verdict} | {rsn_s} |"
         )
+
+    if sector_thermometer:
+        lines.extend([
+            "",
+            "---",
+            "",
+            "## 二之二、8 大行业主线轮动温度计（全盘扫描视角）",
+            "",
+            "| 行业主线 | 扫描股数 | 平均S7分 | 平均63日超额 | 平均126日超额 | 站上200日线占比 | 进前30强数 | 领涨代表股 | 景气温度 |",
+            "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- | :--- |",
+        ])
+        for t in sector_thermometer:
+            lines.append(
+                f"| {t['sector']} | {t['count']} | **{t['avg_s7']:.1f}** | {t['avg_rs63']:+.1f}% | {t['avg_rs126']:+.1f}% | "
+                f"{t['above200_pct']:.0f}% | {t['top30_cnt']} 只 | `{', '.join(t['leaders'])}` | {t['temp']} |"
+            )
 
     lines.extend([
         "",
@@ -1405,17 +1838,19 @@ def render_markdown_report(
         "",
         "### 4.1 可立即替换的币安在架替补候选（Top 15）" if bn_verified else "### 4.1 池外强势替补候选（Top 15 · ⚠️ 未校验币安上架状态）",
         "",
-        "| 代码 | 名称 | 行业 | 量化分 | 态势分 | 综合分 | 平滑度 | 63日ATR% | RS63超额 | RS126超额 | 判定 |",
-        "| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |",
+        "| 代码 | 名称 | 行业 | 排位 | 量化分 | 态势分 | 综合分 | 日成交额(百万$) | 币安在架/点差 | 平滑度 | 63日ATR% | RS63超额 | RS126超额 | 判定 |",
+        "| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |",
     ])
     top_out = sorted(
         [r for r in out_pool_rows if r.verdict != "🔭 全盘强势（币安暂未上架）"],
         key=lambda x: (-int(x.verdict == "🌟 建议纳入候选"), -x.final_score),
     )[:15]
     for r in top_out:
+        rk_s = f"#{r.s7_rank}" if r.s7_rank > 0 else "—"
+        dv_s = f"{r.med_dollar_vol_126d_m:.0f}M" if r.med_dollar_vol_126d_m > 0 else f"{r.avg_dollar_vol_20d_m:.0f}M"
         lines.append(
-            f"| `{r.yahoo}` | {r.cn_name} | {r.sector} | {r.quant_score:.1f} | {r.awareness_delta:+.1f} | **{r.final_score:.1f}** | "
-            f"{r.smoothness_pct:.0f} | {r.atr_pct_med63:.2f}% | {r.rs63_excess:+.1f}% | {r.rs126_excess:+.1f}% | {r.verdict} |"
+            f"| `{r.yahoo}` | {r.cn_name} | {r.sector} | {rk_s} | {r.quant_score:.1f} | {r.awareness_delta:+.1f} | **{r.final_score:.1f}** | "
+            f"{dv_s} | {_fmt_bn_cell(r)} | {r.smoothness_pct:.0f} | {r.atr_pct_med63:.2f}% | {r.rs63_excess:+.1f}% | {r.rs126_excess:+.1f}% | {r.verdict} |"
         )
 
     broad_unlisted = sorted(
@@ -1450,10 +1885,12 @@ def render_markdown_report(
         ])
         for idx, sw in enumerate(swaps, 1):
             lock_tip = "（🔒持仓中，先禁新开）" if sw["out_is_held"] else ""
+            sp_part = f" · 点差={sw['in_binance_spread_pct']:.3f}%" if sw.get("in_binance_spread_pct") is not None else ""
+            dv_part = f" · 日成交={sw['in_med_dv126_m']:.0f}M" if (sw.get("in_med_dv126_m") or 0) > 0 else ""
             lines.append(
                 f"| {idx} | `{sw['out_yahoo']}` ({sw['out_cn_name']}){lock_tip} | {sw['out_score']:.1f} / {sw['out_verdict']} | "
                 f"`{sw['in_yahoo']}` ({sw['in_cn_name']}) | **{sw['in_score']:.1f}** / {sw['in_sector']} | "
-                f"ATR%={sw['in_atr_pct']:.2f}% · RS63={sw['in_rs63']:+.1f}% · 平滑度={sw.get('in_smoothness', 0.0):.0f} |"
+                f"ATR%={sw['in_atr_pct']:.2f}% · RS63={sw['in_rs63']:+.1f}% · 平滑度={sw.get('in_smoothness', 0.0):.0f}{dv_part}{sp_part} |"
             )
 
     lines.extend([
@@ -1477,14 +1914,16 @@ def render_markdown_report(
         "",
         "## 六、加密 6 核心币健康体检表",
         "",
-        "| 合约代码 | 名称 | 最新收盘 | 63日日线ATR% | 相对BTC 63日RS | 相对BTC 126日RS | 站上EMA200 | 判定结论 | 备注 |",
-        "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- | :--- |",
+        "| 合约代码 | 名称 | 最新收盘 | 63日日线ATR% | 相对BTC 63日RS | 相对BTC 126日RS | 币安24H成交额(百万$) | 币安盘口点差 | 站上EMA200 | 判定结论 | 备注 |",
+        "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- | :--- |",
     ])
     for c in crypto_rows:
         e_s = "✅" if c.above_ema200 else "❌"
+        v_s = f"{c.vol_24h_m:.0f}M" if c.vol_24h_m is not None else "—"
+        sp_s = f"{c.spread_pct:.3f}%" if c.spread_pct is not None else "—"
         lines.append(
             f"| `{c.symbol}` | {c.cn_name} | {c.last_close:.4f} | {c.atr_pct_med63:.2f}% | {c.rs63_vs_btc:+.1f}% | "
-            f"{c.rs126_vs_btc:+.1f}% | {e_s} | {c.verdict} | {c.note} |"
+            f"{c.rs126_vs_btc:+.1f}% | {v_s} | {sp_s} | {e_s} | {c.verdict} | {c.note} |"
         )
     if crypto_backups:
         bk_str = "、".join(f"`{b['symbol']}` (24H={b['vol_24h_m']:.0f}M, 点差={b['spread_pct']:.3f}%)" for b in crypto_backups)
@@ -1504,6 +1943,7 @@ def run_screening(
     cache_ttl_hours: float = 24.0,
     max_workers: int = 8,
     limit: int = 0,
+    enable_fundamentals: bool = True,
 ) -> Dict[str, Any]:
     """执行完整美股 + 加密观察池只读筛选体检并返回结构化结果与 Markdown 文本。"""
     eff_scope = ("binance_all" if source == "live" else "us_broad") if scope == "auto" else scope
@@ -1586,14 +2026,58 @@ def run_screening(
         if row is not None:
             out_pool_rows.append(row)
 
-    max_sec = float(awareness_cfg.get("max_sector_weight_pct", 35.0))
-    max_swaps = int(awareness_cfg.get("max_quarterly_swaps", 5))
-    sector_stats = compute_sector_breakdown(in_pool_rows, max_sector_weight_pct=max_sec)
-    swaps = build_us_swap_plan(in_pool_rows, out_pool_rows, max_swaps=max_swaps, max_sector_weight_pct=max_sec)
-    crypto_rows, crypto_backups = evaluate_crypto_universe(c_path, source=source, proxy_url=proxy_url)
+    # 第一遍先按 27 年总冠军 S7（35%成交额 + 25%半年波幅 + 25%半年强弱 + 15%平滑度）全池横截面排位
+    apply_s7_cross_sectional_ranking(in_pool_rows, out_pool_rows, buffer_enter_rank=20, buffer_exit_rank=45)
+
+    # live 模式下对池内正股 + S7 排名前 25 的池外替补，并发补拉 SEC 官方公开财报基本面加速器（7 天缓存，失败安静降级）
+    if source == "live" and enable_fundamentals:
+        f_cache_dir = BOT_DIR / "data" / "screener_cache"
+        cik_map = load_sec_cik_map_cached(f_cache_dir, ttl_hours=168.0, proxy_url=proxy_url)
+        if cik_map:
+            eq_in = [r for r in in_pool_rows if r.category != "etf_pos"]
+            eq_out_top = sorted([r for r in out_pool_rows if r.category != "etf_pos"], key=lambda x: x.s7_rank or 9999)[:25]
+            f_targets = eq_in + eq_out_top
+
+            def _fetch_fund(r_obj: UsScreenRow) -> Tuple[UsScreenRow, Dict[str, Any]]:
+                return r_obj, fetch_sec_fundamentals_cached(r_obj.yahoo, f_cache_dir, cik_map, ttl_hours=168.0, proxy_url=proxy_url)
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=min(6, max(1, max_workers))) as f_exec:
+                for r_obj, f_data in f_exec.map(_fetch_fund, f_targets):
+                    if not f_data:
+                        continue
+                    r_obj.rev_growth_yoy_pct = f_data.get("rev_growth_yoy_pct")
+                    r_obj.eps_growth_yoy_pct = f_data.get("eps_growth_yoy_pct")
+                    r_obj.gross_margin_pct = f_data.get("gross_margin_pct")
+                    r_obj.fcf_positive = f_data.get("fcf_positive")
+                    f_delta, f_tag = score_fundamental_accelerator(
+                        r_obj.rev_growth_yoy_pct,
+                        r_obj.eps_growth_yoy_pct,
+                        r_obj.gross_margin_pct,
+                        r_obj.fcf_positive,
+                    )
+                    r_obj.fundamental_delta = f_delta
+                    r_obj.fundamental_tag = f_tag
+                    r_obj.final_score = round(max(0.0, min(100.0, r_obj.quant_score + r_obj.awareness_delta + r_obj.fundamental_delta)), 1)
 
     bn_verified = bool(bn_meta)
     bn_online_count = sum(1 for v in bn_meta.values() if v.get("online"))
+    bn_liquidity_stats: Dict[str, Any] = {"probed": 0, "quoted": 0, "closed_market": 0, "wide_spread": 0}
+    if source == "live" and bn_verified:
+        bn_liquidity_stats = sync_binance_equity_liquidity(
+            in_pool_rows, out_pool_rows, proxy_url=proxy_url, max_workers=min(6, max(1, max_workers)), top_out_limit=25,
+        )
+
+    max_sec = float(awareness_cfg.get("max_sector_weight_pct", 35.0))
+    max_swaps = int(awareness_cfg.get("max_quarterly_swaps", 5))
+    sector_stats = compute_sector_breakdown(in_pool_rows, max_sector_weight_pct=max_sec)
+    sector_thermometer = compute_sector_rotation_thermometer(in_pool_rows + out_pool_rows)
+    swaps = build_us_swap_plan(
+        in_pool_rows, out_pool_rows,
+        max_swaps=max_swaps, max_sector_weight_pct=max_sec,
+        use_buffer=True, buffer_enter_rank=20, buffer_exit_rank=45,
+    )
+    crypto_rows, crypto_backups = evaluate_crypto_universe(c_path, source=source, proxy_url=proxy_url)
+
     md = render_markdown_report(
         source=source,
         scope=eff_scope,
@@ -1607,18 +2091,23 @@ def run_screening(
         held_syms=held_syms,
         bn_verified=bn_verified,
         bn_online_count=bn_online_count,
+        sector_thermometer=sector_thermometer,
+        bn_liquidity_stats=bn_liquidity_stats,
     )
     return {
         "source": source,
         "scope": eff_scope,
+        "scoring_model": "S7_CROSS_SECTIONAL_35_25_25_15",
         "review_quarter": awareness_cfg.get("review_quarter"),
         "held_symbols": sorted(held_syms),
         "in_pool": [asdict(r) for r in in_pool_rows],
         "out_pool": [asdict(r) for r in out_pool_rows],
         "sector_stats": sector_stats,
+        "sector_thermometer": sector_thermometer,
         "swaps": swaps,
         "bn_verified": bn_verified,
         "bn_online_count": bn_online_count,
+        "bn_liquidity_stats": bn_liquidity_stats,
         "crypto": [asdict(c) for c in crypto_rows],
         "crypto_backups": crypto_backups,
         "markdown": md,
@@ -1631,6 +2120,7 @@ def format_screen_telegram_card(res: Dict[str, Any]) -> str:
     out_pool = list(res.get("out_pool") or [])
     swaps = list(res.get("swaps") or [])
     sector_stats = list(res.get("sector_stats") or [])
+    sector_therm = list(res.get("sector_thermometer") or [])
     crypto = list(res.get("crypto") or [])
     crypto_backups = list(res.get("crypto_backups") or [])
     held = list(res.get("held_symbols") or [])
@@ -1643,7 +2133,16 @@ def format_screen_telegram_card(res: Dict[str, Any]) -> str:
     scope_lbl = scope_map.get(str(res.get("scope", "")), str(res.get("scope", "")))
     bn_verified = bool(res.get("bn_verified", False))
     bn_cnt = int(res.get("bn_online_count", 0) or 0)
-    bn_lbl = f"✅ 币安在架已校验({bn_cnt}只)" if bn_verified else "⚠️ 未校验币安上架"
+    bn_liq = res.get("bn_liquidity_stats") or {}
+    liq_tag = ""
+    if bn_verified and bn_liq:
+        qn = int(bn_liq.get("quoted", 0) or 0)
+        cn = int(bn_liq.get("closed_market", 0) or 0)
+        if qn > 0:
+            liq_tag = f"·点差{qn}只"
+        elif cn > 0:
+            liq_tag = "·休市无盘口"
+    bn_lbl = f"✅ 币安在架已校验({bn_cnt}只{liq_tag})" if bn_verified else "⚠️ 未校验币安上架"
 
     n_green = sum(1 for r in in_pool if r.get("verdict") == "🟢 核心保留")
     n_yellow = sum(1 for r in in_pool if r.get("verdict") == "🟡 黄牌观察")
@@ -1658,6 +2157,9 @@ def format_screen_telegram_card(res: Dict[str, Any]) -> str:
     if over_secs:
         sec_txt = "、".join(f"{s['sector']} {s['weight_pct']:.1f}%" for s in over_secs)
         lines.append(f"⚠️ 行业超35%: {html.escape(sec_txt)}")
+    if sector_therm:
+        top_secs = " | ".join(f"{t['sector']}({t['avg_s7']:.0f}分/{t['temp'][:2]})" for t in sector_therm[:3])
+        lines.append(f"🌡️ <b>主线领涨行业:</b> {html.escape(top_secs)}")
     if elims:
         elim_txt = ", ".join(f"{r['yahoo']}({r['final_score']:.0f}分)" for r in elims[:8])
         lines.append(f"🔴 建议淘汰: <code>{html.escape(elim_txt)}</code>")

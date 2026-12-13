@@ -442,3 +442,245 @@ def test_binance_all_intersects_mainstream_pool_negative_cache_and_td_scope(tmp_
     assert td_flags["PANW"] is True   # 精选备选允许 TwelveData 兜底
     assert td_flags["CRWD"] is False  # 广扫标普/纳指候选禁止消耗 TwelveData
 
+
+def test_s7_cross_sectional_ranking_weights_and_order():
+    """验证 S7 冠军公式（35%成交额+25%波幅+25%强弱+15%平滑度）全池排位与分数边界。"""
+    from bot.tools.universe_screener import UsScreenRow, apply_s7_cross_sectional_ranking
+
+    def _row(sym: str, dv: float, atr: float, rs: float, sm: float, in_pool: bool = True, verdict: str = "🟢 核心保留") -> UsScreenRow:
+        return UsScreenRow(
+            symbol=f"{sym}USDT", yahoo=sym, cn_name=sym, category="tech_us", sector="半导体与AI算力",
+            in_pool=in_pool, is_held=False, last_date="2026-12-12", last_close=100.0,
+            atr_pct_now=atr, atr_pct_med63=atr, atr_pct_med126=atr,
+            rs63_excess=rs, rs126_excess=rs, above_ema100=True, above_ema200=True,
+            pct_from_ema200=10.0, below_ema200_ratio_126=0.05, avg_dollar_vol_20d_m=dv,
+            quant_score=50.0, awareness_delta=0.0, final_score=50.0, verdict=verdict,
+            smoothness_pct=sm, med_dollar_vol_126d_m=dv,
+        )
+
+    rows = [
+        _row("LEADER", 900.0, 4.5, 45.0, 85.0, in_pool=False, verdict="🌟 建议纳入候选"),
+        _row("SOLID", 500.0, 3.5, 25.0, 70.0),
+        _row("MID", 300.0, 2.8, 10.0, 50.0),
+        _row("WEAK", 120.0, 2.2, -5.0, 30.0, verdict="🟡 黄牌观察"),
+        _row("ZOMBIE", 60.0, 1.4, -25.0, 15.0, verdict="🔴 建议淘汰"),
+    ]
+    apply_s7_cross_sectional_ranking(rows[1:], [rows[0]], buffer_enter_rank=2, buffer_exit_rank=4)
+    assert rows[0].s7_rank == 1 and rows[0].s7_quant_score == 100.0
+    assert rows[0].buffer_status == "🚀 冲进前20"
+    assert rows[1].buffer_status == "🛡️ 缓冲留任"
+    assert rows[-1].s7_rank == 5 and rows[-1].s7_quant_score == 0.0
+    assert rows[-1].buffer_status == "🔴 硬淘汰"
+
+
+def test_hysteresis_buffer_protects_yellow_inside_top45_but_never_shields_red():
+    """验证 黄牌在缓冲区内受保护不换出、跌出缓冲区才换出；红牌硬淘汰绝不受保护。"""
+    from bot.tools.universe_screener import UsScreenRow
+
+    def _row(sym: str, rk: int, score: float, verdict: str, in_pool: bool = True) -> UsScreenRow:
+        return UsScreenRow(
+            symbol=f"{sym}USDT", yahoo=sym, cn_name=sym, category="tech_us",
+            sector="软件与网络安全" if not in_pool else "消费与零售",
+            in_pool=in_pool, is_held=False, last_date="2026-12-12", last_close=100.0,
+            atr_pct_now=3.5, atr_pct_med63=3.5, atr_pct_med126=3.5,
+            rs63_excess=15.0, rs126_excess=15.0, above_ema100=True, above_ema200=True,
+            pct_from_ema200=10.0, below_ema200_ratio_126=0.05, avg_dollar_vol_20d_m=300.0,
+            quant_score=score, awareness_delta=0.0, final_score=score, verdict=verdict,
+            s7_quant_score=score, s7_rank=rk,
+        )
+
+    y_keep = _row("YKEEP", rk=35, score=60.0, verdict="🟡 黄牌观察", in_pool=True)
+    y_drop = _row("YDROP", rk=52, score=45.0, verdict="🟡 黄牌观察", in_pool=True)
+    r_elim = _row("RELIM", rk=30, score=50.0, verdict="🔴 建议淘汰", in_pool=True)
+    cand1 = _row("NEW1", rk=12, score=92.0, verdict="🌟 建议纳入候选", in_pool=False)
+    cand2 = _row("NEW2", rk=18, score=88.0, verdict="🌟 建议纳入候选", in_pool=False)
+    cand3 = _row("NEW3", rk=25, score=85.0, verdict="🌟 建议纳入候选", in_pool=False)
+
+    swaps = build_us_swap_plan(
+        [y_keep, y_drop, r_elim], [cand1, cand2, cand3],
+        max_swaps=5, max_sector_weight_pct=80.0,
+        use_buffer=True, buffer_enter_rank=20, buffer_exit_rank=45,
+    )
+    out_syms = [s["out_yahoo"] for s in swaps]
+    assert "RELIM" in out_syms   # 红牌哪怕排第30名也必须淘汰
+    assert "YDROP" in out_syms   # 黄牌跌出45名后允许替换
+    assert "YKEEP" not in out_syms  # 黄牌排35名在45名缓冲区内受保护
+
+
+def test_fundamental_accelerator_scoring_and_sec_xbrl_parser():
+    """验证 SEC XBRL 季度财报解析与基本面加速器打分封顶 [-4, +8]。"""
+    from bot.tools.universe_screener import parse_sec_xbrl_facts, score_fundamental_accelerator
+
+    sc_hi, tag_hi = score_fundamental_accelerator(32.0, 45.0, 58.0, True)
+    assert sc_hi == 8.0 and "加速" in tag_hi
+
+    sc_lo, tag_lo = score_fundamental_accelerator(-12.0, -35.0, 22.0, False)
+    assert sc_lo == -4.0 and "承压" in tag_lo
+
+    fake_xbrl = {
+        "facts": {
+            "us-gaap": {
+                "Revenues": {
+                    "units": {
+                        "USD": [
+                            {"form": "10-Q", "start": "2025-07-01", "end": "2025-09-30", "val": 100.0},
+                            {"form": "10-Q", "start": "2025-10-01", "end": "2025-12-31", "val": 110.0},
+                            {"form": "10-Q", "start": "2026-01-01", "end": "2026-03-31", "val": 115.0},
+                            {"form": "10-Q", "start": "2026-04-01", "end": "2026-06-30", "val": 120.0},
+                            {"form": "10-Q", "start": "2026-07-01", "end": "2026-09-30", "val": 140.0},
+                        ]
+                    }
+                },
+                "NetIncomeLoss": {
+                    "units": {
+                        "USD": [
+                            {"form": "10-Q", "start": "2025-07-01", "end": "2025-09-30", "val": 20.0},
+                            {"form": "10-Q", "start": "2025-10-01", "end": "2025-12-31", "val": 22.0},
+                            {"form": "10-Q", "start": "2026-01-01", "end": "2026-03-31", "val": 24.0},
+                            {"form": "10-Q", "start": "2026-04-01", "end": "2026-06-30", "val": 25.0},
+                            {"form": "10-Q", "start": "2026-07-01", "end": "2026-09-30", "val": 30.0},
+                        ]
+                    }
+                },
+                "GrossProfit": {
+                    "units": {
+                        "USD": [
+                            {"form": "10-Q", "start": "2025-07-01", "end": "2025-09-30", "val": 50.0},
+                            {"form": "10-Q", "start": "2025-10-01", "end": "2025-12-31", "val": 55.0},
+                            {"form": "10-Q", "start": "2026-01-01", "end": "2026-03-31", "val": 58.0},
+                            {"form": "10-Q", "start": "2026-04-01", "end": "2026-06-30", "val": 60.0},
+                            {"form": "10-Q", "start": "2026-07-01", "end": "2026-09-30", "val": 70.0},
+                        ]
+                    }
+                },
+                "NetCashProvidedByUsedInOperatingActivities": {
+                    "units": {
+                        "USD": [
+                            {"form": "10-Q", "start": "2025-07-01", "end": "2025-09-30", "val": 25.0},
+                            {"form": "10-Q", "start": "2025-10-01", "end": "2025-12-31", "val": 26.0},
+                            {"form": "10-Q", "start": "2026-01-01", "end": "2026-03-31", "val": 27.0},
+                            {"form": "10-Q", "start": "2026-04-01", "end": "2026-06-30", "val": 28.0},
+                            {"form": "10-Q", "start": "2026-07-01", "end": "2026-09-30", "val": 35.0},
+                        ]
+                    }
+                },
+            }
+        }
+    }
+    parsed = parse_sec_xbrl_facts(fake_xbrl)
+    assert parsed["rev_growth_yoy_pct"] == 40.0
+    assert parsed["eps_growth_yoy_pct"] == 50.0
+    assert parsed["gross_margin_pct"] == 50.0
+    assert parsed["fcf_positive"] is True
+
+
+def test_sector_rotation_thermometer_and_report_rendering():
+    """验证 8 大行业主线轮动温度计与 Telegram 卡片渲染。"""
+    from bot.tools.universe_screener import (
+        UsScreenRow,
+        compute_sector_rotation_thermometer,
+        format_screen_telegram_card,
+        render_markdown_report,
+    )
+
+    r1 = UsScreenRow(
+        symbol="NVDAUSDT", yahoo="NVDA", cn_name="英伟达", category="tech_us", sector="半导体与AI算力",
+        in_pool=True, is_held=False, last_date="2026-12-12", last_close=150.0,
+        atr_pct_now=3.5, atr_pct_med63=3.5, atr_pct_med126=3.5,
+        rs63_excess=20.0, rs126_excess=30.0, above_ema100=True, above_ema200=True,
+        pct_from_ema200=15.0, below_ema200_ratio_126=0.0, avg_dollar_vol_20d_m=900.0,
+        quant_score=88.0, awareness_delta=0.0, final_score=94.0, verdict="🟢 核心保留",
+        s7_quant_score=88.0, s7_rank=2, buffer_status="🛡️ 缓冲留任",
+        fundamental_delta=6.0, fundamental_tag="🔥 业绩加速",
+    )
+    r2 = UsScreenRow(
+        symbol="XOMUSDT", yahoo="XOM", cn_name="埃克森美孚", category="nontech_us", sector="工业与能源电力",
+        in_pool=True, is_held=False, last_date="2026-12-12", last_close=110.0,
+        atr_pct_now=2.2, atr_pct_med63=2.2, atr_pct_med126=2.2,
+        rs63_excess=-12.0, rs126_excess=-18.0, above_ema100=False, above_ema200=False,
+        pct_from_ema200=-5.0, below_ema200_ratio_126=0.7, avg_dollar_vol_20d_m=400.0,
+        quant_score=32.0, awareness_delta=0.0, final_score=32.0, verdict="🟡 黄牌观察",
+        s7_quant_score=32.0, s7_rank=48, buffer_status="⚠️ 跌出缓冲",
+    )
+    therm = compute_sector_rotation_thermometer([r1, r2])
+    assert len(therm) == 2
+    assert therm[0]["sector"] == "半导体与AI算力" and therm[0]["temp"] == "🔥 主线领涨"
+    assert therm[1]["sector"] == "工业与能源电力" and therm[1]["temp"] == "❄️ 弱势退潮"
+
+    md = render_markdown_report(
+        source="offline", scope="us_broad", awareness_cfg={"review_quarter": "2026-Q4"},
+        in_pool_rows=[r1, r2], out_pool_rows=[], sector_stats=[], swaps=[],
+        crypto_rows=[], crypto_backups=[], held_syms=set(), sector_thermometer=therm,
+    )
+    assert "8 大行业主线轮动温度计" in md and "🔥 业绩加速" in md
+    card = format_screen_telegram_card({
+        "scope": "binance_all", "review_quarter": "2026-Q4", "in_pool": [], "out_pool": [],
+        "sector_thermometer": therm, "crypto": [],
+    })
+    assert "主线领涨行业" in card and len(card) <= 3600
+
+
+def test_binance_equity_spread_probe_penalizes_wide_spread_and_renders_liquidity():
+    """验证币安美股实时盘口点差探测：宽点差降档扣分、休市不误伤，且报告与加密表完整渲染流动性列。"""
+    from bot.tools.universe_screener import (
+        CryptoScreenRow,
+        UsScreenRow,
+        format_screen_telegram_card,
+        render_markdown_report,
+        sync_binance_equity_liquidity,
+    )
+
+    def _row(sym: str, in_pool: bool, verdict: str, score: float = 85.0) -> UsScreenRow:
+        return UsScreenRow(
+            symbol=f"{sym}USDT", yahoo=sym, cn_name=sym, category="tech_us", sector="半导体与AI算力",
+            in_pool=in_pool, is_held=False, last_date="2026-12-12", last_close=120.0,
+            atr_pct_now=3.5, atr_pct_med63=3.5, atr_pct_med126=3.5,
+            rs63_excess=20.0, rs126_excess=25.0, above_ema100=True, above_ema200=True,
+            pct_from_ema200=12.0, below_ema200_ratio_126=0.0, avg_dollar_vol_20d_m=600.0,
+            quant_score=score, awareness_delta=0.0, final_score=score, verdict=verdict,
+            binance_online=True, med_dollar_vol_126d_m=650.0, s7_quant_score=score, s7_rank=3,
+        )
+
+    r_ok = _row("NVDA", True, "🟢 核心保留", 90.0)
+    r_wide_in = _row("WPOOL", True, "🟢 核心保留", 82.0)
+    r_wide_out = _row("WOUT", False, "🌟 建议纳入候选", 88.0)
+    r_closed = _row("CLSD", False, "🌟 建议纳入候选", 80.0)
+
+    class _FakeProbe:
+        def probe_equity_quote(self, ticker: str):
+            if ticker == "NVDA":
+                return {"ok": True, "market_open_quote": True, "bidPrice": "100.00", "askPrice": "100.04"}
+            if ticker in ("WPOOL", "WOUT"):
+                return {"ok": True, "market_open_quote": True, "bidPrice": "100.00", "askPrice": "100.45"}
+            return {"ok": True, "market_open_quote": False}
+
+    stats = sync_binance_equity_liquidity([r_ok, r_wide_in], [r_wide_out, r_closed], probe=_FakeProbe())  # type: ignore[arg-type]
+    assert stats == {"probed": 4, "quoted": 3, "closed_market": 1, "wide_spread": 2}
+    assert r_ok.binance_spread_pct == 0.04 and r_ok.verdict == "🟢 核心保留"
+    assert r_wide_in.binance_spread_pct == 0.449 and r_wide_in.verdict == "🟡 黄牌观察"
+    assert r_wide_in.final_score == 78.0
+    assert r_wide_out.verdict == "⚪ 暂不纳入" and r_wide_out.final_score == 84.0
+    assert r_closed.verdict == "🌟 建议纳入候选" and r_closed.binance_spread_pct is None
+
+    c_row = CryptoScreenRow(
+        symbol="BTCUSDT", cn_name="比特币", in_pool=True, last_date="2026-12-12", last_close=100000.0,
+        atr_pct_med63=3.2, rs63_vs_btc=0.0, rs126_vs_btc=0.0, above_ema200=True,
+        vol_24h_m=15000.0, spread_pct=0.001, verdict="🟢 核心保留", note="流动性与趋势健康",
+    )
+    md = render_markdown_report(
+        source="live", scope="binance_all", awareness_cfg={"review_quarter": "2026-Q4"},
+        in_pool_rows=[r_ok, r_wide_in], out_pool_rows=[r_wide_out, r_closed],
+        sector_stats=[], swaps=[], crypto_rows=[c_row], crypto_backups=[], held_syms=set(),
+        bn_verified=True, bn_online_count=4, bn_liquidity_stats=stats,
+    )
+    assert "日成交额(百万$)" in md and "币安在架/点差" in md
+    assert "币安24H成交额(百万$)" in md and "币安盘口点差" in md
+    assert "15000M" in md and "0.040%" in md and "在架(休市)" in md
+    card = format_screen_telegram_card({
+        "scope": "binance_all", "review_quarter": "2026-Q4", "bn_verified": True, "bn_online_count": 4,
+        "bn_liquidity_stats": stats, "in_pool": [], "out_pool": [], "crypto": [],
+    })
+    assert "点差3只" in card
+
+
+

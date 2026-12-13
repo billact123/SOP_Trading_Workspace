@@ -1,0 +1,5753 @@
+{
+  "generated_at_utc": "2026-12-13T14:24:37Z",
+  "elapsed_sec": 32.63,
+  "baseline_check": {
+    "start_date": "2021-01-01",
+    "end_date": "2026-12-03",
+    "years": 5.92,
+    "ret_pct": 704.31,
+    "cagr_pct": 42.2,
+    "maxdd_pct": 23.82,
+    "calmar": 1.77,
+    "sharpe": 1.24,
+    "sortino": 1.33,
+    "ulcer": 12.18,
+    "maxuw_bars": 449,
+    "maxuw_months": 14.8,
+    "yearly": {
+      "2021": {
+        "ret_pct": 11.59,
+        "maxdd_pct": 22.76
+      },
+      "2022": {
+        "ret_pct": 17.67,
+        "maxdd_pct": 23.3
+      },
+      "2023": {
+        "ret_pct": 71.66,
+        "maxdd_pct": 17.66
+      },
+      "2024": {
+        "ret_pct": 69.9,
+        "maxdd_pct": 15.43
+      },
+      "2025": {
+        "ret_pct": 41.54,
+        "maxdd_pct": 17.12
+      },
+      "2026": {
+        "ret_pct": 48.4,
+        "maxdd_pct": 23.82
+      }
+    },
+    "trades": 862,
+    "win_rate_pct": 42.2,
+    "pf": 1.44,
+    "trips": 0,
+    "funding_paid_usd": 3558.79,
+    "lookahead_violations": 0
+  },
+  "exp1_pool_expansion": [
+    {
+      "name": "P0_CORE6（现网6币）",
+      "main_20bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 704.31,
+        "cagr_pct": 42.2,
+        "maxdd_pct": 23.82,
+        "calmar": 1.77,
+        "sharpe": 1.24,
+        "sortino": 1.33,
+        "ulcer": 12.18,
+        "maxuw_bars": 449,
+        "maxuw_months": 14.8,
+        "yearly": {
+          "2021": {
+            "ret_pct": 11.59,
+            "maxdd_pct": 22.76
+          },
+          "2022": {
+            "ret_pct": 17.67,
+            "maxdd_pct": 23.3
+          },
+          "2023": {
+            "ret_pct": 71.66,
+            "maxdd_pct": 17.66
+          },
+          "2024": {
+            "ret_pct": 69.9,
+            "maxdd_pct": 15.43
+          },
+          "2025": {
+            "ret_pct": 41.54,
+            "maxdd_pct": 17.12
+          },
+          "2026": {
+            "ret_pct": 48.4,
+            "maxdd_pct": 23.82
+          }
+        },
+        "trades": 862,
+        "win_rate_pct": 42.2,
+        "pf": 1.44,
+        "trips": 0,
+        "funding_paid_usd": 3558.79,
+        "lookahead_violations": 0
+      },
+      "main_40bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 400.6,
+        "cagr_pct": 31.26,
+        "maxdd_pct": 25.79,
+        "calmar": 1.21,
+        "sharpe": 1.01,
+        "sortino": 1.04,
+        "ulcer": 13.49,
+        "maxuw_bars": 500,
+        "maxuw_months": 16.4,
+        "yearly": {
+          "2021": {
+            "ret_pct": 7.7,
+            "maxdd_pct": 23.87
+          },
+          "2022": {
+            "ret_pct": 8.54,
+            "maxdd_pct": 24.14
+          },
+          "2023": {
+            "ret_pct": 58.65,
+            "maxdd_pct": 18.62
+          },
+          "2024": {
+            "ret_pct": 46.79,
+            "maxdd_pct": 16.99
+          },
+          "2025": {
+            "ret_pct": 33.87,
+            "maxdd_pct": 17.28
+          },
+          "2026": {
+            "ret_pct": 37.36,
+            "maxdd_pct": 25.79
+          }
+        },
+        "trades": 862,
+        "win_rate_pct": 41.8,
+        "pf": 1.33,
+        "trips": 0,
+        "funding_paid_usd": 2845.53,
+        "lookahead_violations": 0
+      },
+      "oos18_20bp": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 694.2,
+        "cagr_pct": 99.48,
+        "maxdd_pct": 19.37,
+        "calmar": 5.14,
+        "sharpe": 1.9,
+        "sortino": 2.28,
+        "ulcer": 8.28,
+        "maxuw_bars": 118,
+        "maxuw_months": 3.9,
+        "yearly": {
+          "2018": {
+            "ret_pct": 65.95,
+            "maxdd_pct": 11.8
+          },
+          "2019": {
+            "ret_pct": 41.23,
+            "maxdd_pct": 19.37
+          },
+          "2020": {
+            "ret_pct": 238.86,
+            "maxdd_pct": 15.02
+          }
+        },
+        "trades": 403,
+        "win_rate_pct": 42.2,
+        "pf": 1.99,
+        "trips": 0,
+        "funding_paid_usd": 1660.06,
+        "lookahead_violations": 0
+      }
+    },
+    {
+      "name": "P1_PLUS_XRP（+瑞波）",
+      "main_20bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 596.75,
+        "cagr_pct": 38.79,
+        "maxdd_pct": 24.99,
+        "calmar": 1.55,
+        "sharpe": 1.14,
+        "sortino": 1.23,
+        "ulcer": 12.89,
+        "maxuw_bars": 499,
+        "maxuw_months": 16.4,
+        "yearly": {
+          "2021": {
+            "ret_pct": 12.35,
+            "maxdd_pct": 24.45
+          },
+          "2022": {
+            "ret_pct": 17.57,
+            "maxdd_pct": 21.18
+          },
+          "2023": {
+            "ret_pct": 56.07,
+            "maxdd_pct": 19.97
+          },
+          "2024": {
+            "ret_pct": 57.66,
+            "maxdd_pct": 18.23
+          },
+          "2025": {
+            "ret_pct": 53.57,
+            "maxdd_pct": 19.32
+          },
+          "2026": {
+            "ret_pct": 39.6,
+            "maxdd_pct": 24.99
+          }
+        },
+        "trades": 940,
+        "win_rate_pct": 41.6,
+        "pf": 1.38,
+        "trips": 0,
+        "funding_paid_usd": 3291.81,
+        "lookahead_violations": 0
+      },
+      "main_40bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 314.39,
+        "cagr_pct": 27.13,
+        "maxdd_pct": 26.7,
+        "calmar": 1.02,
+        "sharpe": 0.89,
+        "sortino": 0.93,
+        "ulcer": 14.57,
+        "maxuw_bars": 532,
+        "maxuw_months": 17.5,
+        "yearly": {
+          "2021": {
+            "ret_pct": 7.03,
+            "maxdd_pct": 26.4
+          },
+          "2022": {
+            "ret_pct": 15.21,
+            "maxdd_pct": 22.9
+          },
+          "2023": {
+            "ret_pct": 41.6,
+            "maxdd_pct": 20.89
+          },
+          "2024": {
+            "ret_pct": 28.7,
+            "maxdd_pct": 21.96
+          },
+          "2025": {
+            "ret_pct": 47.04,
+            "maxdd_pct": 19.22
+          },
+          "2026": {
+            "ret_pct": 25.4,
+            "maxdd_pct": 26.7
+          }
+        },
+        "trades": 940,
+        "win_rate_pct": 40.9,
+        "pf": 1.27,
+        "trips": 0,
+        "funding_paid_usd": 2684.8,
+        "lookahead_violations": 0
+      }
+    },
+    {
+      "name": "P2_PLUS_ADA（+艾达）",
+      "main_20bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 507.44,
+        "cagr_pct": 35.61,
+        "maxdd_pct": 26.89,
+        "calmar": 1.32,
+        "sharpe": 1.09,
+        "sortino": 1.18,
+        "ulcer": 13.35,
+        "maxuw_bars": 531,
+        "maxuw_months": 17.4,
+        "yearly": {
+          "2021": {
+            "ret_pct": 10.38,
+            "maxdd_pct": 21.02
+          },
+          "2022": {
+            "ret_pct": 16.2,
+            "maxdd_pct": 23.12
+          },
+          "2023": {
+            "ret_pct": 53.17,
+            "maxdd_pct": 21.61
+          },
+          "2024": {
+            "ret_pct": 43.46,
+            "maxdd_pct": 18.92
+          },
+          "2025": {
+            "ret_pct": 61.09,
+            "maxdd_pct": 16.71
+          },
+          "2026": {
+            "ret_pct": 33.78,
+            "maxdd_pct": 23.23
+          }
+        },
+        "trades": 948,
+        "win_rate_pct": 41.4,
+        "pf": 1.35,
+        "trips": 0,
+        "funding_paid_usd": 3023.4,
+        "lookahead_violations": 0
+      },
+      "main_40bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 214.51,
+        "cagr_pct": 21.35,
+        "maxdd_pct": 29.75,
+        "calmar": 0.72,
+        "sharpe": 0.78,
+        "sortino": 0.82,
+        "ulcer": 16.55,
+        "maxuw_bars": 599,
+        "maxuw_months": 19.7,
+        "yearly": {
+          "2021": {
+            "ret_pct": 6.22,
+            "maxdd_pct": 22.19
+          },
+          "2022": {
+            "ret_pct": 7.16,
+            "maxdd_pct": 24.03
+          },
+          "2023": {
+            "ret_pct": 42.33,
+            "maxdd_pct": 21.88
+          },
+          "2024": {
+            "ret_pct": 18.51,
+            "maxdd_pct": 24.71
+          },
+          "2025": {
+            "ret_pct": 33.07,
+            "maxdd_pct": 16.15
+          },
+          "2026": {
+            "ret_pct": 23.09,
+            "maxdd_pct": 25.21
+          }
+        },
+        "trades": 948,
+        "win_rate_pct": 40.8,
+        "pf": 1.22,
+        "trips": 0,
+        "funding_paid_usd": 2322.13,
+        "lookahead_violations": 0
+      }
+    },
+    {
+      "name": "P3_PLUS_AVAX（+雪崩）",
+      "main_20bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 743.54,
+        "cagr_pct": 43.35,
+        "maxdd_pct": 27.06,
+        "calmar": 1.6,
+        "sharpe": 1.25,
+        "sortino": 1.33,
+        "ulcer": 12.97,
+        "maxuw_bars": 531,
+        "maxuw_months": 17.4,
+        "yearly": {
+          "2021": {
+            "ret_pct": 32.91,
+            "maxdd_pct": 19.65
+          },
+          "2022": {
+            "ret_pct": 23.08,
+            "maxdd_pct": 24.23
+          },
+          "2023": {
+            "ret_pct": 58.6,
+            "maxdd_pct": 19.89
+          },
+          "2024": {
+            "ret_pct": 40.29,
+            "maxdd_pct": 17.08
+          },
+          "2025": {
+            "ret_pct": 59.07,
+            "maxdd_pct": 17.16
+          },
+          "2026": {
+            "ret_pct": 45.69,
+            "maxdd_pct": 22.85
+          }
+        },
+        "trades": 946,
+        "win_rate_pct": 42.3,
+        "pf": 1.41,
+        "trips": 0,
+        "funding_paid_usd": 4013.88,
+        "lookahead_violations": 0
+      },
+      "main_40bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 438.74,
+        "cagr_pct": 32.89,
+        "maxdd_pct": 28.55,
+        "calmar": 1.15,
+        "sharpe": 1.04,
+        "sortino": 1.07,
+        "ulcer": 14.73,
+        "maxuw_bars": 535,
+        "maxuw_months": 17.6,
+        "yearly": {
+          "2021": {
+            "ret_pct": 28.38,
+            "maxdd_pct": 20.73
+          },
+          "2022": {
+            "ret_pct": 16.23,
+            "maxdd_pct": 24.77
+          },
+          "2023": {
+            "ret_pct": 46.53,
+            "maxdd_pct": 20.53
+          },
+          "2024": {
+            "ret_pct": 26.03,
+            "maxdd_pct": 19.3
+          },
+          "2025": {
+            "ret_pct": 45.49,
+            "maxdd_pct": 17.14
+          },
+          "2026": {
+            "ret_pct": 34.38,
+            "maxdd_pct": 23.81
+          }
+        },
+        "trades": 946,
+        "win_rate_pct": 41.9,
+        "pf": 1.3,
+        "trips": 0,
+        "funding_paid_usd": 3326.59,
+        "lookahead_violations": 0
+      }
+    },
+    {
+      "name": "P4_PLUS_DOGE（+狗狗）",
+      "main_20bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 703.84,
+        "cagr_pct": 42.18,
+        "maxdd_pct": 24.93,
+        "calmar": 1.69,
+        "sharpe": 1.22,
+        "sortino": 1.34,
+        "ulcer": 12.58,
+        "maxuw_bars": 449,
+        "maxuw_months": 14.8,
+        "yearly": {
+          "2021": {
+            "ret_pct": 15.17,
+            "maxdd_pct": 24.93
+          },
+          "2022": {
+            "ret_pct": 14.09,
+            "maxdd_pct": 24.54
+          },
+          "2023": {
+            "ret_pct": 71.54,
+            "maxdd_pct": 15.69
+          },
+          "2024": {
+            "ret_pct": 72.51,
+            "maxdd_pct": 14.73
+          },
+          "2025": {
+            "ret_pct": 45.44,
+            "maxdd_pct": 20.93
+          },
+          "2026": {
+            "ret_pct": 42.14,
+            "maxdd_pct": 23.61
+          }
+        },
+        "trades": 928,
+        "win_rate_pct": 42.3,
+        "pf": 1.41,
+        "trips": 0,
+        "funding_paid_usd": 3037.92,
+        "lookahead_violations": 0
+      },
+      "main_40bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 414.19,
+        "cagr_pct": 31.85,
+        "maxdd_pct": 26.63,
+        "calmar": 1.2,
+        "sharpe": 1.01,
+        "sortino": 1.08,
+        "ulcer": 14.3,
+        "maxuw_bars": 499,
+        "maxuw_months": 16.4,
+        "yearly": {
+          "2021": {
+            "ret_pct": 10.3,
+            "maxdd_pct": 26.51
+          },
+          "2022": {
+            "ret_pct": 9.12,
+            "maxdd_pct": 26.63
+          },
+          "2023": {
+            "ret_pct": 58.07,
+            "maxdd_pct": 16.46
+          },
+          "2024": {
+            "ret_pct": 58.5,
+            "maxdd_pct": 16.89
+          },
+          "2025": {
+            "ret_pct": 32.09,
+            "maxdd_pct": 19.0
+          },
+          "2026": {
+            "ret_pct": 29.1,
+            "maxdd_pct": 23.87
+          }
+        },
+        "trades": 928,
+        "win_rate_pct": 41.9,
+        "pf": 1.31,
+        "trips": 0,
+        "funding_paid_usd": 2599.6,
+        "lookahead_violations": 0
+      }
+    },
+    {
+      "name": "P5_8COIN_XRP_AVAX",
+      "main_20bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 731.65,
+        "cagr_pct": 43.0,
+        "maxdd_pct": 26.37,
+        "calmar": 1.63,
+        "sharpe": 1.2,
+        "sortino": 1.29,
+        "ulcer": 12.88,
+        "maxuw_bars": 499,
+        "maxuw_months": 16.4,
+        "yearly": {
+          "2021": {
+            "ret_pct": 35.82,
+            "maxdd_pct": 19.9
+          },
+          "2022": {
+            "ret_pct": 13.91,
+            "maxdd_pct": 22.23
+          },
+          "2023": {
+            "ret_pct": 57.62,
+            "maxdd_pct": 22.56
+          },
+          "2024": {
+            "ret_pct": 38.7,
+            "maxdd_pct": 19.09
+          },
+          "2025": {
+            "ret_pct": 78.55,
+            "maxdd_pct": 21.25
+          },
+          "2026": {
+            "ret_pct": 37.7,
+            "maxdd_pct": 24.27
+          }
+        },
+        "trades": 1010,
+        "win_rate_pct": 41.9,
+        "pf": 1.38,
+        "trips": 0,
+        "funding_paid_usd": 3958.67,
+        "lookahead_violations": 0
+      },
+      "main_40bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 305.82,
+        "cagr_pct": 26.69,
+        "maxdd_pct": 29.44,
+        "calmar": 0.91,
+        "sharpe": 0.89,
+        "sortino": 0.91,
+        "ulcer": 15.75,
+        "maxuw_bars": 605,
+        "maxuw_months": 19.9,
+        "yearly": {
+          "2021": {
+            "ret_pct": 31.6,
+            "maxdd_pct": 20.64
+          },
+          "2022": {
+            "ret_pct": 10.63,
+            "maxdd_pct": 24.2
+          },
+          "2023": {
+            "ret_pct": 16.71,
+            "maxdd_pct": 23.28
+          },
+          "2024": {
+            "ret_pct": 20.96,
+            "maxdd_pct": 24.7
+          },
+          "2025": {
+            "ret_pct": 57.48,
+            "maxdd_pct": 20.46
+          },
+          "2026": {
+            "ret_pct": 25.37,
+            "maxdd_pct": 25.32
+          }
+        },
+        "trades": 1010,
+        "win_rate_pct": 41.2,
+        "pf": 1.25,
+        "trips": 0,
+        "funding_paid_usd": 2791.68,
+        "lookahead_violations": 0
+      }
+    },
+    {
+      "name": "P6_8COIN_XRP_DOGE",
+      "main_20bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 651.62,
+        "cagr_pct": 40.58,
+        "maxdd_pct": 24.8,
+        "calmar": 1.64,
+        "sharpe": 1.17,
+        "sortino": 1.28,
+        "ulcer": 12.59,
+        "maxuw_bars": 496,
+        "maxuw_months": 16.3,
+        "yearly": {
+          "2021": {
+            "ret_pct": 23.17,
+            "maxdd_pct": 23.75
+          },
+          "2022": {
+            "ret_pct": 13.01,
+            "maxdd_pct": 22.38
+          },
+          "2023": {
+            "ret_pct": 56.18,
+            "maxdd_pct": 17.97
+          },
+          "2024": {
+            "ret_pct": 71.53,
+            "maxdd_pct": 17.33
+          },
+          "2025": {
+            "ret_pct": 48.5,
+            "maxdd_pct": 19.63
+          },
+          "2026": {
+            "ret_pct": 35.74,
+            "maxdd_pct": 23.98
+          }
+        },
+        "trades": 1000,
+        "win_rate_pct": 42.2,
+        "pf": 1.37,
+        "trips": 0,
+        "funding_paid_usd": 3022.99,
+        "lookahead_violations": 0
+      },
+      "main_40bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 408.5,
+        "cagr_pct": 31.6,
+        "maxdd_pct": 28.57,
+        "calmar": 1.11,
+        "sharpe": 0.99,
+        "sortino": 1.05,
+        "ulcer": 14.46,
+        "maxuw_bars": 505,
+        "maxuw_months": 16.6,
+        "yearly": {
+          "2021": {
+            "ret_pct": 18.52,
+            "maxdd_pct": 24.91
+          },
+          "2022": {
+            "ret_pct": 8.81,
+            "maxdd_pct": 24.68
+          },
+          "2023": {
+            "ret_pct": 48.94,
+            "maxdd_pct": 18.83
+          },
+          "2024": {
+            "ret_pct": 55.5,
+            "maxdd_pct": 18.97
+          },
+          "2025": {
+            "ret_pct": 41.64,
+            "maxdd_pct": 20.52
+          },
+          "2026": {
+            "ret_pct": 20.19,
+            "maxdd_pct": 23.74
+          }
+        },
+        "trades": 1000,
+        "win_rate_pct": 41.6,
+        "pf": 1.29,
+        "trips": 0,
+        "funding_paid_usd": 2638.73,
+        "lookahead_violations": 0
+      }
+    },
+    {
+      "name": "P7_ALL10_3SLOT（10币3仓）",
+      "main_20bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 517.1,
+        "cagr_pct": 35.98,
+        "maxdd_pct": 27.64,
+        "calmar": 1.3,
+        "sharpe": 1.07,
+        "sortino": 1.16,
+        "ulcer": 14.44,
+        "maxuw_bars": 542,
+        "maxuw_months": 17.8,
+        "yearly": {
+          "2021": {
+            "ret_pct": 41.14,
+            "maxdd_pct": 20.22
+          },
+          "2022": {
+            "ret_pct": 8.76,
+            "maxdd_pct": 24.12
+          },
+          "2023": {
+            "ret_pct": 41.55,
+            "maxdd_pct": 23.22
+          },
+          "2024": {
+            "ret_pct": 29.99,
+            "maxdd_pct": 23.35
+          },
+          "2025": {
+            "ret_pct": 78.77,
+            "maxdd_pct": 19.83
+          },
+          "2026": {
+            "ret_pct": 22.21,
+            "maxdd_pct": 23.97
+          }
+        },
+        "trades": 1102,
+        "win_rate_pct": 41.9,
+        "pf": 1.31,
+        "trips": 0,
+        "funding_paid_usd": 2973.61,
+        "lookahead_violations": 0
+      },
+      "main_40bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 282.43,
+        "cagr_pct": 25.42,
+        "maxdd_pct": 30.51,
+        "calmar": 0.83,
+        "sharpe": 0.86,
+        "sortino": 0.9,
+        "ulcer": 16.69,
+        "maxuw_bars": 608,
+        "maxuw_months": 20.0,
+        "yearly": {
+          "2021": {
+            "ret_pct": 35.72,
+            "maxdd_pct": 21.43
+          },
+          "2022": {
+            "ret_pct": 5.76,
+            "maxdd_pct": 25.3
+          },
+          "2023": {
+            "ret_pct": 13.89,
+            "maxdd_pct": 24.47
+          },
+          "2024": {
+            "ret_pct": 22.42,
+            "maxdd_pct": 25.32
+          },
+          "2025": {
+            "ret_pct": 69.34,
+            "maxdd_pct": 20.08
+          },
+          "2026": {
+            "ret_pct": 12.85,
+            "maxdd_pct": 25.7
+          }
+        },
+        "trades": 1102,
+        "win_rate_pct": 41.5,
+        "pf": 1.23,
+        "trips": 0,
+        "funding_paid_usd": 2361.85,
+        "lookahead_violations": 0
+      },
+      "oos18_20bp": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 568.65,
+        "cagr_pct": 88.37,
+        "maxdd_pct": 20.08,
+        "calmar": 4.4,
+        "sharpe": 1.75,
+        "sortino": 2.05,
+        "ulcer": 8.51,
+        "maxuw_bars": 155,
+        "maxuw_months": 5.1,
+        "yearly": {
+          "2018": {
+            "ret_pct": 63.03,
+            "maxdd_pct": 15.45
+          },
+          "2019": {
+            "ret_pct": 48.73,
+            "maxdd_pct": 20.08
+          },
+          "2020": {
+            "ret_pct": 175.76,
+            "maxdd_pct": 14.42
+          }
+        },
+        "trades": 505,
+        "win_rate_pct": 43.2,
+        "pf": 1.67,
+        "trips": 0,
+        "funding_paid_usd": 1451.7,
+        "lookahead_violations": 0
+      }
+    },
+    {
+      "name": "P8_ALL10_4SLOT（10币4仓）",
+      "main_20bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 470.96,
+        "cagr_pct": 34.2,
+        "maxdd_pct": 27.76,
+        "calmar": 1.23,
+        "sharpe": 1.04,
+        "sortino": 1.12,
+        "ulcer": 14.84,
+        "maxuw_bars": 542,
+        "maxuw_months": 17.8,
+        "yearly": {
+          "2021": {
+            "ret_pct": 36.23,
+            "maxdd_pct": 21.66
+          },
+          "2022": {
+            "ret_pct": 9.63,
+            "maxdd_pct": 23.85
+          },
+          "2023": {
+            "ret_pct": 38.37,
+            "maxdd_pct": 22.97
+          },
+          "2024": {
+            "ret_pct": 31.89,
+            "maxdd_pct": 21.63
+          },
+          "2025": {
+            "ret_pct": 75.68,
+            "maxdd_pct": 19.54
+          },
+          "2026": {
+            "ret_pct": 19.24,
+            "maxdd_pct": 25.37
+          }
+        },
+        "trades": 1140,
+        "win_rate_pct": 41.4,
+        "pf": 1.28,
+        "trips": 0,
+        "funding_paid_usd": 2888.43,
+        "lookahead_violations": 0
+      },
+      "main_40bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 166.87,
+        "cagr_pct": 18.03,
+        "maxdd_pct": 30.54,
+        "calmar": 0.59,
+        "sharpe": 0.69,
+        "sortino": 0.72,
+        "ulcer": 18.16,
+        "maxuw_bars": 610,
+        "maxuw_months": 20.0,
+        "yearly": {
+          "2021": {
+            "ret_pct": 30.77,
+            "maxdd_pct": 22.97
+          },
+          "2022": {
+            "ret_pct": 4.84,
+            "maxdd_pct": 25.06
+          },
+          "2023": {
+            "ret_pct": 9.81,
+            "maxdd_pct": 24.05
+          },
+          "2024": {
+            "ret_pct": 22.7,
+            "maxdd_pct": 24.62
+          },
+          "2025": {
+            "ret_pct": 50.41,
+            "maxdd_pct": 20.32
+          },
+          "2026": {
+            "ret_pct": -3.95,
+            "maxdd_pct": 25.34
+          }
+        },
+        "trades": 1140,
+        "win_rate_pct": 41.0,
+        "pf": 1.15,
+        "trips": 0,
+        "funding_paid_usd": 2138.47,
+        "lookahead_violations": 0
+      },
+      "oos18_20bp": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 547.9,
+        "cagr_pct": 86.4,
+        "maxdd_pct": 19.06,
+        "calmar": 4.53,
+        "sharpe": 1.73,
+        "sortino": 2.03,
+        "ulcer": 8.36,
+        "maxuw_bars": 150,
+        "maxuw_months": 4.9,
+        "yearly": {
+          "2018": {
+            "ret_pct": 64.03,
+            "maxdd_pct": 15.45
+          },
+          "2019": {
+            "ret_pct": 52.78,
+            "maxdd_pct": 19.06
+          },
+          "2020": {
+            "ret_pct": 158.53,
+            "maxdd_pct": 14.07
+          }
+        },
+        "trades": 520,
+        "win_rate_pct": 43.3,
+        "pf": 1.6,
+        "trips": 0,
+        "funding_paid_usd": 1386.57,
+        "lookahead_violations": 0
+      }
+    },
+    {
+      "name": "P9_PIT_TOP6（季度动态前6）",
+      "main_20bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 199.99,
+        "cagr_pct": 20.38,
+        "maxdd_pct": 27.36,
+        "calmar": 0.74,
+        "sharpe": 0.77,
+        "sortino": 0.76,
+        "ulcer": 14.19,
+        "maxuw_bars": 609,
+        "maxuw_months": 20.0,
+        "yearly": {
+          "2021": {
+            "ret_pct": -5.4,
+            "maxdd_pct": 24.5
+          },
+          "2022": {
+            "ret_pct": 11.71,
+            "maxdd_pct": 20.93
+          },
+          "2023": {
+            "ret_pct": 48.6,
+            "maxdd_pct": 20.38
+          },
+          "2024": {
+            "ret_pct": 11.45,
+            "maxdd_pct": 21.31
+          },
+          "2025": {
+            "ret_pct": 26.5,
+            "maxdd_pct": 18.44
+          },
+          "2026": {
+            "ret_pct": 35.48,
+            "maxdd_pct": 27.36
+          }
+        },
+        "trades": 869,
+        "win_rate_pct": 41.7,
+        "pf": 1.24,
+        "trips": 0,
+        "funding_paid_usd": 1985.76,
+        "lookahead_violations": 0
+      },
+      "main_40bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 89.16,
+        "cagr_pct": 11.36,
+        "maxdd_pct": 28.53,
+        "calmar": 0.4,
+        "sharpe": 0.52,
+        "sortino": 0.5,
+        "ulcer": 16.34,
+        "maxuw_bars": 625,
+        "maxuw_months": 20.5,
+        "yearly": {
+          "2021": {
+            "ret_pct": -8.84,
+            "maxdd_pct": 25.92
+          },
+          "2022": {
+            "ret_pct": 9.33,
+            "maxdd_pct": 21.76
+          },
+          "2023": {
+            "ret_pct": 30.75,
+            "maxdd_pct": 23.52
+          },
+          "2024": {
+            "ret_pct": 6.14,
+            "maxdd_pct": 22.49
+          },
+          "2025": {
+            "ret_pct": 18.16,
+            "maxdd_pct": 17.49
+          },
+          "2026": {
+            "ret_pct": 15.74,
+            "maxdd_pct": 26.85
+          }
+        },
+        "trades": 869,
+        "win_rate_pct": 40.7,
+        "pf": 1.13,
+        "trips": 0,
+        "funding_paid_usd": 1738.57,
+        "lookahead_violations": 0
+      },
+      "oos18_20bp": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 909.72,
+        "cagr_pct": 116.1,
+        "maxdd_pct": 18.29,
+        "calmar": 6.35,
+        "sharpe": 2.06,
+        "sortino": 2.52,
+        "ulcer": 7.15,
+        "maxuw_bars": 111,
+        "maxuw_months": 3.6,
+        "yearly": {
+          "2018": {
+            "ret_pct": 72.77,
+            "maxdd_pct": 13.51
+          },
+          "2019": {
+            "ret_pct": 95.85,
+            "maxdd_pct": 18.29
+          },
+          "2020": {
+            "ret_pct": 198.41,
+            "maxdd_pct": 15.13
+          }
+        },
+        "trades": 402,
+        "win_rate_pct": 44.5,
+        "pf": 2.18,
+        "trips": 0,
+        "funding_paid_usd": 1683.21,
+        "lookahead_violations": 0
+      }
+    }
+  ],
+  "exp2_new_factors": [
+    {
+      "name": "F0_BASE（现网方案2）",
+      "main_20bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 704.31,
+        "cagr_pct": 42.2,
+        "maxdd_pct": 23.82,
+        "calmar": 1.77,
+        "sharpe": 1.24,
+        "sortino": 1.33,
+        "ulcer": 12.18,
+        "maxuw_bars": 449,
+        "maxuw_months": 14.8,
+        "yearly": {
+          "2021": {
+            "ret_pct": 11.59,
+            "maxdd_pct": 22.76
+          },
+          "2022": {
+            "ret_pct": 17.67,
+            "maxdd_pct": 23.3
+          },
+          "2023": {
+            "ret_pct": 71.66,
+            "maxdd_pct": 17.66
+          },
+          "2024": {
+            "ret_pct": 69.9,
+            "maxdd_pct": 15.43
+          },
+          "2025": {
+            "ret_pct": 41.54,
+            "maxdd_pct": 17.12
+          },
+          "2026": {
+            "ret_pct": 48.4,
+            "maxdd_pct": 23.82
+          }
+        },
+        "trades": 862,
+        "win_rate_pct": 42.2,
+        "pf": 1.44,
+        "trips": 0,
+        "funding_paid_usd": 3558.79,
+        "lookahead_violations": 0
+      },
+      "main_40bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 400.6,
+        "cagr_pct": 31.26,
+        "maxdd_pct": 25.79,
+        "calmar": 1.21,
+        "sharpe": 1.01,
+        "sortino": 1.04,
+        "ulcer": 13.49,
+        "maxuw_bars": 500,
+        "maxuw_months": 16.4,
+        "yearly": {
+          "2021": {
+            "ret_pct": 7.7,
+            "maxdd_pct": 23.87
+          },
+          "2022": {
+            "ret_pct": 8.54,
+            "maxdd_pct": 24.14
+          },
+          "2023": {
+            "ret_pct": 58.65,
+            "maxdd_pct": 18.62
+          },
+          "2024": {
+            "ret_pct": 46.79,
+            "maxdd_pct": 16.99
+          },
+          "2025": {
+            "ret_pct": 33.87,
+            "maxdd_pct": 17.28
+          },
+          "2026": {
+            "ret_pct": 37.36,
+            "maxdd_pct": 25.79
+          }
+        },
+        "trades": 862,
+        "win_rate_pct": 41.8,
+        "pf": 1.33,
+        "trips": 0,
+        "funding_paid_usd": 2845.53,
+        "lookahead_violations": 0
+      },
+      "oos18_20bp": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 694.2,
+        "cagr_pct": 99.48,
+        "maxdd_pct": 19.37,
+        "calmar": 5.14,
+        "sharpe": 1.9,
+        "sortino": 2.28,
+        "ulcer": 8.28,
+        "maxuw_bars": 118,
+        "maxuw_months": 3.9,
+        "yearly": {
+          "2018": {
+            "ret_pct": 65.95,
+            "maxdd_pct": 11.8
+          },
+          "2019": {
+            "ret_pct": 41.23,
+            "maxdd_pct": 19.37
+          },
+          "2020": {
+            "ret_pct": 238.86,
+            "maxdd_pct": 15.02
+          }
+        },
+        "trades": 403,
+        "win_rate_pct": 42.2,
+        "pf": 1.99,
+        "trips": 0,
+        "funding_paid_usd": 1660.06,
+        "lookahead_violations": 0
+      }
+    },
+    {
+      "name": "F1_FUND_SCALE_3BP（8H费率>3bp减半）",
+      "main_20bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 737.71,
+        "cagr_pct": 43.18,
+        "maxdd_pct": 23.82,
+        "calmar": 1.81,
+        "sharpe": 1.29,
+        "sortino": 1.4,
+        "ulcer": 11.52,
+        "maxuw_bars": 449,
+        "maxuw_months": 14.8,
+        "yearly": {
+          "2021": {
+            "ret_pct": 7.75,
+            "maxdd_pct": 20.76
+          },
+          "2022": {
+            "ret_pct": 24.95,
+            "maxdd_pct": 22.86
+          },
+          "2023": {
+            "ret_pct": 75.22,
+            "maxdd_pct": 17.66
+          },
+          "2024": {
+            "ret_pct": 70.53,
+            "maxdd_pct": 15.43
+          },
+          "2025": {
+            "ret_pct": 40.33,
+            "maxdd_pct": 17.12
+          },
+          "2026": {
+            "ret_pct": 48.4,
+            "maxdd_pct": 23.82
+          }
+        },
+        "trades": 862,
+        "win_rate_pct": 42.2,
+        "pf": 1.46,
+        "trips": 0,
+        "funding_paid_usd": 3085.63,
+        "lookahead_violations": 0
+      },
+      "main_40bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 450.3,
+        "cagr_pct": 33.37,
+        "maxdd_pct": 25.79,
+        "calmar": 1.29,
+        "sharpe": 1.07,
+        "sortino": 1.13,
+        "ulcer": 12.69,
+        "maxuw_bars": 499,
+        "maxuw_months": 16.4,
+        "yearly": {
+          "2021": {
+            "ret_pct": 4.03,
+            "maxdd_pct": 22.21
+          },
+          "2022": {
+            "ret_pct": 19.19,
+            "maxdd_pct": 23.68
+          },
+          "2023": {
+            "ret_pct": 63.03,
+            "maxdd_pct": 18.81
+          },
+          "2024": {
+            "ret_pct": 47.82,
+            "maxdd_pct": 16.99
+          },
+          "2025": {
+            "ret_pct": 34.08,
+            "maxdd_pct": 17.68
+          },
+          "2026": {
+            "ret_pct": 37.36,
+            "maxdd_pct": 25.79
+          }
+        },
+        "trades": 862,
+        "win_rate_pct": 41.8,
+        "pf": 1.35,
+        "trips": 0,
+        "funding_paid_usd": 2485.32,
+        "lookahead_violations": 0
+      },
+      "oos18_20bp": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 609.77,
+        "cagr_pct": 92.15,
+        "maxdd_pct": 19.37,
+        "calmar": 4.76,
+        "sharpe": 1.85,
+        "sortino": 2.15,
+        "ulcer": 8.21,
+        "maxuw_bars": 133,
+        "maxuw_months": 4.4,
+        "yearly": {
+          "2018": {
+            "ret_pct": 65.95,
+            "maxdd_pct": 11.8
+          },
+          "2019": {
+            "ret_pct": 41.23,
+            "maxdd_pct": 19.37
+          },
+          "2020": {
+            "ret_pct": 202.84,
+            "maxdd_pct": 14.99
+          }
+        },
+        "trades": 403,
+        "win_rate_pct": 42.2,
+        "pf": 1.9,
+        "trips": 0,
+        "funding_paid_usd": 1445.26,
+        "lookahead_violations": 0
+      }
+    },
+    {
+      "name": "F2_FUND_SCALE_5BP（8H费率>5bp减半）",
+      "main_20bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 652.91,
+        "cagr_pct": 40.62,
+        "maxdd_pct": 23.82,
+        "calmar": 1.71,
+        "sharpe": 1.23,
+        "sortino": 1.32,
+        "ulcer": 12.05,
+        "maxuw_bars": 449,
+        "maxuw_months": 14.8,
+        "yearly": {
+          "2021": {
+            "ret_pct": 5.56,
+            "maxdd_pct": 23.19
+          },
+          "2022": {
+            "ret_pct": 17.81,
+            "maxdd_pct": 23.18
+          },
+          "2023": {
+            "ret_pct": 71.44,
+            "maxdd_pct": 17.66
+          },
+          "2024": {
+            "ret_pct": 68.14,
+            "maxdd_pct": 15.43
+          },
+          "2025": {
+            "ret_pct": 41.54,
+            "maxdd_pct": 17.12
+          },
+          "2026": {
+            "ret_pct": 48.4,
+            "maxdd_pct": 23.82
+          }
+        },
+        "trades": 862,
+        "win_rate_pct": 42.2,
+        "pf": 1.44,
+        "trips": 0,
+        "funding_paid_usd": 3069.84,
+        "lookahead_violations": 0
+      },
+      "main_40bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 393.07,
+        "cagr_pct": 30.92,
+        "maxdd_pct": 25.79,
+        "calmar": 1.2,
+        "sharpe": 1.01,
+        "sortino": 1.05,
+        "ulcer": 13.19,
+        "maxuw_bars": 499,
+        "maxuw_months": 16.4,
+        "yearly": {
+          "2021": {
+            "ret_pct": 2.16,
+            "maxdd_pct": 24.33
+          },
+          "2022": {
+            "ret_pct": 12.62,
+            "maxdd_pct": 24.01
+          },
+          "2023": {
+            "ret_pct": 60.4,
+            "maxdd_pct": 18.33
+          },
+          "2024": {
+            "ret_pct": 45.3,
+            "maxdd_pct": 16.99
+          },
+          "2025": {
+            "ret_pct": 33.87,
+            "maxdd_pct": 17.28
+          },
+          "2026": {
+            "ret_pct": 37.36,
+            "maxdd_pct": 25.79
+          }
+        },
+        "trades": 862,
+        "win_rate_pct": 41.8,
+        "pf": 1.33,
+        "trips": 0,
+        "funding_paid_usd": 2514.98,
+        "lookahead_violations": 0
+      },
+      "oos18_20bp": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 694.86,
+        "cagr_pct": 99.54,
+        "maxdd_pct": 19.37,
+        "calmar": 5.14,
+        "sharpe": 1.91,
+        "sortino": 2.27,
+        "ulcer": 8.21,
+        "maxuw_bars": 118,
+        "maxuw_months": 3.9,
+        "yearly": {
+          "2018": {
+            "ret_pct": 65.95,
+            "maxdd_pct": 11.8
+          },
+          "2019": {
+            "ret_pct": 41.23,
+            "maxdd_pct": 19.37
+          },
+          "2020": {
+            "ret_pct": 239.14,
+            "maxdd_pct": 14.99
+          }
+        },
+        "trades": 403,
+        "win_rate_pct": 42.2,
+        "pf": 2.01,
+        "trips": 0,
+        "funding_paid_usd": 1549.23,
+        "lookahead_violations": 0
+      }
+    },
+    {
+      "name": "F3_FUND_BLOCK_5BP（8H费率>5bp拦截）",
+      "main_20bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 622.44,
+        "cagr_pct": 39.64,
+        "maxdd_pct": 23.94,
+        "calmar": 1.66,
+        "sharpe": 1.21,
+        "sortino": 1.29,
+        "ulcer": 12.14,
+        "maxuw_bars": 449,
+        "maxuw_months": 14.8,
+        "yearly": {
+          "2021": {
+            "ret_pct": 1.58,
+            "maxdd_pct": 23.94
+          },
+          "2022": {
+            "ret_pct": 18.19,
+            "maxdd_pct": 23.61
+          },
+          "2023": {
+            "ret_pct": 72.18,
+            "maxdd_pct": 17.66
+          },
+          "2024": {
+            "ret_pct": 66.39,
+            "maxdd_pct": 15.43
+          },
+          "2025": {
+            "ret_pct": 41.54,
+            "maxdd_pct": 17.12
+          },
+          "2026": {
+            "ret_pct": 48.4,
+            "maxdd_pct": 23.82
+          }
+        },
+        "trades": 837,
+        "win_rate_pct": 42.2,
+        "pf": 1.44,
+        "trips": 0,
+        "funding_paid_usd": 2705.3,
+        "lookahead_violations": 0
+      },
+      "main_40bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 358.58,
+        "cagr_pct": 29.33,
+        "maxdd_pct": 25.79,
+        "calmar": 1.14,
+        "sharpe": 0.98,
+        "sortino": 1.0,
+        "ulcer": 13.37,
+        "maxuw_bars": 499,
+        "maxuw_months": 16.4,
+        "yearly": {
+          "2021": {
+            "ret_pct": -1.43,
+            "maxdd_pct": 25.08
+          },
+          "2022": {
+            "ret_pct": 9.03,
+            "maxdd_pct": 24.46
+          },
+          "2023": {
+            "ret_pct": 61.34,
+            "maxdd_pct": 18.33
+          },
+          "2024": {
+            "ret_pct": 43.81,
+            "maxdd_pct": 16.99
+          },
+          "2025": {
+            "ret_pct": 33.87,
+            "maxdd_pct": 17.28
+          },
+          "2026": {
+            "ret_pct": 37.36,
+            "maxdd_pct": 25.79
+          }
+        },
+        "trades": 837,
+        "win_rate_pct": 41.7,
+        "pf": 1.32,
+        "trips": 0,
+        "funding_paid_usd": 2124.39,
+        "lookahead_violations": 0
+      },
+      "oos18_20bp": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 745.73,
+        "cagr_pct": 103.71,
+        "maxdd_pct": 19.37,
+        "calmar": 5.35,
+        "sharpe": 1.95,
+        "sortino": 2.32,
+        "ulcer": 8.25,
+        "maxuw_bars": 118,
+        "maxuw_months": 3.9,
+        "yearly": {
+          "2018": {
+            "ret_pct": 65.95,
+            "maxdd_pct": 11.8
+          },
+          "2019": {
+            "ret_pct": 41.23,
+            "maxdd_pct": 19.37
+          },
+          "2020": {
+            "ret_pct": 260.85,
+            "maxdd_pct": 15.54
+          }
+        },
+        "trades": 400,
+        "win_rate_pct": 42.5,
+        "pf": 2.04,
+        "trips": 0,
+        "funding_paid_usd": 1531.8,
+        "lookahead_violations": 0
+      }
+    },
+    {
+      "name": "F4_SAMEDIR_STEP_85_70（同向1.0/0.85/0.70）",
+      "main_20bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 513.13,
+        "cagr_pct": 35.83,
+        "maxdd_pct": 22.33,
+        "calmar": 1.6,
+        "sharpe": 1.21,
+        "sortino": 1.3,
+        "ulcer": 10.63,
+        "maxuw_bars": 424,
+        "maxuw_months": 13.9,
+        "yearly": {
+          "2021": {
+            "ret_pct": 4.97,
+            "maxdd_pct": 21.33
+          },
+          "2022": {
+            "ret_pct": 17.66,
+            "maxdd_pct": 20.25
+          },
+          "2023": {
+            "ret_pct": 62.34,
+            "maxdd_pct": 16.07
+          },
+          "2024": {
+            "ret_pct": 51.95,
+            "maxdd_pct": 13.1
+          },
+          "2025": {
+            "ret_pct": 49.61,
+            "maxdd_pct": 17.32
+          },
+          "2026": {
+            "ret_pct": 34.51,
+            "maxdd_pct": 22.33
+          }
+        },
+        "trades": 862,
+        "win_rate_pct": 42.2,
+        "pf": 1.43,
+        "trips": 0,
+        "funding_paid_usd": 2709.05,
+        "lookahead_violations": 0
+      },
+      "main_40bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 276.41,
+        "cagr_pct": 25.09,
+        "maxdd_pct": 23.31,
+        "calmar": 1.08,
+        "sharpe": 0.94,
+        "sortino": 0.98,
+        "ulcer": 12.2,
+        "maxuw_bars": 499,
+        "maxuw_months": 16.4,
+        "yearly": {
+          "2021": {
+            "ret_pct": 2.1,
+            "maxdd_pct": 22.14
+          },
+          "2022": {
+            "ret_pct": 9.1,
+            "maxdd_pct": 22.95
+          },
+          "2023": {
+            "ret_pct": 50.2,
+            "maxdd_pct": 16.83
+          },
+          "2024": {
+            "ret_pct": 41.53,
+            "maxdd_pct": 14.24
+          },
+          "2025": {
+            "ret_pct": 27.54,
+            "maxdd_pct": 16.88
+          },
+          "2026": {
+            "ret_pct": 24.64,
+            "maxdd_pct": 23.02
+          }
+        },
+        "trades": 862,
+        "win_rate_pct": 41.8,
+        "pf": 1.29,
+        "trips": 0,
+        "funding_paid_usd": 2189.24,
+        "lookahead_violations": 0
+      },
+      "oos18_20bp": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 527.49,
+        "cagr_pct": 84.42,
+        "maxdd_pct": 17.38,
+        "calmar": 4.86,
+        "sharpe": 1.91,
+        "sortino": 2.26,
+        "ulcer": 7.02,
+        "maxuw_bars": 118,
+        "maxuw_months": 3.9,
+        "yearly": {
+          "2018": {
+            "ret_pct": 56.75,
+            "maxdd_pct": 9.99
+          },
+          "2019": {
+            "ret_pct": 39.58,
+            "maxdd_pct": 17.38
+          },
+          "2020": {
+            "ret_pct": 186.8,
+            "maxdd_pct": 14.47
+          }
+        },
+        "trades": 403,
+        "win_rate_pct": 42.2,
+        "pf": 1.95,
+        "trips": 0,
+        "funding_paid_usd": 1190.07,
+        "lookahead_violations": 0
+      }
+    },
+    {
+      "name": "F5_SAMEDIR_STEP_75_50（同向1.0/0.75/0.50）",
+      "main_20bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 396.19,
+        "cagr_pct": 31.06,
+        "maxdd_pct": 20.3,
+        "calmar": 1.53,
+        "sharpe": 1.18,
+        "sortino": 1.25,
+        "ulcer": 9.29,
+        "maxuw_bars": 424,
+        "maxuw_months": 13.9,
+        "yearly": {
+          "2021": {
+            "ret_pct": 0.68,
+            "maxdd_pct": 20.3
+          },
+          "2022": {
+            "ret_pct": 19.62,
+            "maxdd_pct": 19.11
+          },
+          "2023": {
+            "ret_pct": 50.96,
+            "maxdd_pct": 14.76
+          },
+          "2024": {
+            "ret_pct": 40.33,
+            "maxdd_pct": 11.55
+          },
+          "2025": {
+            "ret_pct": 54.58,
+            "maxdd_pct": 16.2
+          },
+          "2026": {
+            "ret_pct": 25.81,
+            "maxdd_pct": 20.24
+          }
+        },
+        "trades": 862,
+        "win_rate_pct": 42.2,
+        "pf": 1.41,
+        "trips": 0,
+        "funding_paid_usd": 2152.5,
+        "lookahead_violations": 0
+      },
+      "main_40bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 263.09,
+        "cagr_pct": 24.33,
+        "maxdd_pct": 21.69,
+        "calmar": 1.12,
+        "sharpe": 0.97,
+        "sortino": 1.01,
+        "ulcer": 10.49,
+        "maxuw_bars": 499,
+        "maxuw_months": 16.4,
+        "yearly": {
+          "2021": {
+            "ret_pct": -1.63,
+            "maxdd_pct": 20.95
+          },
+          "2022": {
+            "ret_pct": 12.38,
+            "maxdd_pct": 20.26
+          },
+          "2023": {
+            "ret_pct": 42.81,
+            "maxdd_pct": 15.49
+          },
+          "2024": {
+            "ret_pct": 31.81,
+            "maxdd_pct": 12.58
+          },
+          "2025": {
+            "ret_pct": 45.07,
+            "maxdd_pct": 17.36
+          },
+          "2026": {
+            "ret_pct": 20.28,
+            "maxdd_pct": 21.69
+          }
+        },
+        "trades": 862,
+        "win_rate_pct": 41.8,
+        "pf": 1.31,
+        "trips": 0,
+        "funding_paid_usd": 1904.86,
+        "lookahead_violations": 0
+      },
+      "oos18_20bp": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 407.24,
+        "cagr_pct": 71.8,
+        "maxdd_pct": 16.6,
+        "calmar": 4.33,
+        "sharpe": 1.88,
+        "sortino": 2.21,
+        "ulcer": 6.45,
+        "maxuw_bars": 148,
+        "maxuw_months": 4.9,
+        "yearly": {
+          "2018": {
+            "ret_pct": 50.64,
+            "maxdd_pct": 8.77
+          },
+          "2019": {
+            "ret_pct": 32.96,
+            "maxdd_pct": 16.6
+          },
+          "2020": {
+            "ret_pct": 153.26,
+            "maxdd_pct": 13.54
+          }
+        },
+        "trades": 403,
+        "win_rate_pct": 42.2,
+        "pf": 1.9,
+        "trips": 0,
+        "funding_paid_usd": 869.38,
+        "lookahead_violations": 0
+      }
+    },
+    {
+      "name": "F6_SAMEDIR_MAX2（同向最多2仓）",
+      "main_20bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 385.24,
+        "cagr_pct": 30.57,
+        "maxdd_pct": 21.28,
+        "calmar": 1.44,
+        "sharpe": 1.12,
+        "sortino": 1.18,
+        "ulcer": 9.66,
+        "maxuw_bars": 279,
+        "maxuw_months": 9.2,
+        "yearly": {
+          "2021": {
+            "ret_pct": -0.75,
+            "maxdd_pct": 20.57
+          },
+          "2022": {
+            "ret_pct": 12.37,
+            "maxdd_pct": 17.96
+          },
+          "2023": {
+            "ret_pct": 59.67,
+            "maxdd_pct": 15.88
+          },
+          "2024": {
+            "ret_pct": 36.12,
+            "maxdd_pct": 12.56
+          },
+          "2025": {
+            "ret_pct": 46.55,
+            "maxdd_pct": 16.32
+          },
+          "2026": {
+            "ret_pct": 36.61,
+            "maxdd_pct": 18.94
+          }
+        },
+        "trades": 696,
+        "win_rate_pct": 41.5,
+        "pf": 1.4,
+        "trips": 0,
+        "funding_paid_usd": 2240.75,
+        "lookahead_violations": 0
+      },
+      "main_40bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 213.43,
+        "cagr_pct": 21.28,
+        "maxdd_pct": 22.99,
+        "calmar": 0.93,
+        "sharpe": 0.87,
+        "sortino": 0.88,
+        "ulcer": 11.33,
+        "maxuw_bars": 512,
+        "maxuw_months": 16.8,
+        "yearly": {
+          "2021": {
+            "ret_pct": -3.07,
+            "maxdd_pct": 21.23
+          },
+          "2022": {
+            "ret_pct": 6.65,
+            "maxdd_pct": 19.72
+          },
+          "2023": {
+            "ret_pct": 47.17,
+            "maxdd_pct": 17.61
+          },
+          "2024": {
+            "ret_pct": 26.91,
+            "maxdd_pct": 14.67
+          },
+          "2025": {
+            "ret_pct": 40.23,
+            "maxdd_pct": 15.66
+          },
+          "2026": {
+            "ret_pct": 15.77,
+            "maxdd_pct": 21.25
+          }
+        },
+        "trades": 696,
+        "win_rate_pct": 41.1,
+        "pf": 1.27,
+        "trips": 0,
+        "funding_paid_usd": 1930.42,
+        "lookahead_violations": 0
+      },
+      "oos18_20bp": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 377.14,
+        "cagr_pct": 68.33,
+        "maxdd_pct": 14.95,
+        "calmar": 4.57,
+        "sharpe": 1.78,
+        "sortino": 1.99,
+        "ulcer": 6.03,
+        "maxuw_bars": 136,
+        "maxuw_months": 4.5,
+        "yearly": {
+          "2018": {
+            "ret_pct": 36.75,
+            "maxdd_pct": 8.55
+          },
+          "2019": {
+            "ret_pct": 65.72,
+            "maxdd_pct": 14.95
+          },
+          "2020": {
+            "ret_pct": 110.56,
+            "maxdd_pct": 12.63
+          }
+        },
+        "trades": 333,
+        "win_rate_pct": 41.7,
+        "pf": 1.8,
+        "trips": 0,
+        "funding_paid_usd": 1024.81,
+        "lookahead_violations": 0
+      }
+    },
+    {
+      "name": "F7_COOLDOWN_6BAR（连亏冷静24H）",
+      "main_20bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 703.99,
+        "cagr_pct": 42.19,
+        "maxdd_pct": 23.91,
+        "calmar": 1.76,
+        "sharpe": 1.25,
+        "sortino": 1.35,
+        "ulcer": 11.9,
+        "maxuw_bars": 439,
+        "maxuw_months": 14.4,
+        "yearly": {
+          "2021": {
+            "ret_pct": 11.15,
+            "maxdd_pct": 23.39
+          },
+          "2022": {
+            "ret_pct": 12.34,
+            "maxdd_pct": 22.61
+          },
+          "2023": {
+            "ret_pct": 72.67,
+            "maxdd_pct": 15.68
+          },
+          "2024": {
+            "ret_pct": 68.81,
+            "maxdd_pct": 15.43
+          },
+          "2025": {
+            "ret_pct": 49.62,
+            "maxdd_pct": 19.3
+          },
+          "2026": {
+            "ret_pct": 47.63,
+            "maxdd_pct": 22.7
+          }
+        },
+        "trades": 822,
+        "win_rate_pct": 42.0,
+        "pf": 1.46,
+        "trips": 0,
+        "funding_paid_usd": 3429.33,
+        "lookahead_violations": 0
+      },
+      "main_40bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 425.63,
+        "cagr_pct": 32.34,
+        "maxdd_pct": 25.47,
+        "calmar": 1.27,
+        "sharpe": 1.04,
+        "sortino": 1.09,
+        "ulcer": 13.14,
+        "maxuw_bars": 499,
+        "maxuw_months": 16.4,
+        "yearly": {
+          "2021": {
+            "ret_pct": 6.85,
+            "maxdd_pct": 24.91
+          },
+          "2022": {
+            "ret_pct": 10.02,
+            "maxdd_pct": 23.65
+          },
+          "2023": {
+            "ret_pct": 58.93,
+            "maxdd_pct": 16.21
+          },
+          "2024": {
+            "ret_pct": 46.11,
+            "maxdd_pct": 16.99
+          },
+          "2025": {
+            "ret_pct": 36.33,
+            "maxdd_pct": 18.16
+          },
+          "2026": {
+            "ret_pct": 41.24,
+            "maxdd_pct": 22.98
+          }
+        },
+        "trades": 822,
+        "win_rate_pct": 41.5,
+        "pf": 1.35,
+        "trips": 0,
+        "funding_paid_usd": 2834.71,
+        "lookahead_violations": 0
+      },
+      "oos18_20bp": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 671.92,
+        "cagr_pct": 97.6,
+        "maxdd_pct": 21.56,
+        "calmar": 4.53,
+        "sharpe": 1.9,
+        "sortino": 2.25,
+        "ulcer": 8.65,
+        "maxuw_bars": 124,
+        "maxuw_months": 4.1,
+        "yearly": {
+          "2018": {
+            "ret_pct": 70.34,
+            "maxdd_pct": 12.45
+          },
+          "2019": {
+            "ret_pct": 34.17,
+            "maxdd_pct": 21.56
+          },
+          "2020": {
+            "ret_pct": 237.77,
+            "maxdd_pct": 13.51
+          }
+        },
+        "trades": 384,
+        "win_rate_pct": 41.7,
+        "pf": 2.02,
+        "trips": 0,
+        "funding_paid_usd": 1730.58,
+        "lookahead_violations": 0
+      }
+    },
+    {
+      "name": "F8_COOLDOWN_8BAR（连亏冷静32H）",
+      "main_20bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 700.25,
+        "cagr_pct": 42.08,
+        "maxdd_pct": 24.03,
+        "calmar": 1.75,
+        "sharpe": 1.26,
+        "sortino": 1.35,
+        "ulcer": 12.03,
+        "maxuw_bars": 449,
+        "maxuw_months": 14.8,
+        "yearly": {
+          "2021": {
+            "ret_pct": 11.71,
+            "maxdd_pct": 22.9
+          },
+          "2022": {
+            "ret_pct": 10.14,
+            "maxdd_pct": 24.03
+          },
+          "2023": {
+            "ret_pct": 69.92,
+            "maxdd_pct": 13.96
+          },
+          "2024": {
+            "ret_pct": 80.07,
+            "maxdd_pct": 15.43
+          },
+          "2025": {
+            "ret_pct": 43.86,
+            "maxdd_pct": 19.3
+          },
+          "2026": {
+            "ret_pct": 47.76,
+            "maxdd_pct": 22.27
+          }
+        },
+        "trades": 803,
+        "win_rate_pct": 41.8,
+        "pf": 1.46,
+        "trips": 0,
+        "funding_paid_usd": 3393.01,
+        "lookahead_violations": 0
+      },
+      "main_40bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 422.61,
+        "cagr_pct": 32.21,
+        "maxdd_pct": 25.0,
+        "calmar": 1.29,
+        "sharpe": 1.04,
+        "sortino": 1.09,
+        "ulcer": 13.15,
+        "maxuw_bars": 499,
+        "maxuw_months": 16.4,
+        "yearly": {
+          "2021": {
+            "ret_pct": 7.4,
+            "maxdd_pct": 24.43
+          },
+          "2022": {
+            "ret_pct": 8.25,
+            "maxdd_pct": 24.33
+          },
+          "2023": {
+            "ret_pct": 56.32,
+            "maxdd_pct": 15.5
+          },
+          "2024": {
+            "ret_pct": 56.27,
+            "maxdd_pct": 16.99
+          },
+          "2025": {
+            "ret_pct": 30.29,
+            "maxdd_pct": 18.16
+          },
+          "2026": {
+            "ret_pct": 41.23,
+            "maxdd_pct": 22.98
+          }
+        },
+        "trades": 802,
+        "win_rate_pct": 41.3,
+        "pf": 1.35,
+        "trips": 0,
+        "funding_paid_usd": 2814.74,
+        "lookahead_violations": 0
+      },
+      "oos18_20bp": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 713.96,
+        "cagr_pct": 101.12,
+        "maxdd_pct": 20.62,
+        "calmar": 4.9,
+        "sharpe": 1.94,
+        "sortino": 2.29,
+        "ulcer": 8.31,
+        "maxuw_bars": 124,
+        "maxuw_months": 4.1,
+        "yearly": {
+          "2018": {
+            "ret_pct": 75.62,
+            "maxdd_pct": 12.45
+          },
+          "2019": {
+            "ret_pct": 35.97,
+            "maxdd_pct": 20.62
+          },
+          "2020": {
+            "ret_pct": 240.86,
+            "maxdd_pct": 13.51
+          }
+        },
+        "trades": 377,
+        "win_rate_pct": 42.2,
+        "pf": 2.06,
+        "trips": 0,
+        "funding_paid_usd": 1837.16,
+        "lookahead_violations": 0
+      }
+    },
+    {
+      "name": "F9_BTC_LOWVOL_15（BTC日波<1.5%缩0.7×）",
+      "main_20bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 704.31,
+        "cagr_pct": 42.2,
+        "maxdd_pct": 23.82,
+        "calmar": 1.77,
+        "sharpe": 1.24,
+        "sortino": 1.33,
+        "ulcer": 12.18,
+        "maxuw_bars": 449,
+        "maxuw_months": 14.8,
+        "yearly": {
+          "2021": {
+            "ret_pct": 11.59,
+            "maxdd_pct": 22.76
+          },
+          "2022": {
+            "ret_pct": 17.67,
+            "maxdd_pct": 23.3
+          },
+          "2023": {
+            "ret_pct": 71.66,
+            "maxdd_pct": 17.66
+          },
+          "2024": {
+            "ret_pct": 69.9,
+            "maxdd_pct": 15.43
+          },
+          "2025": {
+            "ret_pct": 41.54,
+            "maxdd_pct": 17.12
+          },
+          "2026": {
+            "ret_pct": 48.4,
+            "maxdd_pct": 23.82
+          }
+        },
+        "trades": 862,
+        "win_rate_pct": 42.2,
+        "pf": 1.44,
+        "trips": 0,
+        "funding_paid_usd": 3558.79,
+        "lookahead_violations": 0
+      },
+      "main_40bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 400.6,
+        "cagr_pct": 31.26,
+        "maxdd_pct": 25.79,
+        "calmar": 1.21,
+        "sharpe": 1.01,
+        "sortino": 1.04,
+        "ulcer": 13.49,
+        "maxuw_bars": 500,
+        "maxuw_months": 16.4,
+        "yearly": {
+          "2021": {
+            "ret_pct": 7.7,
+            "maxdd_pct": 23.87
+          },
+          "2022": {
+            "ret_pct": 8.54,
+            "maxdd_pct": 24.14
+          },
+          "2023": {
+            "ret_pct": 58.65,
+            "maxdd_pct": 18.62
+          },
+          "2024": {
+            "ret_pct": 46.79,
+            "maxdd_pct": 16.99
+          },
+          "2025": {
+            "ret_pct": 33.87,
+            "maxdd_pct": 17.28
+          },
+          "2026": {
+            "ret_pct": 37.36,
+            "maxdd_pct": 25.79
+          }
+        },
+        "trades": 862,
+        "win_rate_pct": 41.8,
+        "pf": 1.33,
+        "trips": 0,
+        "funding_paid_usd": 2845.53,
+        "lookahead_violations": 0
+      },
+      "oos18_20bp": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 694.2,
+        "cagr_pct": 99.48,
+        "maxdd_pct": 19.37,
+        "calmar": 5.14,
+        "sharpe": 1.9,
+        "sortino": 2.28,
+        "ulcer": 8.28,
+        "maxuw_bars": 118,
+        "maxuw_months": 3.9,
+        "yearly": {
+          "2018": {
+            "ret_pct": 65.95,
+            "maxdd_pct": 11.8
+          },
+          "2019": {
+            "ret_pct": 41.23,
+            "maxdd_pct": 19.37
+          },
+          "2020": {
+            "ret_pct": 238.86,
+            "maxdd_pct": 15.02
+          }
+        },
+        "trades": 403,
+        "win_rate_pct": 42.2,
+        "pf": 1.99,
+        "trips": 0,
+        "funding_paid_usd": 1660.06,
+        "lookahead_violations": 0
+      }
+    },
+    {
+      "name": "F10_BTC_LOWVOL_20（BTC日波<2.0%缩0.7×）",
+      "main_20bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 626.42,
+        "cagr_pct": 39.77,
+        "maxdd_pct": 25.87,
+        "calmar": 1.54,
+        "sharpe": 1.22,
+        "sortino": 1.28,
+        "ulcer": 12.76,
+        "maxuw_bars": 500,
+        "maxuw_months": 16.4,
+        "yearly": {
+          "2021": {
+            "ret_pct": 11.59,
+            "maxdd_pct": 22.76
+          },
+          "2022": {
+            "ret_pct": 17.67,
+            "maxdd_pct": 23.3
+          },
+          "2023": {
+            "ret_pct": 59.19,
+            "maxdd_pct": 16.38
+          },
+          "2024": {
+            "ret_pct": 69.9,
+            "maxdd_pct": 15.43
+          },
+          "2025": {
+            "ret_pct": 42.2,
+            "maxdd_pct": 17.12
+          },
+          "2026": {
+            "ret_pct": 43.84,
+            "maxdd_pct": 23.82
+          }
+        },
+        "trades": 862,
+        "win_rate_pct": 42.2,
+        "pf": 1.43,
+        "trips": 0,
+        "funding_paid_usd": 3329.18,
+        "lookahead_violations": 0
+      },
+      "main_40bp": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 304.42,
+        "cagr_pct": 26.61,
+        "maxdd_pct": 27.92,
+        "calmar": 0.95,
+        "sharpe": 0.92,
+        "sortino": 0.94,
+        "ulcer": 14.64,
+        "maxuw_bars": 552,
+        "maxuw_months": 18.1,
+        "yearly": {
+          "2021": {
+            "ret_pct": 7.7,
+            "maxdd_pct": 23.87
+          },
+          "2022": {
+            "ret_pct": 8.54,
+            "maxdd_pct": 24.14
+          },
+          "2023": {
+            "ret_pct": 31.77,
+            "maxdd_pct": 17.35
+          },
+          "2024": {
+            "ret_pct": 46.79,
+            "maxdd_pct": 16.99
+          },
+          "2025": {
+            "ret_pct": 34.53,
+            "maxdd_pct": 17.28
+          },
+          "2026": {
+            "ret_pct": 32.94,
+            "maxdd_pct": 25.79
+          }
+        },
+        "trades": 862,
+        "win_rate_pct": 41.8,
+        "pf": 1.29,
+        "trips": 0,
+        "funding_paid_usd": 2514.1,
+        "lookahead_violations": 0
+      },
+      "oos18_20bp": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 633.01,
+        "cagr_pct": 94.22,
+        "maxdd_pct": 19.37,
+        "calmar": 4.87,
+        "sharpe": 1.86,
+        "sortino": 2.19,
+        "ulcer": 8.28,
+        "maxuw_bars": 118,
+        "maxuw_months": 3.9,
+        "yearly": {
+          "2018": {
+            "ret_pct": 53.17,
+            "maxdd_pct": 11.8
+          },
+          "2019": {
+            "ret_pct": 41.23,
+            "maxdd_pct": 19.37
+          },
+          "2020": {
+            "ret_pct": 238.86,
+            "maxdd_pct": 15.02
+          }
+        },
+        "trades": 403,
+        "win_rate_pct": 42.2,
+        "pf": 1.98,
+        "trips": 0,
+        "funding_paid_usd": 1533.27,
+        "lookahead_violations": 0
+      }
+    }
+  ],
+  "exp3_risk_slippage_matrix": [
+    {
+      "slip_scene": "S0_理想基准（开0+损20bp）",
+      "entry_bp": 0,
+      "sl_bp": 20,
+      "risk_pct": 0.85,
+      "cr_5y": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 381.62,
+        "cagr_pct": 30.4,
+        "maxdd_pct": 16.94,
+        "calmar": 1.8,
+        "sharpe": 1.32,
+        "sortino": 1.48,
+        "ulcer": 7.1,
+        "maxuw_bars": 246,
+        "maxuw_months": 8.1,
+        "yearly": {
+          "2021": {
+            "ret_pct": 5.66,
+            "maxdd_pct": 16.2
+          },
+          "2022": {
+            "ret_pct": 15.85,
+            "maxdd_pct": 15.17
+          },
+          "2023": {
+            "ret_pct": 54.35,
+            "maxdd_pct": 13.1
+          },
+          "2024": {
+            "ret_pct": 40.58,
+            "maxdd_pct": 9.57
+          },
+          "2025": {
+            "ret_pct": 34.68,
+            "maxdd_pct": 12.12
+          },
+          "2026": {
+            "ret_pct": 34.64,
+            "maxdd_pct": 16.94
+          }
+        },
+        "trades": 862,
+        "win_rate_pct": 42.2,
+        "pf": 1.51,
+        "trips": 0,
+        "funding_paid_usd": 1813.55,
+        "lookahead_violations": 0
+      },
+      "cr_oos18": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 292.77,
+        "cagr_pct": 57.76,
+        "maxdd_pct": 11.95,
+        "calmar": 4.83,
+        "sharpe": 1.93,
+        "sortino": 2.29,
+        "ulcer": 4.9,
+        "maxuw_bars": 120,
+        "maxuw_months": 3.9,
+        "yearly": {
+          "2018": {
+            "ret_pct": 38.36,
+            "maxdd_pct": 7.17
+          },
+          "2019": {
+            "ret_pct": 28.45,
+            "maxdd_pct": 11.95
+          },
+          "2020": {
+            "ret_pct": 120.99,
+            "maxdd_pct": 10.08
+          }
+        },
+        "trades": 403,
+        "win_rate_pct": 42.2,
+        "pf": 2.03,
+        "trips": 0,
+        "funding_paid_usd": 607.56,
+        "lookahead_violations": 0
+      },
+      "joint_65_35_5y": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 326.15,
+        "cagr_pct": 27.75,
+        "maxdd_pct": 16.58,
+        "calmar": 1.67,
+        "sharpe": 1.56,
+        "sortino": 1.64,
+        "ulcer": 6.05,
+        "maxuw_bars": 567,
+        "maxuw_months": 18.6,
+        "yearly": {
+          "2021": {
+            "ret_pct": 41.53,
+            "maxdd_pct": 9.19
+          },
+          "2022": {
+            "ret_pct": -1.52,
+            "maxdd_pct": 6.42
+          },
+          "2023": {
+            "ret_pct": 36.3,
+            "maxdd_pct": 8.65
+          },
+          "2024": {
+            "ret_pct": 38.72,
+            "maxdd_pct": 9.29
+          },
+          "2025": {
+            "ret_pct": 14.89,
+            "maxdd_pct": 13.11
+          },
+          "2026": {
+            "ret_pct": 40.76,
+            "maxdd_pct": 10.72
+          }
+        },
+        "rebal_count": 5
+      },
+      "boot_5y": {
+        "med_cagr_pct": 26.6,
+        "p50_dd_pct": 20.59,
+        "p95_dd_pct": 28.94,
+        "trip_40_pct": 0.05
+      }
+    },
+    {
+      "slip_scene": "S0_理想基准（开0+损20bp）",
+      "entry_bp": 0,
+      "sl_bp": 20,
+      "risk_pct": 1.0,
+      "cr_5y": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 432.51,
+        "cagr_pct": 32.63,
+        "maxdd_pct": 19.58,
+        "calmar": 1.67,
+        "sharpe": 1.26,
+        "sortino": 1.38,
+        "ulcer": 9.13,
+        "maxuw_bars": 438,
+        "maxuw_months": 14.4,
+        "yearly": {
+          "2021": {
+            "ret_pct": 6.03,
+            "maxdd_pct": 18.42
+          },
+          "2022": {
+            "ret_pct": 15.06,
+            "maxdd_pct": 17.81
+          },
+          "2023": {
+            "ret_pct": 50.55,
+            "maxdd_pct": 13.92
+          },
+          "2024": {
+            "ret_pct": 48.11,
+            "maxdd_pct": 11.14
+          },
+          "2025": {
+            "ret_pct": 40.87,
+            "maxdd_pct": 14.04
+          },
+          "2026": {
+            "ret_pct": 38.95,
+            "maxdd_pct": 19.58
+          }
+        },
+        "trades": 862,
+        "win_rate_pct": 42.2,
+        "pf": 1.48,
+        "trips": 0,
+        "funding_paid_usd": 2148.72,
+        "lookahead_violations": 0
+      },
+      "cr_oos18": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 387.69,
+        "cagr_pct": 69.56,
+        "maxdd_pct": 13.93,
+        "calmar": 4.99,
+        "sharpe": 1.93,
+        "sortino": 2.3,
+        "ulcer": 5.71,
+        "maxuw_bars": 116,
+        "maxuw_months": 3.8,
+        "yearly": {
+          "2018": {
+            "ret_pct": 45.44,
+            "maxdd_pct": 8.39
+          },
+          "2019": {
+            "ret_pct": 33.8,
+            "maxdd_pct": 13.93
+          },
+          "2020": {
+            "ret_pct": 150.63,
+            "maxdd_pct": 11.65
+          }
+        },
+        "trades": 403,
+        "win_rate_pct": 42.2,
+        "pf": 2.04,
+        "trips": 0,
+        "funding_paid_usd": 843.76,
+        "lookahead_violations": 0
+      },
+      "joint_65_35_5y": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 345.72,
+        "cagr_pct": 28.72,
+        "maxdd_pct": 17.75,
+        "calmar": 1.62,
+        "sharpe": 1.54,
+        "sortino": 1.63,
+        "ulcer": 6.44,
+        "maxuw_bars": 578,
+        "maxuw_months": 19.0,
+        "yearly": {
+          "2021": {
+            "ret_pct": 42.06,
+            "maxdd_pct": 9.89
+          },
+          "2022": {
+            "ret_pct": -1.43,
+            "maxdd_pct": 7.47
+          },
+          "2023": {
+            "ret_pct": 35.05,
+            "maxdd_pct": 8.85
+          },
+          "2024": {
+            "ret_pct": 43.86,
+            "maxdd_pct": 9.45
+          },
+          "2025": {
+            "ret_pct": 14.58,
+            "maxdd_pct": 14.1
+          },
+          "2026": {
+            "ret_pct": 42.99,
+            "maxdd_pct": 10.57
+          }
+        },
+        "rebal_count": 5
+      },
+      "boot_5y": {
+        "med_cagr_pct": 30.86,
+        "p50_dd_pct": 23.17,
+        "p95_dd_pct": 31.42,
+        "trip_40_pct": 0.05
+      }
+    },
+    {
+      "slip_scene": "S0_理想基准（开0+损20bp）",
+      "entry_bp": 0,
+      "sl_bp": 20,
+      "risk_pct": 1.15,
+      "cr_5y": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 497.59,
+        "cagr_pct": 35.24,
+        "maxdd_pct": 21.2,
+        "calmar": 1.66,
+        "sharpe": 1.23,
+        "sortino": 1.33,
+        "ulcer": 10.32,
+        "maxuw_bars": 438,
+        "maxuw_months": 14.4,
+        "yearly": {
+          "2021": {
+            "ret_pct": 7.76,
+            "maxdd_pct": 20.18
+          },
+          "2022": {
+            "ret_pct": 17.27,
+            "maxdd_pct": 19.51
+          },
+          "2023": {
+            "ret_pct": 57.56,
+            "maxdd_pct": 15.12
+          },
+          "2024": {
+            "ret_pct": 55.71,
+            "maxdd_pct": 12.66
+          },
+          "2025": {
+            "ret_pct": 41.66,
+            "maxdd_pct": 15.91
+          },
+          "2026": {
+            "ret_pct": 36.06,
+            "maxdd_pct": 21.2
+          }
+        },
+        "trades": 862,
+        "win_rate_pct": 42.2,
+        "pf": 1.44,
+        "trips": 0,
+        "funding_paid_usd": 2630.79,
+        "lookahead_violations": 0
+      },
+      "cr_oos18": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 501.51,
+        "cagr_pct": 81.84,
+        "maxdd_pct": 15.88,
+        "calmar": 5.15,
+        "sharpe": 1.94,
+        "sortino": 2.31,
+        "ulcer": 6.51,
+        "maxuw_bars": 116,
+        "maxuw_months": 3.8,
+        "yearly": {
+          "2018": {
+            "ret_pct": 52.55,
+            "maxdd_pct": 9.59
+          },
+          "2019": {
+            "ret_pct": 39.22,
+            "maxdd_pct": 15.88
+          },
+          "2020": {
+            "ret_pct": 183.22,
+            "maxdd_pct": 13.17
+          }
+        },
+        "trades": 403,
+        "win_rate_pct": 42.2,
+        "pf": 2.04,
+        "trips": 0,
+        "funding_paid_usd": 1139.57,
+        "lookahead_violations": 0
+      },
+      "joint_65_35_5y": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 363.94,
+        "cagr_pct": 29.6,
+        "maxdd_pct": 18.94,
+        "calmar": 1.56,
+        "sharpe": 1.54,
+        "sortino": 1.63,
+        "ulcer": 6.64,
+        "maxuw_bars": 573,
+        "maxuw_months": 18.8,
+        "yearly": {
+          "2021": {
+            "ret_pct": 42.64,
+            "maxdd_pct": 10.22
+          },
+          "2022": {
+            "ret_pct": -1.09,
+            "maxdd_pct": 8.32
+          },
+          "2023": {
+            "ret_pct": 37.59,
+            "maxdd_pct": 8.75
+          },
+          "2024": {
+            "ret_pct": 46.3,
+            "maxdd_pct": 10.19
+          },
+          "2025": {
+            "ret_pct": 15.53,
+            "maxdd_pct": 15.18
+          },
+          "2026": {
+            "ret_pct": 41.41,
+            "maxdd_pct": 10.76
+          }
+        },
+        "rebal_count": 5
+      },
+      "boot_5y": {
+        "med_cagr_pct": 34.7,
+        "p50_dd_pct": 25.62,
+        "p95_dd_pct": 33.31,
+        "trip_40_pct": 0.2
+      }
+    },
+    {
+      "slip_scene": "S0_理想基准（开0+损20bp）",
+      "entry_bp": 0,
+      "sl_bp": 20,
+      "risk_pct": 1.3,
+      "cr_5y": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 629.26,
+        "cagr_pct": 39.86,
+        "maxdd_pct": 22.98,
+        "calmar": 1.73,
+        "sharpe": 1.25,
+        "sortino": 1.36,
+        "ulcer": 11.52,
+        "maxuw_bars": 449,
+        "maxuw_months": 14.8,
+        "yearly": {
+          "2021": {
+            "ret_pct": 9.73,
+            "maxdd_pct": 21.64
+          },
+          "2022": {
+            "ret_pct": 14.41,
+            "maxdd_pct": 22.33
+          },
+          "2023": {
+            "ret_pct": 65.98,
+            "maxdd_pct": 16.14
+          },
+          "2024": {
+            "ret_pct": 63.36,
+            "maxdd_pct": 14.16
+          },
+          "2025": {
+            "ret_pct": 49.78,
+            "maxdd_pct": 17.58
+          },
+          "2026": {
+            "ret_pct": 43.04,
+            "maxdd_pct": 22.98
+          }
+        },
+        "trades": 862,
+        "win_rate_pct": 42.2,
+        "pf": 1.46,
+        "trips": 0,
+        "funding_paid_usd": 3093.36,
+        "lookahead_violations": 0
+      },
+      "cr_oos18": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 610.61,
+        "cagr_pct": 92.23,
+        "maxdd_pct": 17.9,
+        "calmar": 5.15,
+        "sharpe": 1.92,
+        "sortino": 2.29,
+        "ulcer": 7.4,
+        "maxuw_bars": 116,
+        "maxuw_months": 3.8,
+        "yearly": {
+          "2018": {
+            "ret_pct": 59.71,
+            "maxdd_pct": 10.78
+          },
+          "2019": {
+            "ret_pct": 44.54,
+            "maxdd_pct": 17.9
+          },
+          "2020": {
+            "ret_pct": 207.83,
+            "maxdd_pct": 14.61
+          }
+        },
+        "trades": 403,
+        "win_rate_pct": 42.2,
+        "pf": 2.0,
+        "trips": 0,
+        "funding_paid_usd": 1435.91,
+        "lookahead_violations": 0
+      },
+      "joint_65_35_5y": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 401.98,
+        "cagr_pct": 31.33,
+        "maxdd_pct": 18.99,
+        "calmar": 1.65,
+        "sharpe": 1.57,
+        "sortino": 1.67,
+        "ulcer": 6.68,
+        "maxuw_bars": 573,
+        "maxuw_months": 18.8,
+        "yearly": {
+          "2021": {
+            "ret_pct": 43.44,
+            "maxdd_pct": 9.87
+          },
+          "2022": {
+            "ret_pct": -1.85,
+            "maxdd_pct": 9.43
+          },
+          "2023": {
+            "ret_pct": 40.21,
+            "maxdd_pct": 8.75
+          },
+          "2024": {
+            "ret_pct": 47.78,
+            "maxdd_pct": 10.12
+          },
+          "2025": {
+            "ret_pct": 19.19,
+            "maxdd_pct": 15.07
+          },
+          "2026": {
+            "ret_pct": 44.38,
+            "maxdd_pct": 11.31
+          }
+        },
+        "rebal_count": 6
+      },
+      "boot_5y": {
+        "med_cagr_pct": 37.52,
+        "p50_dd_pct": 27.72,
+        "p95_dd_pct": 35.31,
+        "trip_40_pct": 0.7
+      }
+    },
+    {
+      "slip_scene": "S0_理想基准（开0+损20bp）",
+      "entry_bp": 0,
+      "sl_bp": 20,
+      "risk_pct": 1.43,
+      "cr_5y": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 704.31,
+        "cagr_pct": 42.2,
+        "maxdd_pct": 23.82,
+        "calmar": 1.77,
+        "sharpe": 1.24,
+        "sortino": 1.33,
+        "ulcer": 12.18,
+        "maxuw_bars": 449,
+        "maxuw_months": 14.8,
+        "yearly": {
+          "2021": {
+            "ret_pct": 11.59,
+            "maxdd_pct": 22.76
+          },
+          "2022": {
+            "ret_pct": 17.67,
+            "maxdd_pct": 23.3
+          },
+          "2023": {
+            "ret_pct": 71.66,
+            "maxdd_pct": 17.66
+          },
+          "2024": {
+            "ret_pct": 69.9,
+            "maxdd_pct": 15.43
+          },
+          "2025": {
+            "ret_pct": 41.54,
+            "maxdd_pct": 17.12
+          },
+          "2026": {
+            "ret_pct": 48.4,
+            "maxdd_pct": 23.82
+          }
+        },
+        "trades": 862,
+        "win_rate_pct": 42.2,
+        "pf": 1.44,
+        "trips": 0,
+        "funding_paid_usd": 3558.79,
+        "lookahead_violations": 0
+      },
+      "cr_oos18": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 694.2,
+        "cagr_pct": 99.48,
+        "maxdd_pct": 19.37,
+        "calmar": 5.14,
+        "sharpe": 1.9,
+        "sortino": 2.28,
+        "ulcer": 8.28,
+        "maxuw_bars": 118,
+        "maxuw_months": 3.9,
+        "yearly": {
+          "2018": {
+            "ret_pct": 65.95,
+            "maxdd_pct": 11.8
+          },
+          "2019": {
+            "ret_pct": 41.23,
+            "maxdd_pct": 19.37
+          },
+          "2020": {
+            "ret_pct": 238.86,
+            "maxdd_pct": 15.02
+          }
+        },
+        "trades": 403,
+        "win_rate_pct": 42.2,
+        "pf": 1.99,
+        "trips": 0,
+        "funding_paid_usd": 1660.06,
+        "lookahead_violations": 0
+      },
+      "joint_65_35_5y": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 438.18,
+        "cagr_pct": 32.89,
+        "maxdd_pct": 17.76,
+        "calmar": 1.85,
+        "sharpe": 1.59,
+        "sortino": 1.71,
+        "ulcer": 6.38,
+        "maxuw_bars": 351,
+        "maxuw_months": 11.5,
+        "yearly": {
+          "2021": {
+            "ret_pct": 44.53,
+            "maxdd_pct": 9.71
+          },
+          "2022": {
+            "ret_pct": -1.14,
+            "maxdd_pct": 10.25
+          },
+          "2023": {
+            "ret_pct": 42.86,
+            "maxdd_pct": 8.62
+          },
+          "2024": {
+            "ret_pct": 52.03,
+            "maxdd_pct": 9.97
+          },
+          "2025": {
+            "ret_pct": 18.5,
+            "maxdd_pct": 13.61
+          },
+          "2026": {
+            "ret_pct": 46.34,
+            "maxdd_pct": 11.19
+          }
+        },
+        "rebal_count": 8
+      },
+      "boot_5y": {
+        "med_cagr_pct": 40.51,
+        "p50_dd_pct": 29.61,
+        "p95_dd_pct": 36.9,
+        "trip_40_pct": 1.5
+      }
+    },
+    {
+      "slip_scene": "S0_理想基准（开0+损20bp）",
+      "entry_bp": 0,
+      "sl_bp": 20,
+      "risk_pct": 1.6,
+      "cr_5y": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 795.92,
+        "cagr_pct": 44.81,
+        "maxdd_pct": 26.19,
+        "calmar": 1.71,
+        "sharpe": 1.22,
+        "sortino": 1.3,
+        "ulcer": 13.23,
+        "maxuw_bars": 449,
+        "maxuw_months": 14.8,
+        "yearly": {
+          "2021": {
+            "ret_pct": 12.7,
+            "maxdd_pct": 25.06
+          },
+          "2022": {
+            "ret_pct": 15.43,
+            "maxdd_pct": 24.14
+          },
+          "2023": {
+            "ret_pct": 79.22,
+            "maxdd_pct": 19.28
+          },
+          "2024": {
+            "ret_pct": 65.38,
+            "maxdd_pct": 17.27
+          },
+          "2025": {
+            "ret_pct": 48.67,
+            "maxdd_pct": 18.63
+          },
+          "2026": {
+            "ret_pct": 56.29,
+            "maxdd_pct": 26.19
+          }
+        },
+        "trades": 862,
+        "win_rate_pct": 42.2,
+        "pf": 1.44,
+        "trips": 0,
+        "funding_paid_usd": 3966.04,
+        "lookahead_violations": 0
+      },
+      "cr_oos18": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 830.88,
+        "cagr_pct": 110.33,
+        "maxdd_pct": 20.93,
+        "calmar": 5.27,
+        "sharpe": 1.91,
+        "sortino": 2.29,
+        "ulcer": 9.18,
+        "maxuw_bars": 124,
+        "maxuw_months": 4.1,
+        "yearly": {
+          "2018": {
+            "ret_pct": 74.15,
+            "maxdd_pct": 13.12
+          },
+          "2019": {
+            "ret_pct": 45.85,
+            "maxdd_pct": 20.93
+          },
+          "2020": {
+            "ret_pct": 266.49,
+            "maxdd_pct": 16.45
+          }
+        },
+        "trades": 403,
+        "win_rate_pct": 42.2,
+        "pf": 1.99,
+        "trips": 0,
+        "funding_paid_usd": 2036.09,
+        "lookahead_violations": 0
+      },
+      "joint_65_35_5y": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 479.5,
+        "cagr_pct": 34.56,
+        "maxdd_pct": 18.04,
+        "calmar": 1.92,
+        "sharpe": 1.61,
+        "sortino": 1.73,
+        "ulcer": 6.66,
+        "maxuw_bars": 577,
+        "maxuw_months": 19.0,
+        "yearly": {
+          "2021": {
+            "ret_pct": 44.85,
+            "maxdd_pct": 10.06
+          },
+          "2022": {
+            "ret_pct": -1.79,
+            "maxdd_pct": 10.5
+          },
+          "2023": {
+            "ret_pct": 45.21,
+            "maxdd_pct": 8.6
+          },
+          "2024": {
+            "ret_pct": 50.1,
+            "maxdd_pct": 10.71
+          },
+          "2025": {
+            "ret_pct": 20.78,
+            "maxdd_pct": 13.65
+          },
+          "2026": {
+            "ret_pct": 54.73,
+            "maxdd_pct": 11.04
+          }
+        },
+        "rebal_count": 10
+      },
+      "boot_5y": {
+        "med_cagr_pct": 43.27,
+        "p50_dd_pct": 31.49,
+        "p95_dd_pct": 38.76,
+        "trip_40_pct": 3.2
+      }
+    },
+    {
+      "slip_scene": "S1_实盘常态（开5+损25bp）",
+      "entry_bp": 5,
+      "sl_bp": 25,
+      "risk_pct": 0.85,
+      "cr_5y": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 276.3,
+        "cagr_pct": 25.08,
+        "maxdd_pct": 17.35,
+        "calmar": 1.45,
+        "sharpe": 1.15,
+        "sortino": 1.26,
+        "ulcer": 7.55,
+        "maxuw_bars": 247,
+        "maxuw_months": 8.1,
+        "yearly": {
+          "2021": {
+            "ret_pct": 4.41,
+            "maxdd_pct": 16.58
+          },
+          "2022": {
+            "ret_pct": 13.95,
+            "maxdd_pct": 15.77
+          },
+          "2023": {
+            "ret_pct": 36.33,
+            "maxdd_pct": 15.24
+          },
+          "2024": {
+            "ret_pct": 36.75,
+            "maxdd_pct": 9.85
+          },
+          "2025": {
+            "ret_pct": 29.15,
+            "maxdd_pct": 12.33
+          },
+          "2026": {
+            "ret_pct": 31.37,
+            "maxdd_pct": 17.35
+          }
+        },
+        "trades": 862,
+        "win_rate_pct": 41.4,
+        "pf": 1.42,
+        "trips": 0,
+        "funding_paid_usd": 1600.74,
+        "lookahead_violations": 0
+      },
+      "cr_oos18": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 266.44,
+        "cagr_pct": 54.16,
+        "maxdd_pct": 12.31,
+        "calmar": 4.4,
+        "sharpe": 1.85,
+        "sortino": 2.19,
+        "ulcer": 5.05,
+        "maxuw_bars": 120,
+        "maxuw_months": 3.9,
+        "yearly": {
+          "2018": {
+            "ret_pct": 36.18,
+            "maxdd_pct": 7.23
+          },
+          "2019": {
+            "ret_pct": 25.49,
+            "maxdd_pct": 12.31
+          },
+          "2020": {
+            "ret_pct": 114.44,
+            "maxdd_pct": 10.37
+          }
+        },
+        "trades": 403,
+        "win_rate_pct": 42.2,
+        "pf": 1.96,
+        "trips": 0,
+        "funding_paid_usd": 565.02,
+        "lookahead_violations": 0
+      },
+      "joint_65_35_5y": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 287.49,
+        "cagr_pct": 25.71,
+        "maxdd_pct": 17.08,
+        "calmar": 1.51,
+        "sharpe": 1.45,
+        "sortino": 1.53,
+        "ulcer": 6.47,
+        "maxuw_bars": 573,
+        "maxuw_months": 18.8,
+        "yearly": {
+          "2021": {
+            "ret_pct": 41.05,
+            "maxdd_pct": 9.21
+          },
+          "2022": {
+            "ret_pct": -3.1,
+            "maxdd_pct": 7.74
+          },
+          "2023": {
+            "ret_pct": 31.89,
+            "maxdd_pct": 8.88
+          },
+          "2024": {
+            "ret_pct": 37.35,
+            "maxdd_pct": 9.75
+          },
+          "2025": {
+            "ret_pct": 11.83,
+            "maxdd_pct": 13.55
+          },
+          "2026": {
+            "ret_pct": 39.94,
+            "maxdd_pct": 10.4
+          }
+        },
+        "rebal_count": 4
+      },
+      "boot_5y": {
+        "med_cagr_pct": 21.58,
+        "p50_dd_pct": 21.8,
+        "p95_dd_pct": 30.34,
+        "trip_40_pct": 0.05
+      }
+    },
+    {
+      "slip_scene": "S1_实盘常态（开5+损25bp）",
+      "entry_bp": 5,
+      "sl_bp": 25,
+      "risk_pct": 1.0,
+      "cr_5y": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 293.47,
+        "cagr_pct": 26.03,
+        "maxdd_pct": 21.3,
+        "calmar": 1.22,
+        "sharpe": 1.07,
+        "sortino": 1.16,
+        "ulcer": 9.98,
+        "maxuw_bars": 499,
+        "maxuw_months": 16.4,
+        "yearly": {
+          "2021": {
+            "ret_pct": 4.42,
+            "maxdd_pct": 19.05
+          },
+          "2022": {
+            "ret_pct": 12.75,
+            "maxdd_pct": 18.92
+          },
+          "2023": {
+            "ret_pct": 31.84,
+            "maxdd_pct": 14.99
+          },
+          "2024": {
+            "ret_pct": 43.42,
+            "maxdd_pct": 11.45
+          },
+          "2025": {
+            "ret_pct": 34.2,
+            "maxdd_pct": 14.28
+          },
+          "2026": {
+            "ret_pct": 31.7,
+            "maxdd_pct": 19.77
+          }
+        },
+        "trades": 862,
+        "win_rate_pct": 41.4,
+        "pf": 1.38,
+        "trips": 0,
+        "funding_paid_usd": 1867.03,
+        "lookahead_violations": 0
+      },
+      "cr_oos18": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 349.86,
+        "cagr_pct": 65.06,
+        "maxdd_pct": 14.35,
+        "calmar": 4.53,
+        "sharpe": 1.86,
+        "sortino": 2.2,
+        "ulcer": 5.88,
+        "maxuw_bars": 120,
+        "maxuw_months": 3.9,
+        "yearly": {
+          "2018": {
+            "ret_pct": 42.77,
+            "maxdd_pct": 8.45
+          },
+          "2019": {
+            "ret_pct": 30.18,
+            "maxdd_pct": 14.35
+          },
+          "2020": {
+            "ret_pct": 142.04,
+            "maxdd_pct": 11.99
+          }
+        },
+        "trades": 403,
+        "win_rate_pct": 42.2,
+        "pf": 1.97,
+        "trips": 0,
+        "funding_paid_usd": 777.56,
+        "lookahead_violations": 0
+      },
+      "joint_65_35_5y": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 305.74,
+        "cagr_pct": 26.69,
+        "maxdd_pct": 17.61,
+        "calmar": 1.52,
+        "sharpe": 1.46,
+        "sortino": 1.53,
+        "ulcer": 6.7,
+        "maxuw_bars": 580,
+        "maxuw_months": 19.1,
+        "yearly": {
+          "2021": {
+            "ret_pct": 41.01,
+            "maxdd_pct": 9.97
+          },
+          "2022": {
+            "ret_pct": -2.32,
+            "maxdd_pct": 7.79
+          },
+          "2023": {
+            "ret_pct": 32.74,
+            "maxdd_pct": 8.18
+          },
+          "2024": {
+            "ret_pct": 39.56,
+            "maxdd_pct": 9.82
+          },
+          "2025": {
+            "ret_pct": 13.8,
+            "maxdd_pct": 13.93
+          },
+          "2026": {
+            "ret_pct": 39.72,
+            "maxdd_pct": 11.52
+          }
+        },
+        "rebal_count": 6
+      },
+      "boot_5y": {
+        "med_cagr_pct": 24.71,
+        "p50_dd_pct": 24.5,
+        "p95_dd_pct": 32.59,
+        "trip_40_pct": 0.05
+      }
+    },
+    {
+      "slip_scene": "S1_实盘常态（开5+损25bp）",
+      "entry_bp": 5,
+      "sl_bp": 25,
+      "risk_pct": 1.15,
+      "cr_5y": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 333.17,
+        "cagr_pct": 28.09,
+        "maxdd_pct": 22.76,
+        "calmar": 1.23,
+        "sharpe": 1.05,
+        "sortino": 1.13,
+        "ulcer": 11.28,
+        "maxuw_bars": 499,
+        "maxuw_months": 16.4,
+        "yearly": {
+          "2021": {
+            "ret_pct": 6.08,
+            "maxdd_pct": 20.66
+          },
+          "2022": {
+            "ret_pct": 10.96,
+            "maxdd_pct": 20.29
+          },
+          "2023": {
+            "ret_pct": 37.18,
+            "maxdd_pct": 17.01
+          },
+          "2024": {
+            "ret_pct": 50.1,
+            "maxdd_pct": 13.02
+          },
+          "2025": {
+            "ret_pct": 34.54,
+            "maxdd_pct": 16.18
+          },
+          "2026": {
+            "ret_pct": 32.85,
+            "maxdd_pct": 21.86
+          }
+        },
+        "trades": 862,
+        "win_rate_pct": 41.4,
+        "pf": 1.37,
+        "trips": 0,
+        "funding_paid_usd": 2207.02,
+        "lookahead_violations": 0
+      },
+      "cr_oos18": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 448.75,
+        "cagr_pct": 76.36,
+        "maxdd_pct": 16.35,
+        "calmar": 4.67,
+        "sharpe": 1.86,
+        "sortino": 2.2,
+        "ulcer": 6.7,
+        "maxuw_bars": 122,
+        "maxuw_months": 4.0,
+        "yearly": {
+          "2018": {
+            "ret_pct": 49.39,
+            "maxdd_pct": 9.66
+          },
+          "2019": {
+            "ret_pct": 34.92,
+            "maxdd_pct": 16.35
+          },
+          "2020": {
+            "ret_pct": 172.25,
+            "maxdd_pct": 13.56
+          }
+        },
+        "trades": 403,
+        "win_rate_pct": 42.2,
+        "pf": 1.97,
+        "trips": 0,
+        "funding_paid_usd": 1040.62,
+        "lookahead_violations": 0
+      },
+      "joint_65_35_5y": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 309.66,
+        "cagr_pct": 26.9,
+        "maxdd_pct": 18.89,
+        "calmar": 1.42,
+        "sharpe": 1.43,
+        "sortino": 1.5,
+        "ulcer": 7.22,
+        "maxuw_bars": 580,
+        "maxuw_months": 19.1,
+        "yearly": {
+          "2021": {
+            "ret_pct": 42.02,
+            "maxdd_pct": 10.25
+          },
+          "2022": {
+            "ret_pct": -2.76,
+            "maxdd_pct": 8.38
+          },
+          "2023": {
+            "ret_pct": 30.68,
+            "maxdd_pct": 9.16
+          },
+          "2024": {
+            "ret_pct": 41.8,
+            "maxdd_pct": 9.9
+          },
+          "2025": {
+            "ret_pct": 14.28,
+            "maxdd_pct": 15.1
+          },
+          "2026": {
+            "ret_pct": 40.08,
+            "maxdd_pct": 11.81
+          }
+        },
+        "rebal_count": 4
+      },
+      "boot_5y": {
+        "med_cagr_pct": 26.83,
+        "p50_dd_pct": 27.06,
+        "p95_dd_pct": 34.69,
+        "trip_40_pct": 0.65
+      }
+    },
+    {
+      "slip_scene": "S1_实盘常态（开5+损25bp）",
+      "entry_bp": 5,
+      "sl_bp": 25,
+      "risk_pct": 1.3,
+      "cr_5y": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 373.9,
+        "cagr_pct": 30.05,
+        "maxdd_pct": 24.25,
+        "calmar": 1.24,
+        "sharpe": 1.04,
+        "sortino": 1.1,
+        "ulcer": 12.39,
+        "maxuw_bars": 500,
+        "maxuw_months": 16.4,
+        "yearly": {
+          "2021": {
+            "ret_pct": 8.26,
+            "maxdd_pct": 21.84
+          },
+          "2022": {
+            "ret_pct": 12.7,
+            "maxdd_pct": 22.56
+          },
+          "2023": {
+            "ret_pct": 38.96,
+            "maxdd_pct": 17.77
+          },
+          "2024": {
+            "ret_pct": 56.77,
+            "maxdd_pct": 14.56
+          },
+          "2025": {
+            "ret_pct": 28.23,
+            "maxdd_pct": 16.16
+          },
+          "2026": {
+            "ret_pct": 39.03,
+            "maxdd_pct": 23.5
+          }
+        },
+        "trades": 862,
+        "win_rate_pct": 41.4,
+        "pf": 1.35,
+        "trips": 0,
+        "funding_paid_usd": 2516.56,
+        "lookahead_violations": 0
+      },
+      "cr_oos18": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 519.07,
+        "cagr_pct": 83.59,
+        "maxdd_pct": 19.2,
+        "calmar": 4.35,
+        "sharpe": 1.83,
+        "sortino": 2.17,
+        "ulcer": 7.87,
+        "maxuw_bars": 122,
+        "maxuw_months": 4.0,
+        "yearly": {
+          "2018": {
+            "ret_pct": 56.03,
+            "maxdd_pct": 10.86
+          },
+          "2019": {
+            "ret_pct": 34.87,
+            "maxdd_pct": 19.2
+          },
+          "2020": {
+            "ret_pct": 194.19,
+            "maxdd_pct": 15.03
+          }
+        },
+        "trades": 403,
+        "win_rate_pct": 42.2,
+        "pf": 1.91,
+        "trips": 0,
+        "funding_paid_usd": 1248.69,
+        "lookahead_violations": 0
+      },
+      "joint_65_35_5y": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 335.2,
+        "cagr_pct": 28.2,
+        "maxdd_pct": 17.98,
+        "calmar": 1.57,
+        "sharpe": 1.45,
+        "sortino": 1.52,
+        "ulcer": 7.09,
+        "maxuw_bars": 579,
+        "maxuw_months": 19.0,
+        "yearly": {
+          "2021": {
+            "ret_pct": 42.83,
+            "maxdd_pct": 10.34
+          },
+          "2022": {
+            "ret_pct": -2.5,
+            "maxdd_pct": 9.51
+          },
+          "2023": {
+            "ret_pct": 31.35,
+            "maxdd_pct": 9.02
+          },
+          "2024": {
+            "ret_pct": 46.94,
+            "maxdd_pct": 9.9
+          },
+          "2025": {
+            "ret_pct": 13.98,
+            "maxdd_pct": 13.97
+          },
+          "2026": {
+            "ret_pct": 42.07,
+            "maxdd_pct": 11.55
+          }
+        },
+        "rebal_count": 7
+      },
+      "boot_5y": {
+        "med_cagr_pct": 29.07,
+        "p50_dd_pct": 29.26,
+        "p95_dd_pct": 36.88,
+        "trip_40_pct": 1.75
+      }
+    },
+    {
+      "slip_scene": "S1_实盘常态（开5+损25bp）",
+      "entry_bp": 5,
+      "sl_bp": 25,
+      "risk_pct": 1.43,
+      "cr_5y": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 443.55,
+        "cagr_pct": 33.09,
+        "maxdd_pct": 25.69,
+        "calmar": 1.29,
+        "sharpe": 1.06,
+        "sortino": 1.12,
+        "ulcer": 12.97,
+        "maxuw_bars": 499,
+        "maxuw_months": 16.4,
+        "yearly": {
+          "2021": {
+            "ret_pct": 9.46,
+            "maxdd_pct": 23.32
+          },
+          "2022": {
+            "ret_pct": 14.03,
+            "maxdd_pct": 23.31
+          },
+          "2023": {
+            "ret_pct": 43.63,
+            "maxdd_pct": 19.84
+          },
+          "2024": {
+            "ret_pct": 62.49,
+            "maxdd_pct": 15.86
+          },
+          "2025": {
+            "ret_pct": 33.06,
+            "maxdd_pct": 17.3
+          },
+          "2026": {
+            "ret_pct": 40.23,
+            "maxdd_pct": 24.36
+          }
+        },
+        "trades": 862,
+        "win_rate_pct": 41.4,
+        "pf": 1.35,
+        "trips": 0,
+        "funding_paid_usd": 2910.7,
+        "lookahead_violations": 0
+      },
+      "cr_oos18": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 599.32,
+        "cagr_pct": 91.2,
+        "maxdd_pct": 19.97,
+        "calmar": 4.57,
+        "sharpe": 1.83,
+        "sortino": 2.17,
+        "ulcer": 8.57,
+        "maxuw_bars": 128,
+        "maxuw_months": 4.2,
+        "yearly": {
+          "2018": {
+            "ret_pct": 61.8,
+            "maxdd_pct": 11.89
+          },
+          "2019": {
+            "ret_pct": 35.43,
+            "maxdd_pct": 19.97
+          },
+          "2020": {
+            "ret_pct": 219.16,
+            "maxdd_pct": 15.49
+          }
+        },
+        "trades": 403,
+        "win_rate_pct": 42.2,
+        "pf": 1.92,
+        "trips": 0,
+        "funding_paid_usd": 1453.41,
+        "lookahead_violations": 0
+      },
+      "joint_65_35_5y": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 348.46,
+        "cagr_pct": 28.86,
+        "maxdd_pct": 19.37,
+        "calmar": 1.49,
+        "sharpe": 1.45,
+        "sortino": 1.53,
+        "ulcer": 7.11,
+        "maxuw_bars": 578,
+        "maxuw_months": 19.0,
+        "yearly": {
+          "2021": {
+            "ret_pct": 43.38,
+            "maxdd_pct": 9.98
+          },
+          "2022": {
+            "ret_pct": -1.94,
+            "maxdd_pct": 9.83
+          },
+          "2023": {
+            "ret_pct": 32.88,
+            "maxdd_pct": 8.96
+          },
+          "2024": {
+            "ret_pct": 48.36,
+            "maxdd_pct": 10.59
+          },
+          "2025": {
+            "ret_pct": 12.58,
+            "maxdd_pct": 15.25
+          },
+          "2026": {
+            "ret_pct": 43.71,
+            "maxdd_pct": 11.33
+          }
+        },
+        "rebal_count": 5
+      },
+      "boot_5y": {
+        "med_cagr_pct": 31.08,
+        "p50_dd_pct": 30.85,
+        "p95_dd_pct": 38.55,
+        "trip_40_pct": 2.95
+      }
+    },
+    {
+      "slip_scene": "S1_实盘常态（开5+损25bp）",
+      "entry_bp": 5,
+      "sl_bp": 25,
+      "risk_pct": 1.6,
+      "cr_5y": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 448.64,
+        "cagr_pct": 33.3,
+        "maxdd_pct": 27.05,
+        "calmar": 1.23,
+        "sharpe": 1.01,
+        "sortino": 1.06,
+        "ulcer": 14.4,
+        "maxuw_bars": 531,
+        "maxuw_months": 17.4,
+        "yearly": {
+          "2021": {
+            "ret_pct": 10.31,
+            "maxdd_pct": 25.66
+          },
+          "2022": {
+            "ret_pct": 14.1,
+            "maxdd_pct": 24.57
+          },
+          "2023": {
+            "ret_pct": 35.44,
+            "maxdd_pct": 20.9
+          },
+          "2024": {
+            "ret_pct": 57.83,
+            "maxdd_pct": 17.8
+          },
+          "2025": {
+            "ret_pct": 39.55,
+            "maxdd_pct": 18.45
+          },
+          "2026": {
+            "ret_pct": 46.13,
+            "maxdd_pct": 26.79
+          }
+        },
+        "trades": 862,
+        "win_rate_pct": 41.4,
+        "pf": 1.33,
+        "trips": 0,
+        "funding_paid_usd": 3093.98,
+        "lookahead_violations": 0
+      },
+      "cr_oos18": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 676.23,
+        "cagr_pct": 97.97,
+        "maxdd_pct": 21.43,
+        "calmar": 4.57,
+        "sharpe": 1.81,
+        "sortino": 2.12,
+        "ulcer": 9.44,
+        "maxuw_bars": 124,
+        "maxuw_months": 4.1,
+        "yearly": {
+          "2018": {
+            "ret_pct": 69.35,
+            "maxdd_pct": 13.21
+          },
+          "2019": {
+            "ret_pct": 41.49,
+            "maxdd_pct": 21.43
+          },
+          "2020": {
+            "ret_pct": 223.94,
+            "maxdd_pct": 17.55
+          }
+        },
+        "trades": 403,
+        "win_rate_pct": 42.2,
+        "pf": 1.86,
+        "trips": 0,
+        "funding_paid_usd": 1766.97,
+        "lookahead_violations": 0
+      },
+      "joint_65_35_5y": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 364.63,
+        "cagr_pct": 29.63,
+        "maxdd_pct": 18.5,
+        "calmar": 1.6,
+        "sharpe": 1.43,
+        "sortino": 1.52,
+        "ulcer": 7.11,
+        "maxuw_bars": 580,
+        "maxuw_months": 19.1,
+        "yearly": {
+          "2021": {
+            "ret_pct": 43.65,
+            "maxdd_pct": 10.29
+          },
+          "2022": {
+            "ret_pct": -1.92,
+            "maxdd_pct": 10.37
+          },
+          "2023": {
+            "ret_pct": 30.2,
+            "maxdd_pct": 9.0
+          },
+          "2024": {
+            "ret_pct": 47.32,
+            "maxdd_pct": 10.81
+          },
+          "2025": {
+            "ret_pct": 17.48,
+            "maxdd_pct": 14.1
+          },
+          "2026": {
+            "ret_pct": 46.34,
+            "maxdd_pct": 11.4
+          }
+        },
+        "rebal_count": 7
+      },
+      "boot_5y": {
+        "med_cagr_pct": 32.38,
+        "p50_dd_pct": 32.66,
+        "p95_dd_pct": 40.57,
+        "trip_40_pct": 5.85
+      }
+    },
+    {
+      "slip_scene": "S2_偏高警戒（开10+损30bp）",
+      "entry_bp": 10,
+      "sl_bp": 30,
+      "risk_pct": 0.85,
+      "cr_5y": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 202.12,
+        "cagr_pct": 20.53,
+        "maxdd_pct": 17.75,
+        "calmar": 1.16,
+        "sharpe": 0.99,
+        "sortino": 1.07,
+        "ulcer": 8.42,
+        "maxuw_bars": 499,
+        "maxuw_months": 16.4,
+        "yearly": {
+          "2021": {
+            "ret_pct": 1.77,
+            "maxdd_pct": 16.96
+          },
+          "2022": {
+            "ret_pct": 11.3,
+            "maxdd_pct": 16.98
+          },
+          "2023": {
+            "ret_pct": 31.64,
+            "maxdd_pct": 15.77
+          },
+          "2024": {
+            "ret_pct": 27.45,
+            "maxdd_pct": 10.13
+          },
+          "2025": {
+            "ret_pct": 25.71,
+            "maxdd_pct": 12.52
+          },
+          "2026": {
+            "ret_pct": 26.47,
+            "maxdd_pct": 17.75
+          }
+        },
+        "trades": 858,
+        "win_rate_pct": 40.9,
+        "pf": 1.35,
+        "trips": 0,
+        "funding_paid_usd": 1472.14,
+        "lookahead_violations": 0
+      },
+      "cr_oos18": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 242.81,
+        "cagr_pct": 50.77,
+        "maxdd_pct": 12.67,
+        "calmar": 4.01,
+        "sharpe": 1.78,
+        "sortino": 2.09,
+        "ulcer": 5.19,
+        "maxuw_bars": 122,
+        "maxuw_months": 4.0,
+        "yearly": {
+          "2018": {
+            "ret_pct": 34.15,
+            "maxdd_pct": 7.28
+          },
+          "2019": {
+            "ret_pct": 22.56,
+            "maxdd_pct": 12.67
+          },
+          "2020": {
+            "ret_pct": 108.51,
+            "maxdd_pct": 10.67
+          }
+        },
+        "trades": 403,
+        "win_rate_pct": 41.9,
+        "pf": 1.9,
+        "trips": 0,
+        "funding_paid_usd": 524.42,
+        "lookahead_violations": 0
+      },
+      "joint_65_35_5y": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 265.24,
+        "cagr_pct": 24.46,
+        "maxdd_pct": 15.93,
+        "calmar": 1.54,
+        "sharpe": 1.39,
+        "sortino": 1.45,
+        "ulcer": 6.67,
+        "maxuw_bars": 582,
+        "maxuw_months": 19.1,
+        "yearly": {
+          "2021": {
+            "ret_pct": 39.75,
+            "maxdd_pct": 9.23
+          },
+          "2022": {
+            "ret_pct": -4.18,
+            "maxdd_pct": 8.09
+          },
+          "2023": {
+            "ret_pct": 29.19,
+            "maxdd_pct": 8.33
+          },
+          "2024": {
+            "ret_pct": 36.14,
+            "maxdd_pct": 10.07
+          },
+          "2025": {
+            "ret_pct": 13.18,
+            "maxdd_pct": 12.27
+          },
+          "2026": {
+            "ret_pct": 37.02,
+            "maxdd_pct": 11.04
+          }
+        },
+        "rebal_count": 5
+      },
+      "boot_5y": {
+        "med_cagr_pct": 17.82,
+        "p50_dd_pct": 23.06,
+        "p95_dd_pct": 31.53,
+        "trip_40_pct": 0.05
+      }
+    },
+    {
+      "slip_scene": "S2_偏高警戒（开10+损30bp）",
+      "entry_bp": 10,
+      "sl_bp": 30,
+      "risk_pct": 1.0,
+      "cr_5y": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 184.06,
+        "cagr_pct": 19.28,
+        "maxdd_pct": 22.61,
+        "calmar": 0.85,
+        "sharpe": 0.87,
+        "sortino": 0.91,
+        "ulcer": 11.0,
+        "maxuw_bars": 533,
+        "maxuw_months": 17.5,
+        "yearly": {
+          "2021": {
+            "ret_pct": 1.67,
+            "maxdd_pct": 19.22
+          },
+          "2022": {
+            "ret_pct": 11.3,
+            "maxdd_pct": 19.17
+          },
+          "2023": {
+            "ret_pct": 27.69,
+            "maxdd_pct": 15.64
+          },
+          "2024": {
+            "ret_pct": 32.15,
+            "maxdd_pct": 11.78
+          },
+          "2025": {
+            "ret_pct": 21.78,
+            "maxdd_pct": 14.51
+          },
+          "2026": {
+            "ret_pct": 22.16,
+            "maxdd_pct": 19.98
+          }
+        },
+        "trades": 858,
+        "win_rate_pct": 40.9,
+        "pf": 1.28,
+        "trips": 0,
+        "funding_paid_usd": 1682.34,
+        "lookahead_violations": 0
+      },
+      "cr_oos18": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 316.29,
+        "cagr_pct": 60.85,
+        "maxdd_pct": 14.76,
+        "calmar": 4.12,
+        "sharpe": 1.79,
+        "sortino": 2.1,
+        "ulcer": 6.04,
+        "maxuw_bars": 122,
+        "maxuw_months": 4.0,
+        "yearly": {
+          "2018": {
+            "ret_pct": 40.3,
+            "maxdd_pct": 8.51
+          },
+          "2019": {
+            "ret_pct": 26.63,
+            "maxdd_pct": 14.76
+          },
+          "2020": {
+            "ret_pct": 134.31,
+            "maxdd_pct": 12.33
+          }
+        },
+        "trades": 403,
+        "win_rate_pct": 41.9,
+        "pf": 1.9,
+        "trips": 0,
+        "funding_paid_usd": 715.58,
+        "lookahead_violations": 0
+      },
+      "joint_65_35_5y": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 255.99,
+        "cagr_pct": 23.93,
+        "maxdd_pct": 17.3,
+        "calmar": 1.38,
+        "sharpe": 1.34,
+        "sortino": 1.39,
+        "ulcer": 7.22,
+        "maxuw_bars": 611,
+        "maxuw_months": 20.1,
+        "yearly": {
+          "2021": {
+            "ret_pct": 39.71,
+            "maxdd_pct": 9.88
+          },
+          "2022": {
+            "ret_pct": -4.19,
+            "maxdd_pct": 9.14
+          },
+          "2023": {
+            "ret_pct": 27.67,
+            "maxdd_pct": 8.53
+          },
+          "2024": {
+            "ret_pct": 37.99,
+            "maxdd_pct": 10.22
+          },
+          "2025": {
+            "ret_pct": 12.06,
+            "maxdd_pct": 13.55
+          },
+          "2026": {
+            "ret_pct": 34.71,
+            "maxdd_pct": 11.49
+          }
+        },
+        "rebal_count": 5
+      },
+      "boot_5y": {
+        "med_cagr_pct": 19.98,
+        "p50_dd_pct": 25.88,
+        "p95_dd_pct": 33.92,
+        "trip_40_pct": 0.3
+      }
+    },
+    {
+      "slip_scene": "S2_偏高警戒（开10+损30bp）",
+      "entry_bp": 10,
+      "sl_bp": 30,
+      "risk_pct": 1.15,
+      "cr_5y": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 220.47,
+        "cagr_pct": 21.73,
+        "maxdd_pct": 23.82,
+        "calmar": 0.91,
+        "sharpe": 0.89,
+        "sortino": 0.92,
+        "ulcer": 12.23,
+        "maxuw_bars": 531,
+        "maxuw_months": 17.4,
+        "yearly": {
+          "2021": {
+            "ret_pct": 3.27,
+            "maxdd_pct": 20.54
+          },
+          "2022": {
+            "ret_pct": 8.21,
+            "maxdd_pct": 21.45
+          },
+          "2023": {
+            "ret_pct": 35.63,
+            "maxdd_pct": 16.38
+          },
+          "2024": {
+            "ret_pct": 36.78,
+            "maxdd_pct": 13.4
+          },
+          "2025": {
+            "ret_pct": 21.57,
+            "maxdd_pct": 14.51
+          },
+          "2026": {
+            "ret_pct": 27.16,
+            "maxdd_pct": 22.32
+          }
+        },
+        "trades": 858,
+        "win_rate_pct": 40.9,
+        "pf": 1.28,
+        "trips": 0,
+        "funding_paid_usd": 1986.13,
+        "lookahead_violations": 0
+      },
+      "cr_oos18": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 392.6,
+        "cagr_pct": 70.13,
+        "maxdd_pct": 16.81,
+        "calmar": 4.17,
+        "sharpe": 1.77,
+        "sortino": 2.09,
+        "ulcer": 6.96,
+        "maxuw_bars": 122,
+        "maxuw_months": 4.0,
+        "yearly": {
+          "2018": {
+            "ret_pct": 46.46,
+            "maxdd_pct": 9.73
+          },
+          "2019": {
+            "ret_pct": 30.72,
+            "maxdd_pct": 16.81
+          },
+          "2020": {
+            "ret_pct": 157.29,
+            "maxdd_pct": 13.87
+          }
+        },
+        "trades": 403,
+        "win_rate_pct": 41.9,
+        "pf": 1.88,
+        "trips": 0,
+        "funding_paid_usd": 924.04,
+        "lookahead_violations": 0
+      },
+      "joint_65_35_5y": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 275.01,
+        "cagr_pct": 25.02,
+        "maxdd_pct": 18.6,
+        "calmar": 1.35,
+        "sharpe": 1.36,
+        "sortino": 1.42,
+        "ulcer": 7.49,
+        "maxuw_bars": 580,
+        "maxuw_months": 19.1,
+        "yearly": {
+          "2021": {
+            "ret_pct": 40.48,
+            "maxdd_pct": 10.0
+          },
+          "2022": {
+            "ret_pct": -3.62,
+            "maxdd_pct": 8.62
+          },
+          "2023": {
+            "ret_pct": 32.8,
+            "maxdd_pct": 8.39
+          },
+          "2024": {
+            "ret_pct": 38.44,
+            "maxdd_pct": 10.14
+          },
+          "2025": {
+            "ret_pct": 9.22,
+            "maxdd_pct": 14.74
+          },
+          "2026": {
+            "ret_pct": 37.94,
+            "maxdd_pct": 11.4
+          }
+        },
+        "rebal_count": 6
+      },
+      "boot_5y": {
+        "med_cagr_pct": 21.63,
+        "p50_dd_pct": 28.48,
+        "p95_dd_pct": 36.36,
+        "trip_40_pct": 1.2
+      }
+    },
+    {
+      "slip_scene": "S2_偏高警戒（开10+损30bp）",
+      "entry_bp": 10,
+      "sl_bp": 30,
+      "risk_pct": 1.3,
+      "cr_5y": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 264.39,
+        "cagr_pct": 24.4,
+        "maxdd_pct": 25.94,
+        "calmar": 0.94,
+        "sharpe": 0.9,
+        "sortino": 0.94,
+        "ulcer": 13.23,
+        "maxuw_bars": 534,
+        "maxuw_months": 17.5,
+        "yearly": {
+          "2021": {
+            "ret_pct": 4.17,
+            "maxdd_pct": 22.35
+          },
+          "2022": {
+            "ret_pct": 8.76,
+            "maxdd_pct": 23.46
+          },
+          "2023": {
+            "ret_pct": 34.27,
+            "maxdd_pct": 18.05
+          },
+          "2024": {
+            "ret_pct": 41.32,
+            "maxdd_pct": 14.98
+          },
+          "2025": {
+            "ret_pct": 27.3,
+            "maxdd_pct": 15.79
+          },
+          "2026": {
+            "ret_pct": 33.14,
+            "maxdd_pct": 23.16
+          }
+        },
+        "trades": 858,
+        "win_rate_pct": 40.9,
+        "pf": 1.29,
+        "trips": 0,
+        "funding_paid_usd": 2247.45,
+        "lookahead_violations": 0
+      },
+      "cr_oos18": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 457.49,
+        "cagr_pct": 77.29,
+        "maxdd_pct": 19.32,
+        "calmar": 4.0,
+        "sharpe": 1.76,
+        "sortino": 2.08,
+        "ulcer": 8.06,
+        "maxuw_bars": 128,
+        "maxuw_months": 4.2,
+        "yearly": {
+          "2018": {
+            "ret_pct": 52.63,
+            "maxdd_pct": 10.94
+          },
+          "2019": {
+            "ret_pct": 30.85,
+            "maxdd_pct": 19.32
+          },
+          "2020": {
+            "ret_pct": 179.14,
+            "maxdd_pct": 15.01
+          }
+        },
+        "trades": 403,
+        "win_rate_pct": 41.9,
+        "pf": 1.85,
+        "trips": 0,
+        "funding_paid_usd": 1102.48,
+        "lookahead_violations": 0
+      },
+      "joint_65_35_5y": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 295.22,
+        "cagr_pct": 26.13,
+        "maxdd_pct": 18.71,
+        "calmar": 1.4,
+        "sharpe": 1.37,
+        "sortino": 1.44,
+        "ulcer": 7.49,
+        "maxuw_bars": 580,
+        "maxuw_months": 19.1,
+        "yearly": {
+          "2021": {
+            "ret_pct": 40.89,
+            "maxdd_pct": 10.33
+          },
+          "2022": {
+            "ret_pct": -3.27,
+            "maxdd_pct": 9.41
+          },
+          "2023": {
+            "ret_pct": 32.19,
+            "maxdd_pct": 8.57
+          },
+          "2024": {
+            "ret_pct": 40.11,
+            "maxdd_pct": 10.29
+          },
+          "2025": {
+            "ret_pct": 11.18,
+            "maxdd_pct": 14.67
+          },
+          "2026": {
+            "ret_pct": 40.83,
+            "maxdd_pct": 11.34
+          }
+        },
+        "rebal_count": 6
+      },
+      "boot_5y": {
+        "med_cagr_pct": 23.11,
+        "p50_dd_pct": 30.61,
+        "p95_dd_pct": 38.62,
+        "trip_40_pct": 3.15
+      }
+    },
+    {
+      "slip_scene": "S2_偏高警戒（开10+损30bp）",
+      "entry_bp": 10,
+      "sl_bp": 30,
+      "risk_pct": 1.43,
+      "cr_5y": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 289.34,
+        "cagr_pct": 25.8,
+        "maxdd_pct": 27.25,
+        "calmar": 0.95,
+        "sharpe": 0.89,
+        "sortino": 0.93,
+        "ulcer": 14.29,
+        "maxuw_bars": 537,
+        "maxuw_months": 17.6,
+        "yearly": {
+          "2021": {
+            "ret_pct": 4.93,
+            "maxdd_pct": 23.86
+          },
+          "2022": {
+            "ret_pct": 7.38,
+            "maxdd_pct": 24.62
+          },
+          "2023": {
+            "ret_pct": 34.11,
+            "maxdd_pct": 19.49
+          },
+          "2024": {
+            "ret_pct": 45.17,
+            "maxdd_pct": 16.32
+          },
+          "2025": {
+            "ret_pct": 32.23,
+            "maxdd_pct": 16.68
+          },
+          "2026": {
+            "ret_pct": 34.24,
+            "maxdd_pct": 24.58
+          }
+        },
+        "trades": 858,
+        "win_rate_pct": 40.9,
+        "pf": 1.29,
+        "trips": 0,
+        "funding_paid_usd": 2481.47,
+        "lookahead_violations": 0
+      },
+      "cr_oos18": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 536.7,
+        "cagr_pct": 85.32,
+        "maxdd_pct": 20.18,
+        "calmar": 4.23,
+        "sharpe": 1.77,
+        "sortino": 2.09,
+        "ulcer": 8.73,
+        "maxuw_bars": 128,
+        "maxuw_months": 4.2,
+        "yearly": {
+          "2018": {
+            "ret_pct": 57.97,
+            "maxdd_pct": 11.97
+          },
+          "2019": {
+            "ret_pct": 30.94,
+            "maxdd_pct": 20.18
+          },
+          "2020": {
+            "ret_pct": 207.81,
+            "maxdd_pct": 15.55
+          }
+        },
+        "trades": 403,
+        "win_rate_pct": 41.9,
+        "pf": 1.87,
+        "trips": 0,
+        "funding_paid_usd": 1318.55,
+        "lookahead_violations": 0
+      },
+      "joint_65_35_5y": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 307.63,
+        "cagr_pct": 26.79,
+        "maxdd_pct": 18.91,
+        "calmar": 1.42,
+        "sharpe": 1.36,
+        "sortino": 1.44,
+        "ulcer": 7.71,
+        "maxuw_bars": 583,
+        "maxuw_months": 19.2,
+        "yearly": {
+          "2021": {
+            "ret_pct": 41.58,
+            "maxdd_pct": 10.65
+          },
+          "2022": {
+            "ret_pct": -3.65,
+            "maxdd_pct": 9.97
+          },
+          "2023": {
+            "ret_pct": 32.32,
+            "maxdd_pct": 8.32
+          },
+          "2024": {
+            "ret_pct": 41.62,
+            "maxdd_pct": 10.42
+          },
+          "2025": {
+            "ret_pct": 12.89,
+            "maxdd_pct": 14.7
+          },
+          "2026": {
+            "ret_pct": 41.25,
+            "maxdd_pct": 11.07
+          }
+        },
+        "rebal_count": 6
+      },
+      "boot_5y": {
+        "med_cagr_pct": 23.63,
+        "p50_dd_pct": 32.22,
+        "p95_dd_pct": 40.42,
+        "trip_40_pct": 5.3
+      }
+    },
+    {
+      "slip_scene": "S2_偏高警戒（开10+损30bp）",
+      "entry_bp": 10,
+      "sl_bp": 30,
+      "risk_pct": 1.6,
+      "cr_5y": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 292.67,
+        "cagr_pct": 25.98,
+        "maxdd_pct": 28.02,
+        "calmar": 0.93,
+        "sharpe": 0.86,
+        "sortino": 0.89,
+        "ulcer": 15.54,
+        "maxuw_bars": 537,
+        "maxuw_months": 17.6,
+        "yearly": {
+          "2021": {
+            "ret_pct": 5.22,
+            "maxdd_pct": 26.25
+          },
+          "2022": {
+            "ret_pct": 10.63,
+            "maxdd_pct": 25.97
+          },
+          "2023": {
+            "ret_pct": 36.38,
+            "maxdd_pct": 20.11
+          },
+          "2024": {
+            "ret_pct": 38.97,
+            "maxdd_pct": 18.32
+          },
+          "2025": {
+            "ret_pct": 38.86,
+            "maxdd_pct": 17.34
+          },
+          "2026": {
+            "ret_pct": 28.17,
+            "maxdd_pct": 24.62
+          }
+        },
+        "trades": 858,
+        "win_rate_pct": 40.9,
+        "pf": 1.26,
+        "trips": 0,
+        "funding_paid_usd": 2790.34,
+        "lookahead_violations": 0
+      },
+      "cr_oos18": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 608.15,
+        "cagr_pct": 92.0,
+        "maxdd_pct": 21.9,
+        "calmar": 4.2,
+        "sharpe": 1.75,
+        "sortino": 2.05,
+        "ulcer": 9.63,
+        "maxuw_bars": 128,
+        "maxuw_months": 4.2,
+        "yearly": {
+          "2018": {
+            "ret_pct": 64.95,
+            "maxdd_pct": 13.31
+          },
+          "2019": {
+            "ret_pct": 37.66,
+            "maxdd_pct": 21.9
+          },
+          "2020": {
+            "ret_pct": 211.87,
+            "maxdd_pct": 18.05
+          }
+        },
+        "trades": 403,
+        "win_rate_pct": 41.9,
+        "pf": 1.81,
+        "trips": 0,
+        "funding_paid_usd": 1616.48,
+        "lookahead_violations": 0
+      },
+      "joint_65_35_5y": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 308.11,
+        "cagr_pct": 26.82,
+        "maxdd_pct": 19.43,
+        "calmar": 1.38,
+        "sharpe": 1.33,
+        "sortino": 1.4,
+        "ulcer": 7.7,
+        "maxuw_bars": 581,
+        "maxuw_months": 19.1,
+        "yearly": {
+          "2021": {
+            "ret_pct": 41.63,
+            "maxdd_pct": 11.0
+          },
+          "2022": {
+            "ret_pct": -2.29,
+            "maxdd_pct": 10.49
+          },
+          "2023": {
+            "ret_pct": 33.03,
+            "maxdd_pct": 8.4
+          },
+          "2024": {
+            "ret_pct": 39.11,
+            "maxdd_pct": 10.52
+          },
+          "2025": {
+            "ret_pct": 15.03,
+            "maxdd_pct": 14.81
+          },
+          "2026": {
+            "ret_pct": 38.53,
+            "maxdd_pct": 11.33
+          }
+        },
+        "rebal_count": 6
+      },
+      "boot_5y": {
+        "med_cagr_pct": 24.63,
+        "p50_dd_pct": 33.87,
+        "p95_dd_pct": 42.24,
+        "trip_40_pct": 9.75
+      }
+    },
+    {
+      "slip_scene": "S3_极端压力（开15+损40bp）",
+      "entry_bp": 15,
+      "sl_bp": 40,
+      "risk_pct": 0.85,
+      "cr_5y": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 122.96,
+        "cagr_pct": 14.5,
+        "maxdd_pct": 21.77,
+        "calmar": 0.67,
+        "sharpe": 0.77,
+        "sortino": 0.8,
+        "ulcer": 10.21,
+        "maxuw_bars": 603,
+        "maxuw_months": 19.8,
+        "yearly": {
+          "2021": {
+            "ret_pct": -0.33,
+            "maxdd_pct": 17.59
+          },
+          "2022": {
+            "ret_pct": 7.43,
+            "maxdd_pct": 18.13
+          },
+          "2023": {
+            "ret_pct": 15.63,
+            "maxdd_pct": 13.65
+          },
+          "2024": {
+            "ret_pct": 22.74,
+            "maxdd_pct": 10.62
+          },
+          "2025": {
+            "ret_pct": 21.21,
+            "maxdd_pct": 12.92
+          },
+          "2026": {
+            "ret_pct": 21.04,
+            "maxdd_pct": 18.49
+          }
+        },
+        "trades": 857,
+        "win_rate_pct": 40.4,
+        "pf": 1.25,
+        "trips": 0,
+        "funding_paid_usd": 1280.49,
+        "lookahead_violations": 0
+      },
+      "cr_oos18": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 212.62,
+        "cagr_pct": 46.21,
+        "maxdd_pct": 13.25,
+        "calmar": 3.49,
+        "sharpe": 1.67,
+        "sortino": 1.94,
+        "ulcer": 5.43,
+        "maxuw_bars": 122,
+        "maxuw_months": 4.0,
+        "yearly": {
+          "2018": {
+            "ret_pct": 31.35,
+            "maxdd_pct": 7.71
+          },
+          "2019": {
+            "ret_pct": 18.62,
+            "maxdd_pct": 13.25
+          },
+          "2020": {
+            "ret_pct": 100.64,
+            "maxdd_pct": 11.18
+          }
+        },
+        "trades": 403,
+        "win_rate_pct": 41.2,
+        "pf": 1.81,
+        "trips": 0,
+        "funding_paid_usd": 480.45,
+        "lookahead_violations": 0
+      },
+      "joint_65_35_5y": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 216.29,
+        "cagr_pct": 21.47,
+        "maxdd_pct": 17.47,
+        "calmar": 1.23,
+        "sharpe": 1.26,
+        "sortino": 1.3,
+        "ulcer": 7.47,
+        "maxuw_bars": 611,
+        "maxuw_months": 20.1,
+        "yearly": {
+          "2021": {
+            "ret_pct": 38.91,
+            "maxdd_pct": 9.29
+          },
+          "2022": {
+            "ret_pct": -5.49,
+            "maxdd_pct": 8.5
+          },
+          "2023": {
+            "ret_pct": 23.16,
+            "maxdd_pct": 9.03
+          },
+          "2024": {
+            "ret_pct": 32.41,
+            "maxdd_pct": 9.8
+          },
+          "2025": {
+            "ret_pct": 9.08,
+            "maxdd_pct": 13.87
+          },
+          "2026": {
+            "ret_pct": 35.43,
+            "maxdd_pct": 11.05
+          }
+        },
+        "rebal_count": 3
+      },
+      "boot_5y": {
+        "med_cagr_pct": 13.66,
+        "p50_dd_pct": 24.62,
+        "p95_dd_pct": 33.14,
+        "trip_40_pct": 0.15
+      }
+    },
+    {
+      "slip_scene": "S3_极端压力（开15+损40bp）",
+      "entry_bp": 15,
+      "sl_bp": 40,
+      "risk_pct": 1.0,
+      "cr_5y": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 118.25,
+        "cagr_pct": 14.09,
+        "maxdd_pct": 23.36,
+        "calmar": 0.6,
+        "sharpe": 0.69,
+        "sortino": 0.71,
+        "ulcer": 11.97,
+        "maxuw_bars": 554,
+        "maxuw_months": 18.2,
+        "yearly": {
+          "2021": {
+            "ret_pct": 0.28,
+            "maxdd_pct": 19.36
+          },
+          "2022": {
+            "ret_pct": 7.82,
+            "maxdd_pct": 19.87
+          },
+          "2023": {
+            "ret_pct": 20.31,
+            "maxdd_pct": 15.49
+          },
+          "2024": {
+            "ret_pct": 26.46,
+            "maxdd_pct": 12.34
+          },
+          "2025": {
+            "ret_pct": 12.98,
+            "maxdd_pct": 14.07
+          },
+          "2026": {
+            "ret_pct": 17.43,
+            "maxdd_pct": 20.47
+          }
+        },
+        "trades": 857,
+        "win_rate_pct": 40.4,
+        "pf": 1.21,
+        "trips": 0,
+        "funding_paid_usd": 1529.53,
+        "lookahead_violations": 0
+      },
+      "cr_oos18": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 273.81,
+        "cagr_pct": 55.18,
+        "maxdd_pct": 15.43,
+        "calmar": 3.58,
+        "sharpe": 1.67,
+        "sortino": 1.95,
+        "ulcer": 6.33,
+        "maxuw_bars": 122,
+        "maxuw_months": 4.0,
+        "yearly": {
+          "2018": {
+            "ret_pct": 36.9,
+            "maxdd_pct": 9.02
+          },
+          "2019": {
+            "ret_pct": 21.87,
+            "maxdd_pct": 15.43
+          },
+          "2020": {
+            "ret_pct": 124.05,
+            "maxdd_pct": 12.92
+          }
+        },
+        "trades": 403,
+        "win_rate_pct": 41.2,
+        "pf": 1.81,
+        "trips": 0,
+        "funding_paid_usd": 647.34,
+        "lookahead_violations": 0
+      },
+      "joint_65_35_5y": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 213.23,
+        "cagr_pct": 21.27,
+        "maxdd_pct": 18.61,
+        "calmar": 1.14,
+        "sharpe": 1.22,
+        "sortino": 1.26,
+        "ulcer": 7.89,
+        "maxuw_bars": 611,
+        "maxuw_months": 20.1,
+        "yearly": {
+          "2021": {
+            "ret_pct": 39.09,
+            "maxdd_pct": 9.72
+          },
+          "2022": {
+            "ret_pct": -5.39,
+            "maxdd_pct": 9.29
+          },
+          "2023": {
+            "ret_pct": 24.92,
+            "maxdd_pct": 8.99
+          },
+          "2024": {
+            "ret_pct": 33.62,
+            "maxdd_pct": 9.85
+          },
+          "2025": {
+            "ret_pct": 6.55,
+            "maxdd_pct": 14.88
+          },
+          "2026": {
+            "ret_pct": 33.84,
+            "maxdd_pct": 11.52
+          }
+        },
+        "rebal_count": 2
+      },
+      "boot_5y": {
+        "med_cagr_pct": 15.02,
+        "p50_dd_pct": 27.38,
+        "p95_dd_pct": 35.63,
+        "trip_40_pct": 0.8
+      }
+    },
+    {
+      "slip_scene": "S3_极端压力（开15+损40bp）",
+      "entry_bp": 15,
+      "sl_bp": 40,
+      "risk_pct": 1.15,
+      "cr_5y": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 142.42,
+        "cagr_pct": 16.13,
+        "maxdd_pct": 25.72,
+        "calmar": 0.63,
+        "sharpe": 0.72,
+        "sortino": 0.74,
+        "ulcer": 13.14,
+        "maxuw_bars": 552,
+        "maxuw_months": 18.1,
+        "yearly": {
+          "2021": {
+            "ret_pct": 1.11,
+            "maxdd_pct": 21.13
+          },
+          "2022": {
+            "ret_pct": 4.85,
+            "maxdd_pct": 22.41
+          },
+          "2023": {
+            "ret_pct": 26.04,
+            "maxdd_pct": 16.86
+          },
+          "2024": {
+            "ret_pct": 30.07,
+            "maxdd_pct": 14.03
+          },
+          "2025": {
+            "ret_pct": 17.88,
+            "maxdd_pct": 14.11
+          },
+          "2026": {
+            "ret_pct": 18.33,
+            "maxdd_pct": 22.44
+          }
+        },
+        "trades": 857,
+        "win_rate_pct": 40.4,
+        "pf": 1.21,
+        "trips": 0,
+        "funding_paid_usd": 1755.28,
+        "lookahead_violations": 0
+      },
+      "cr_oos18": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 334.64,
+        "cagr_pct": 63.18,
+        "maxdd_pct": 17.56,
+        "calmar": 3.6,
+        "sharpe": 1.66,
+        "sortino": 1.94,
+        "ulcer": 7.3,
+        "maxuw_bars": 122,
+        "maxuw_months": 4.0,
+        "yearly": {
+          "2018": {
+            "ret_pct": 42.42,
+            "maxdd_pct": 10.32
+          },
+          "2019": {
+            "ret_pct": 25.11,
+            "maxdd_pct": 17.56
+          },
+          "2020": {
+            "ret_pct": 143.93,
+            "maxdd_pct": 14.53
+          }
+        },
+        "trades": 403,
+        "win_rate_pct": 41.2,
+        "pf": 1.79,
+        "trips": 0,
+        "funding_paid_usd": 814.12,
+        "lookahead_violations": 0
+      },
+      "joint_65_35_5y": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 225.84,
+        "cagr_pct": 22.09,
+        "maxdd_pct": 18.66,
+        "calmar": 1.18,
+        "sharpe": 1.23,
+        "sortino": 1.28,
+        "ulcer": 8.16,
+        "maxuw_bars": 611,
+        "maxuw_months": 20.1,
+        "yearly": {
+          "2021": {
+            "ret_pct": 39.51,
+            "maxdd_pct": 9.99
+          },
+          "2022": {
+            "ret_pct": -6.31,
+            "maxdd_pct": 10.42
+          },
+          "2023": {
+            "ret_pct": 27.06,
+            "maxdd_pct": 8.65
+          },
+          "2024": {
+            "ret_pct": 34.86,
+            "maxdd_pct": 9.93
+          },
+          "2025": {
+            "ret_pct": 8.41,
+            "maxdd_pct": 14.74
+          },
+          "2026": {
+            "ret_pct": 34.2,
+            "maxdd_pct": 11.36
+          }
+        },
+        "rebal_count": 3
+      },
+      "boot_5y": {
+        "med_cagr_pct": 15.84,
+        "p50_dd_pct": 29.91,
+        "p95_dd_pct": 38.05,
+        "trip_40_pct": 2.75
+      }
+    },
+    {
+      "slip_scene": "S3_极端压力（开15+损40bp）",
+      "entry_bp": 15,
+      "sl_bp": 40,
+      "risk_pct": 1.3,
+      "cr_5y": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 146.15,
+        "cagr_pct": 16.43,
+        "maxdd_pct": 27.47,
+        "calmar": 0.6,
+        "sharpe": 0.69,
+        "sortino": 0.7,
+        "ulcer": 14.65,
+        "maxuw_bars": 603,
+        "maxuw_months": 19.8,
+        "yearly": {
+          "2021": {
+            "ret_pct": 1.95,
+            "maxdd_pct": 22.81
+          },
+          "2022": {
+            "ret_pct": 3.39,
+            "maxdd_pct": 24.09
+          },
+          "2023": {
+            "ret_pct": 20.41,
+            "maxdd_pct": 18.42
+          },
+          "2024": {
+            "ret_pct": 33.54,
+            "maxdd_pct": 15.68
+          },
+          "2025": {
+            "ret_pct": 17.77,
+            "maxdd_pct": 15.78
+          },
+          "2026": {
+            "ret_pct": 23.32,
+            "maxdd_pct": 23.83
+          }
+        },
+        "trades": 857,
+        "win_rate_pct": 40.4,
+        "pf": 1.2,
+        "trips": 0,
+        "funding_paid_usd": 1935.56,
+        "lookahead_violations": 0
+      },
+      "cr_oos18": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 363.27,
+        "cagr_pct": 66.68,
+        "maxdd_pct": 19.79,
+        "calmar": 3.37,
+        "sharpe": 1.63,
+        "sortino": 1.87,
+        "ulcer": 8.37,
+        "maxuw_bars": 136,
+        "maxuw_months": 4.5,
+        "yearly": {
+          "2018": {
+            "ret_pct": 47.93,
+            "maxdd_pct": 11.6
+          },
+          "2019": {
+            "ret_pct": 24.76,
+            "maxdd_pct": 19.79
+          },
+          "2020": {
+            "ret_pct": 151.0,
+            "maxdd_pct": 15.36
+          }
+        },
+        "trades": 403,
+        "win_rate_pct": 41.2,
+        "pf": 1.72,
+        "trips": 0,
+        "funding_paid_usd": 950.48,
+        "lookahead_violations": 0
+      },
+      "joint_65_35_5y": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 229.66,
+        "cagr_pct": 22.33,
+        "maxdd_pct": 18.91,
+        "calmar": 1.18,
+        "sharpe": 1.21,
+        "sortino": 1.26,
+        "ulcer": 8.43,
+        "maxuw_bars": 759,
+        "maxuw_months": 24.9,
+        "yearly": {
+          "2021": {
+            "ret_pct": 39.95,
+            "maxdd_pct": 10.24
+          },
+          "2022": {
+            "ret_pct": -6.75,
+            "maxdd_pct": 11.24
+          },
+          "2023": {
+            "ret_pct": 24.97,
+            "maxdd_pct": 8.8
+          },
+          "2024": {
+            "ret_pct": 36.18,
+            "maxdd_pct": 10.17
+          },
+          "2025": {
+            "ret_pct": 8.31,
+            "maxdd_pct": 14.79
+          },
+          "2026": {
+            "ret_pct": 37.02,
+            "maxdd_pct": 11.16
+          }
+        },
+        "rebal_count": 3
+      },
+      "boot_5y": {
+        "med_cagr_pct": 16.38,
+        "p50_dd_pct": 32.02,
+        "p95_dd_pct": 40.46,
+        "trip_40_pct": 5.5
+      }
+    },
+    {
+      "slip_scene": "S3_极端压力（开15+损40bp）",
+      "entry_bp": 15,
+      "sl_bp": 40,
+      "risk_pct": 1.43,
+      "cr_5y": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 155.78,
+        "cagr_pct": 17.19,
+        "maxdd_pct": 28.02,
+        "calmar": 0.61,
+        "sharpe": 0.68,
+        "sortino": 0.7,
+        "ulcer": 15.27,
+        "maxuw_bars": 601,
+        "maxuw_months": 19.7,
+        "yearly": {
+          "2021": {
+            "ret_pct": 2.53,
+            "maxdd_pct": 24.33
+          },
+          "2022": {
+            "ret_pct": 7.71,
+            "maxdd_pct": 24.86
+          },
+          "2023": {
+            "ret_pct": 22.64,
+            "maxdd_pct": 19.39
+          },
+          "2024": {
+            "ret_pct": 28.39,
+            "maxdd_pct": 17.34
+          },
+          "2025": {
+            "ret_pct": 22.74,
+            "maxdd_pct": 16.17
+          },
+          "2026": {
+            "ret_pct": 19.84,
+            "maxdd_pct": 25.55
+          }
+        },
+        "trades": 857,
+        "win_rate_pct": 40.4,
+        "pf": 1.19,
+        "trips": 0,
+        "funding_paid_usd": 2155.71,
+        "lookahead_violations": 0
+      },
+      "cr_oos18": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 414.1,
+        "cagr_pct": 72.57,
+        "maxdd_pct": 20.59,
+        "calmar": 3.52,
+        "sharpe": 1.62,
+        "sortino": 1.87,
+        "ulcer": 9.16,
+        "maxuw_bars": 133,
+        "maxuw_months": 4.4,
+        "yearly": {
+          "2018": {
+            "ret_pct": 52.69,
+            "maxdd_pct": 12.7
+          },
+          "2019": {
+            "ret_pct": 22.88,
+            "maxdd_pct": 20.59
+          },
+          "2020": {
+            "ret_pct": 174.01,
+            "maxdd_pct": 16.31
+          }
+        },
+        "trades": 403,
+        "win_rate_pct": 41.2,
+        "pf": 1.73,
+        "trips": 0,
+        "funding_paid_usd": 1076.03,
+        "lookahead_violations": 0
+      },
+      "joint_65_35_5y": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 265.59,
+        "cagr_pct": 24.48,
+        "maxdd_pct": 18.41,
+        "calmar": 1.33,
+        "sharpe": 1.29,
+        "sortino": 1.34,
+        "ulcer": 7.67,
+        "maxuw_bars": 611,
+        "maxuw_months": 20.1,
+        "yearly": {
+          "2021": {
+            "ret_pct": 40.13,
+            "maxdd_pct": 10.48
+          },
+          "2022": {
+            "ret_pct": -3.65,
+            "maxdd_pct": 9.92
+          },
+          "2023": {
+            "ret_pct": 27.7,
+            "maxdd_pct": 8.69
+          },
+          "2024": {
+            "ret_pct": 38.63,
+            "maxdd_pct": 10.79
+          },
+          "2025": {
+            "ret_pct": 10.35,
+            "maxdd_pct": 14.67
+          },
+          "2026": {
+            "ret_pct": 38.6,
+            "maxdd_pct": 11.28
+          }
+        },
+        "rebal_count": 9
+      },
+      "boot_5y": {
+        "med_cagr_pct": 16.99,
+        "p50_dd_pct": 33.57,
+        "p95_dd_pct": 42.15,
+        "trip_40_pct": 9.0
+      }
+    },
+    {
+      "slip_scene": "S3_极端压力（开15+损40bp）",
+      "entry_bp": 15,
+      "sl_bp": 40,
+      "risk_pct": 1.6,
+      "cr_5y": {
+        "start_date": "2021-01-01",
+        "end_date": "2026-12-03",
+        "years": 5.92,
+        "ret_pct": 132.1,
+        "cagr_pct": 15.28,
+        "maxdd_pct": 32.38,
+        "calmar": 0.47,
+        "sharpe": 0.61,
+        "sortino": 0.62,
+        "ulcer": 17.99,
+        "maxuw_bars": 616,
+        "maxuw_months": 20.2,
+        "yearly": {
+          "2021": {
+            "ret_pct": -0.02,
+            "maxdd_pct": 27.78
+          },
+          "2022": {
+            "ret_pct": 5.72,
+            "maxdd_pct": 27.2
+          },
+          "2023": {
+            "ret_pct": 15.5,
+            "maxdd_pct": 15.14
+          },
+          "2024": {
+            "ret_pct": 23.85,
+            "maxdd_pct": 18.72
+          },
+          "2025": {
+            "ret_pct": 26.52,
+            "maxdd_pct": 17.32
+          },
+          "2026": {
+            "ret_pct": 21.34,
+            "maxdd_pct": 25.6
+          }
+        },
+        "trades": 857,
+        "win_rate_pct": 40.4,
+        "pf": 1.16,
+        "trips": 0,
+        "funding_paid_usd": 2190.57,
+        "lookahead_violations": 0
+      },
+      "cr_oos18": {
+        "start_date": "2018-01-01",
+        "end_date": "2020-12-31",
+        "years": 3.0,
+        "ret_pct": 507.98,
+        "cagr_pct": 82.49,
+        "maxdd_pct": 22.74,
+        "calmar": 3.63,
+        "sharpe": 1.64,
+        "sortino": 1.91,
+        "ulcer": 10.02,
+        "maxuw_bars": 136,
+        "maxuw_months": 4.5,
+        "yearly": {
+          "2018": {
+            "ret_pct": 58.85,
+            "maxdd_pct": 14.12
+          },
+          "2019": {
+            "ret_pct": 30.29,
+            "maxdd_pct": 22.74
+          },
+          "2020": {
+            "ret_pct": 193.75,
+            "maxdd_pct": 18.7
+          }
+        },
+        "trades": 403,
+        "win_rate_pct": 41.2,
+        "pf": 1.73,
+        "trips": 0,
+        "funding_paid_usd": 1401.08,
+        "lookahead_violations": 0
+      },
+      "joint_65_35_5y": {
+        "start_date": "2021-01-04",
+        "end_date": "2026-12-07",
+        "years": 5.92,
+        "ret_pct": 231.46,
+        "cagr_pct": 22.44,
+        "maxdd_pct": 19.76,
+        "calmar": 1.14,
+        "sharpe": 1.18,
+        "sortino": 1.22,
+        "ulcer": 8.37,
+        "maxuw_bars": 611,
+        "maxuw_months": 20.1,
+        "yearly": {
+          "2021": {
+            "ret_pct": 39.06,
+            "maxdd_pct": 10.83
+          },
+          "2022": {
+            "ret_pct": -4.03,
+            "maxdd_pct": 10.76
+          },
+          "2023": {
+            "ret_pct": 24.32,
+            "maxdd_pct": 8.75
+          },
+          "2024": {
+            "ret_pct": 32.75,
+            "maxdd_pct": 10.6
+          },
+          "2025": {
+            "ret_pct": 10.94,
+            "maxdd_pct": 15.06
+          },
+          "2026": {
+            "ret_pct": 35.67,
+            "maxdd_pct": 11.69
+          }
+        },
+        "rebal_count": 5
+      },
+      "boot_5y": {
+        "med_cagr_pct": 17.17,
+        "p50_dd_pct": 35.29,
+        "p95_dd_pct": 44.35,
+        "trip_40_pct": 17.0
+      }
+    }
+  ]
+}
