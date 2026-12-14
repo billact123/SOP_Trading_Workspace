@@ -25,11 +25,12 @@ class SecurityViolation(Exception):
 
 
 class BinanceAPIError(RuntimeError):
-    """币安接口返回业务错误。"""
+    """币安接口返回业务错误（保留 HTTP 状态码便于区分 5xx 与确定性 4xx 业务拒绝）。"""
 
-    def __init__(self, code: int, msg: str) -> None:
+    def __init__(self, code: int, msg: str, http_status: Optional[int] = None) -> None:
         self.code = code
         self.msg = msg
+        self.http_status = http_status
         super().__init__(f"BinanceAPIError({code}): {msg}")
 
 

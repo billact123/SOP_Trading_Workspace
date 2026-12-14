@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import html
+import json
 import logging
 import math
 import re
@@ -49,6 +50,22 @@ class NavStatus:
     snapshot: Optional[Any] = None
     earn_in_flight: bool = False
     snapshot_untrusted: bool = False
+    allow_new_risk: bool = True
+
+
+def compute_passive_yield_since_ms(db: Any, now_ms: int) -> int:
+    """统一计算闲置生息流水拉取起点（独立于主账 last_sync_ms，保留首次故障起点不漏补，修复 B21）。"""
+    lookback_ms = 48 * 3600 * 1000
+    pending_start = int(db.get_state("yield_sync_pending_since_ms", "0") or 0)
+    if pending_start > 0:
+        return max(0, pending_start)
+    last_yield_ms = int(db.get_state("last_yield_sync_ms", "0") or 0)
+    if last_yield_ms > 0:
+        return max(0, last_yield_ms - lookback_ms)
+    nav_init_ms = int(db.get_state("nav_init_ms", "0") or 0)
+    if nav_init_ms > 0:
+        return max(0, nav_init_ms - lookback_ms)
+    return max(0, int(now_ms) - lookback_ms)
 
 
 def _now_ms() -> int:
@@ -70,7 +87,7 @@ def sync_capital_and_nav(
     max_dd_breaker_pct: float,
     notify_flows: bool = True,
     sync_passive_yield: bool = True,
-    prefetched_yield: Optional[Tuple[List[Dict[str, Any]], Optional[Exception]]] = None,
+    prefetched_yield: Optional[Tuple[Any, ...]] = None,
 ) -> NavStatus:
     """对齐账户最新净值、同步外部出入金与资金费流水，并返回基于 NAV 的真实回撤。"""
     residual_msg: Optional[str] = None
@@ -88,14 +105,17 @@ def sync_capital_and_nav(
         flow_sync_degraded = False
         yield_sync_degraded = False
         yield_sync_ran_ok = False
+        yield_covered_start_ms = 0
+        yield_covered_end_ms = 0
         earn_in_flight = bool(str(db.get_state("simple_earn_pending_op_json", "") or "").strip())
         if mode != "paper":
             # 先拉外部流水再取净值快照，消除“余额先变、流水未到”导致的假亏损/假收益瞬时错位
             lookback_ms = 48 * 3600 * 1000
             pre_now_ms = _now_ms()
             query_since_ms = max(0, prev_last_sync_ms - lookback_ms) if prev_last_sync_ms > 0 else max(0, pre_now_ms - lookback_ms)
-            prev_yield_sync_ms = int(db.get_state("last_yield_sync_ms", "0") or 0) or prev_last_sync_ms
-            yield_since_ms = max(0, prev_yield_sync_ms - lookback_ms) if prev_yield_sync_ms > 0 else max(0, pre_now_ms - lookback_ms)
+            yield_since_ms = compute_passive_yield_since_ms(db, pre_now_ms)
+            yield_covered_start_ms = yield_since_ms
+            yield_covered_end_ms = pre_now_ms
             if hasattr(broker, "get_capital_flows"):
                 if hasattr(broker, "last_flow_fetch_had_error"):
                     broker.last_flow_fetch_had_error = False
@@ -115,12 +135,18 @@ def sync_capital_and_nav(
                     raw_fund = []
             # 生息流水完全隔离：异常仅置 yield_sync_degraded 标黄提示，绝不污染 flow_sync_degraded 误锁熔断
             if prefetched_yield is not None:
-                pf_rows, pf_err = prefetched_yield
+                pf_rows = prefetched_yield[0]
+                pf_err = prefetched_yield[1]
+                if len(prefetched_yield) >= 4:
+                    yield_covered_start_ms = int(prefetched_yield[2] or yield_since_ms)
+                    yield_covered_end_ms = int(prefetched_yield[3] or pre_now_ms)
                 if pf_err is not None:
                     logger.warning("拉取闲置生息流水失败（仅影响生息分账，不影响主净值与熔断守护）: %s", pf_err)
                     raw_yield = []
                     yield_sync_degraded = True
                     db.set_state("yield_sync_degraded", "1")
+                    if not db.get_state("yield_sync_pending_since_ms", ""):
+                        db.set_state("yield_sync_pending_since_ms", str(yield_covered_start_ms))
                 else:
                     raw_yield = list(pf_rows or [])
                     yield_sync_ran_ok = True
@@ -129,6 +155,7 @@ def sync_capital_and_nav(
             elif sync_passive_yield and hasattr(broker, "get_passive_yield_records"):
                 try:
                     raw_yield = broker.get_passive_yield_records(start_time_ms=yield_since_ms) or []
+                    yield_covered_end_ms = _now_ms()
                     yield_sync_ran_ok = True
                     if db.get_state("yield_sync_degraded", "0") != "0":
                         db.set_state("yield_sync_degraded", "0")
@@ -137,6 +164,8 @@ def sync_capital_and_nav(
                     raw_yield = []
                     yield_sync_degraded = True
                     db.set_state("yield_sync_degraded", "1")
+                    if not db.get_state("yield_sync_pending_since_ms", ""):
+                        db.set_state("yield_sync_pending_since_ms", str(yield_since_ms))
 
         acc = broker.get_account_snapshot()
         cur_eq = float(acc.total_margin_balance)
@@ -200,6 +229,7 @@ def sync_capital_and_nav(
                 snapshot=acc,
                 earn_in_flight=earn_in_flight,
                 snapshot_untrusted=snapshot_untrusted,
+                allow_new_risk=False,
             )
 
         st = db.ensure_nav_initialized(cur_eq, now_ms=now_ms)
@@ -284,9 +314,44 @@ def sync_capital_and_nav(
                     continue
                 fresh_flows.append(f)
 
-            # P0-1: 休眠/清零账户重新入金 -> 开启新资金纪元，重置 NAV=1.0 & peak_nav=1.0，杜绝重入金幽灵熔断
+            # B14: 当快照与流水均恢复可信时，统一在同一可信基线核销此前挂起的手工出入金登记
+            clear_pending_manual_flows = False
+            if (not snapshot_untrusted) and (not flow_sync_degraded):
+                raw_pmf = str(db.get_state("pending_manual_flows_json", "") or "").strip()
+                if raw_pmf:
+                    try:
+                        pmf_list = json.loads(raw_pmf)
+                        if isinstance(pmf_list, list):
+                            for pmf in pmf_list:
+                                if not isinstance(pmf, dict):
+                                    continue
+                                p_eid = str(pmf.get("external_id", "") or "")
+                                p_amt = float(pmf.get("amount_usdt", 0.0) or 0.0)
+                                p_ts = int(pmf.get("ts_ms") or now_ms)
+                                if not p_eid or abs(p_amt) <= 1e-8 or db.has_capital_flow(p_eid):
+                                    continue
+                                p_dir = "DEPOSIT" if p_amt > 0 else "WITHDRAW"
+                                if hasattr(db, "find_similar_official_flow") and db.find_similar_official_flow(p_dir, p_amt, p_ts, window_sec=48 * 3600) is not None:
+                                    continue
+                                fresh_flows.append(
+                                    {
+                                        "external_id": p_eid,
+                                        "ts_ms": p_ts,
+                                        "amount_usdt": p_amt,
+                                        "asset": str(pmf.get("asset", "USDT")),
+                                        "source": "MANUAL",
+                                        "note": str(pmf.get("note", "挂起手工登记核销")),
+                                    }
+                                )
+                    except Exception as exc:
+                        logger.warning("解析挂起手工资金流水失败: %s", exc)
+                    clear_pending_manual_flows = True
+
+            # P0-1 & B14: 休眠/清零账户重新入金 -> 仅在快照与流水均可信时开启新资金纪元，重置 NAV=1.0 & peak_nav=1.0
             can_reactivate_epoch = (
                 (not just_initialized)
+                and (not snapshot_untrusted)
+                and (not flow_sync_degraded)
                 and cur_eq > DORMANT_EQUITY_THRESHOLD
                 and (
                     was_dormant
@@ -407,7 +472,19 @@ def sync_capital_and_nav(
                         ts_iso, y_date = _ms_to_iso(ts_y)
                         is_pre_init = just_initialized or can_reactivate_epoch or (nav_init_ms > 0 and ts_y <= nav_init_ms)
                         y_note = "BASELINE_PRE_INIT" if is_pre_init else str(yd.get("note", "自动同步生息"))
-                        if db.record_passive_yield(
+                        if hasattr(db, "record_official_passive_yield_atomic"):
+                            inserted_y, _ = db.record_official_passive_yield_atomic(
+                                ts_str=ts_iso,
+                                yield_date=y_date,
+                                asset=str(yd.get("asset", "USDT")),
+                                amount_usdt=amt_y,
+                                source=str(yd.get("source", "SIMPLE_EARN")),
+                                external_id=ext_id,
+                                note=y_note,
+                            )
+                            if inserted_y and (not is_pre_init):
+                                new_yield_count += 1
+                        elif db.record_passive_yield(
                             ts_str=ts_iso,
                             yield_date=y_date,
                             asset=str(yd.get("asset", "USDT")),
@@ -418,14 +495,18 @@ def sync_capital_and_nav(
                         ):
                             if not is_pre_init:
                                 if hasattr(db, "reconcile_manual_passive_yield"):
-                                    db.reconcile_manual_passive_yield(str(yd.get("asset", "USDT")), y_date, amt_y)
+                                    db.reconcile_manual_passive_yield(str(yd.get("asset", "USDT")), y_date, amt_y, official_external_id=ext_id)
                                 new_yield_count += 1
                 except Exception as exc:
                     logger.warning("写入闲置生息流水异常（已隔离，不影响主净值与熔断守护）: %s", exc)
                     yield_sync_degraded = True
                     db.set_state("yield_sync_degraded", "1")
+                    if not db.get_state("yield_sync_pending_since_ms", ""):
+                        db.set_state("yield_sync_pending_since_ms", str(yield_covered_start_ms or pre_now_ms))
             if yield_sync_ran_ok and (not yield_sync_degraded):
-                db.set_state("last_yield_sync_ms", str(now_ms))
+                db.set_state("last_yield_sync_ms", str(yield_covered_end_ms or now_ms))
+                if db.get_state("yield_sync_pending_since_ms", ""):
+                    db.set_state("yield_sync_pending_since_ms", "")
 
             # 3) 空仓残差异常检测兜底（仅当无官方流水捕获、流水分片清洁且非休眠/非在途降级时提醒）
             if (not is_dormant) and (not flow_sync_degraded) and (not snapshot_untrusted) and (not fresh_flows) and (not manual_bindings) and (not just_initialized) and prev_eq > 0 and cur_eq > 0:
@@ -454,7 +535,8 @@ def sync_capital_and_nav(
                                         SELECT COALESCE(SUM(amount_usdt), 0.0) AS s FROM passive_yield
                                         WHERE ts > ?
                                           AND source NOT IN ('MANUAL', 'LDUSDT_MANUAL')
-                                          AND COALESCE(note, '') NOT IN ('BASELINE_PRE_INIT', 'ARCHIVED_PREV_EPOCH')
+                                          AND COALESCE(matched_external_id, '') = ''
+                                          AND COALESCE(note, '') NOT IN ('BASELINE_PRE_INIT', 'ARCHIVED_PREV_EPOCH', 'RECONCILED_BY_OFFICIAL')
                                         """,
                                         (last_iso,),
                                     ).fetchone()
@@ -514,46 +596,52 @@ def sync_capital_and_nav(
             tripped, dd = False, 0.0
         eq_peak_adjusted = peak_nav * shares if shares > 0 else cur_eq
         eff_eq = min(cur_eq, capital_cap_usdt) if (capital_cap_usdt and capital_cap_usdt > 0) else cur_eq
+        allow_new_risk = (not snapshot_untrusted) and ((not flow_sync_degraded) if mode != "paper" else True)
 
         sync_ms_to_save: Optional[int] = None if (flow_sync_degraded or snapshot_untrusted) else now_ms
         all_flows_to_commit = baseline_flows_to_commit + unitized_flows_to_commit
-        nav_extra = {"nav_dormant": "1" if is_dormant else "0", "nav_last_unit": f"{cur_nav:.8f}"}
-        if hasattr(db, "save_nav_state_atomic"):
-            committed = db.save_nav_state_atomic(
-                shares=shares,
-                peak_nav=peak_nav,
-                net_principal=net_principal,
-                last_equity=cur_eq,
-                last_sync_ms=sync_ms_to_save,
-                peak_equity=eq_peak_adjusted,
-                flows_to_insert=all_flows_to_commit,
-                nav_init_ms=now_ms if can_reactivate_epoch else None,
-                manual_bindings=manual_bindings,
-                extra_state=nav_extra,
-                archive_prior_yield=bool(can_reactivate_epoch),
-            )
-            for cf in committed:
-                if cf.get("note") == "BASELINE_PRE_INIT":
-                    continue
-                new_flows.append(
-                    {
-                        "direction": cf["direction"],
-                        "amount_usdt": cf["amount_usdt"],
-                        "asset": cf["asset"],
-                        "nav_before": cf["nav_before"],
-                        "equity_after": cf["equity_after"],
-                        "flow_date": cf["flow_date"],
-                    }
+        nav_extra: Dict[str, str] = {"nav_dormant": "1" if is_dormant else "0", "nav_last_unit": f"{cur_nav:.8f}"}
+        if mode != "paper" and locals().get("clear_pending_manual_flows", False):
+            nav_extra["pending_manual_flows_json"] = ""
+
+        # B15: 快照不可信（在途/降级/休市回退）时，绝不覆盖最后可信基线（last_equity / nav_last_unit / peak_nav / shares）
+        if (not snapshot_untrusted) or (not was_initialized):
+            if hasattr(db, "save_nav_state_atomic"):
+                committed = db.save_nav_state_atomic(
+                    shares=shares,
+                    peak_nav=peak_nav,
+                    net_principal=net_principal,
+                    last_equity=cur_eq,
+                    last_sync_ms=sync_ms_to_save,
+                    peak_equity=eq_peak_adjusted,
+                    flows_to_insert=all_flows_to_commit,
+                    nav_init_ms=now_ms if can_reactivate_epoch else None,
+                    manual_bindings=manual_bindings,
+                    extra_state=nav_extra,
+                    archive_prior_yield=bool(can_reactivate_epoch),
                 )
-        else:
-            db.save_nav_state(
-                shares=shares,
-                peak_nav=peak_nav,
-                net_principal=net_principal,
-                last_equity=cur_eq,
-                last_sync_ms=sync_ms_to_save,
-            )
-            db.set_state("peak_equity", f"{eq_peak_adjusted:.6f}")
+                for cf in committed:
+                    if cf.get("note") == "BASELINE_PRE_INIT":
+                        continue
+                    new_flows.append(
+                        {
+                            "direction": cf["direction"],
+                            "amount_usdt": cf["amount_usdt"],
+                            "asset": cf["asset"],
+                            "nav_before": cf["nav_before"],
+                            "equity_after": cf["equity_after"],
+                            "flow_date": cf["flow_date"],
+                        }
+                    )
+            else:
+                db.save_nav_state(
+                    shares=shares,
+                    peak_nav=peak_nav,
+                    net_principal=net_principal,
+                    last_equity=cur_eq,
+                    last_sync_ms=sync_ms_to_save,
+                )
+                db.set_state("peak_equity", f"{eq_peak_adjusted:.6f}")
 
         if new_flows and notify_flows and notifier is not None:
             cap_desc = "全额自动复利" if (not capital_cap_usdt or capital_cap_usdt <= 0) else f"封顶 {capital_cap_usdt:.0f}U"
@@ -594,6 +682,7 @@ def sync_capital_and_nav(
         snapshot=acc,
         earn_in_flight=earn_in_flight,
         snapshot_untrusted=snapshot_untrusted,
+        allow_new_risk=allow_new_risk,
     )
 
 
@@ -628,6 +717,48 @@ def apply_manual_capital_flow(
         eq_cur = float(acc_before.total_margin_balance)
         open_cnt = int(getattr(acc_before, "open_positions_count", 0) or 0)
         is_dormant = False
+
+        # B14: 实盘在途/降级/休市不可信期间禁止立即按错位净值折算份额，先挂起队列待恢复可信后统一核销
+        if mode != "paper":
+            earn_in_flight_m = bool(str(db.get_state("simple_earn_pending_op_json", "") or "").strip())
+            flow_deg_m = db.get_state("flow_sync_degraded", "0") == "1"
+            snap_untrusted_m = bool(
+                getattr(acc_before, "valuation_fallback", False)
+                or getattr(acc_before, "earn_degraded", False)
+                or getattr(acc_before, "unsettled_degraded", False)
+                or earn_in_flight_m
+                or flow_deg_m
+            )
+            if snap_untrusted_m:
+                ext_id_q = external_id_override or f"MANUAL:{now_ms}:{amt:+.4f}"
+                raw_q = str(db.get_state("pending_manual_flows_json", "") or "").strip()
+                q_list: List[Dict[str, Any]] = []
+                if raw_q:
+                    try:
+                        parsed_q = json.loads(raw_q)
+                        if isinstance(parsed_q, list):
+                            q_list = parsed_q
+                    except Exception:
+                        q_list = []
+                if not any(str(x.get("external_id", "")) == ext_id_q for x in q_list if isinstance(x, dict)):
+                    q_list.append(
+                        {
+                            "external_id": ext_id_q,
+                            "ts_ms": now_ms,
+                            "direction": direction,
+                            "amount_usdt": amt,
+                            "asset": "USDT",
+                            "note": note,
+                        }
+                    )
+                    db.set_state("pending_manual_flows_json", json.dumps(q_list, ensure_ascii=False))
+                return {
+                    "queued": True,
+                    "direction": direction,
+                    "amount_usdt": round(amt, 2),
+                    "external_id": ext_id_q,
+                    "reason": "snapshot_untrusted_or_in_flight",
+                }
 
         if mode == "paper":
             st = db.ensure_nav_initialized(eq_cur, now_ms=now_ms)

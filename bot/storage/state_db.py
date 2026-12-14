@@ -295,6 +295,9 @@ class StateDB:
             flow_cols = {r["name"] for r in conn.execute("PRAGMA table_info(capital_flows)").fetchall()}
             if "matched_external_id" not in flow_cols:
                 conn.execute("ALTER TABLE capital_flows ADD COLUMN matched_external_id TEXT NOT NULL DEFAULT ''")
+            yield_cols = {r["name"] for r in conn.execute("PRAGMA table_info(passive_yield)").fetchall()}
+            if "matched_external_id" not in yield_cols:
+                conn.execute("ALTER TABLE passive_yield ADD COLUMN matched_external_id TEXT NOT NULL DEFAULT ''")
             for tbl in ("trade_history", "execution_fills"):
                 t_cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({tbl})").fetchall()}
                 if "idempotency_key" not in t_cols:
@@ -919,7 +922,7 @@ class StateDB:
     def get_passive_yield_by_month(self, year_month: str) -> List[Dict[str, Any]]:
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM passive_yield WHERE yield_date LIKE ? AND COALESCE(note, '') NOT IN ('BASELINE_PRE_INIT', 'ARCHIVED_PREV_EPOCH') ORDER BY id ASC",
+                "SELECT * FROM passive_yield WHERE yield_date LIKE ? AND COALESCE(matched_external_id, '') = '' AND COALESCE(note, '') NOT IN ('BASELINE_PRE_INIT', 'ARCHIVED_PREV_EPOCH', 'RECONCILED_BY_OFFICIAL') ORDER BY id ASC",
                 (f"{year_month}%",),
             ).fetchall()
             return [dict(r) for r in rows]
@@ -927,7 +930,7 @@ class StateDB:
     def get_recent_passive_yields(self, limit: int = 10) -> List[Dict[str, Any]]:
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM passive_yield WHERE COALESCE(note, '') NOT IN ('BASELINE_PRE_INIT', 'ARCHIVED_PREV_EPOCH') ORDER BY id DESC LIMIT ?",
+                "SELECT * FROM passive_yield WHERE COALESCE(matched_external_id, '') = '' AND COALESCE(note, '') NOT IN ('BASELINE_PRE_INIT', 'ARCHIVED_PREV_EPOCH', 'RECONCILED_BY_OFFICIAL') ORDER BY id DESC LIMIT ?",
                 (max(1, int(limit)),),
             ).fetchall()
             return [dict(r) for r in rows]
@@ -936,23 +939,24 @@ class StateDB:
         with self._connect() as conn:
             if up_to_month:
                 row = conn.execute(
-                    "SELECT COALESCE(SUM(amount_usdt), 0.0) AS s FROM passive_yield WHERE COALESCE(note, '') NOT IN ('BASELINE_PRE_INIT', 'ARCHIVED_PREV_EPOCH') AND substr(yield_date, 1, 7) <= ?",
+                    "SELECT COALESCE(SUM(amount_usdt), 0.0) AS s FROM passive_yield WHERE COALESCE(matched_external_id, '') = '' AND COALESCE(note, '') NOT IN ('BASELINE_PRE_INIT', 'ARCHIVED_PREV_EPOCH', 'RECONCILED_BY_OFFICIAL') AND substr(yield_date, 1, 7) <= ?",
                     (up_to_month,),
                 ).fetchone()
             else:
                 row = conn.execute(
-                    "SELECT COALESCE(SUM(amount_usdt), 0.0) AS s FROM passive_yield WHERE COALESCE(note, '') NOT IN ('BASELINE_PRE_INIT', 'ARCHIVED_PREV_EPOCH')"
+                    "SELECT COALESCE(SUM(amount_usdt), 0.0) AS s FROM passive_yield WHERE COALESCE(matched_external_id, '') = '' AND COALESCE(note, '') NOT IN ('BASELINE_PRE_INIT', 'ARCHIVED_PREV_EPOCH', 'RECONCILED_BY_OFFICIAL')"
                 ).fetchone()
             return float(row["s"] if row else 0.0)
 
     def delete_last_manual_passive_yield(self) -> Optional[Dict[str, Any]]:
-        """撤销最近一条手动登记的生息记录（用于 /yield_undo 纠偏，不动自动同步流水）。"""
+        """撤销最近一条未核销的手动登记生息记录（用于 /yield_undo 纠偏，不动自动同步流水）。"""
         with self._connect() as conn:
             row = conn.execute(
                 """
                 SELECT * FROM passive_yield
                 WHERE source IN ('MANUAL', 'LDUSDT_MANUAL')
-                  AND COALESCE(note, '') NOT IN ('BASELINE_PRE_INIT', 'ARCHIVED_PREV_EPOCH')
+                  AND COALESCE(matched_external_id, '') = ''
+                  AND COALESCE(note, '') NOT IN ('BASELINE_PRE_INIT', 'ARCHIVED_PREV_EPOCH', 'RECONCILED_BY_OFFICIAL')
                 ORDER BY id DESC LIMIT 1
                 """
             ).fetchone()
@@ -962,16 +966,121 @@ class StateDB:
             conn.execute("DELETE FROM passive_yield WHERE id = ?", (int(rec["id"]),))
             return rec
 
+    @staticmethod
+    def _select_manual_yield_match(
+        rows: List[Any],
+        dt_ref: datetime,
+        amt: float,
+    ) -> Optional[Dict[str, Any]]:
+        """严格筛选待绑定的手工生息记录：紧容差、同日优先、多候选歧义拒绝误绑定（修复 B22）。"""
+        tol = min(0.01, max(0.0005, abs(amt) * 0.005))
+        tier_same_day: List[Dict[str, Any]] = []
+        tier_adj_day: List[Dict[str, Any]] = []
+        for r in rows:
+            try:
+                dt_r = datetime.strptime(str(r["yield_date"])[:10], "%Y-%m-%d")
+            except Exception:
+                continue
+            day_diff = abs((dt_ref - dt_r).days)
+            if day_diff > 1:
+                continue
+            if abs(float(r["amount_usdt"]) - amt) <= tol:
+                if day_diff == 0:
+                    tier_same_day.append(dict(r))
+                else:
+                    tier_adj_day.append(dict(r))
+        if len(tier_same_day) == 1:
+            return tier_same_day[0]
+        if len(tier_same_day) > 1:
+            return None
+        if len(tier_adj_day) == 1:
+            return tier_adj_day[0]
+        return None
+
+    def record_official_passive_yield_atomic(
+        self,
+        ts_str: str,
+        yield_date: str,
+        asset: str,
+        amount_usdt: float,
+        source: str,
+        external_id: str,
+        note: str = "",
+    ) -> Tuple[bool, Optional[Dict[str, Any]]]:
+        """单事务原子写入官方派息并一对一绑定唯一匹配的手工补登（保留原金额不置零、中断重跑可补绑，修复 B22）。"""
+        a = str(asset or "USDT").upper()
+        src = str(source or "SIMPLE_EARN").upper()
+        amt = float(amount_usdt)
+        now_iso = _utc_now()
+        can_reconcile = note not in ("BASELINE_PRE_INIT", "ARCHIVED_PREV_EPOCH")
+        dt_ref: Optional[datetime] = None
+        if can_reconcile:
+            try:
+                dt_ref = datetime.strptime(str(yield_date)[:10], "%Y-%m-%d")
+            except Exception:
+                dt_ref = None
+
+        with self._lock:
+            conn = sqlite3.connect(str(self.db_path), timeout=15.0, isolation_level=None)
+            conn.row_factory = sqlite3.Row
+            try:
+                conn.execute("PRAGMA journal_mode=WAL;")
+                conn.execute("BEGIN IMMEDIATE;")
+                cur = conn.execute(
+                    """
+                    INSERT OR IGNORE INTO passive_yield(
+                        ts, yield_date, asset, amount_usdt, source, external_id, note, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (ts_str, yield_date, a, amt, src, external_id, note, now_iso),
+                )
+                inserted = cur.rowcount > 0
+                bound_row: Optional[Dict[str, Any]] = None
+                if can_reconcile and dt_ref is not None and external_id:
+                    already_bound = conn.execute(
+                        "SELECT id FROM passive_yield WHERE matched_external_id = ? LIMIT 1",
+                        (external_id,),
+                    ).fetchone()
+                    if already_bound is None:
+                        manual_rows = conn.execute(
+                            """
+                            SELECT * FROM passive_yield
+                            WHERE source IN ('MANUAL', 'LDUSDT_MANUAL')
+                              AND asset = ?
+                              AND COALESCE(matched_external_id, '') = ''
+                              AND COALESCE(note, '') NOT IN ('BASELINE_PRE_INIT', 'ARCHIVED_PREV_EPOCH', 'RECONCILED_BY_OFFICIAL')
+                            ORDER BY id ASC
+                            """,
+                            (a,),
+                        ).fetchall()
+                        cand = self._select_manual_yield_match(manual_rows, dt_ref, amt)
+                        if cand is not None:
+                            conn.execute(
+                                "UPDATE passive_yield SET matched_external_id = ? WHERE id = ? AND COALESCE(matched_external_id, '') = ''",
+                                (external_id, int(cand["id"])),
+                            )
+                            bound_row = cand
+                conn.execute("COMMIT;")
+                return inserted, bound_row
+            except Exception:
+                try:
+                    conn.execute("ROLLBACK;")
+                except Exception:
+                    pass
+                raise
+            finally:
+                conn.close()
+
     def reconcile_manual_passive_yield(
         self,
         asset: str,
         yield_date: str,
         amount_usdt: float,
+        official_external_id: str = "OFFICIAL_RECONCILED",
     ) -> Optional[Dict[str, Any]]:
-        """当官方自动派息到达时，核销同资产/近日期/近金额的手工补登记录，防止双记生息。"""
+        """当官方自动派息到达时，严格一对一绑定同资产/精确日期与金额的手工补登记录（保留原金额，防误销）。"""
         a = str(asset or "USDT").upper()
         amt = float(amount_usdt)
-        tol = max(0.02, abs(amt) * 0.01)
         try:
             dt_ref = datetime.strptime(str(yield_date)[:10], "%Y-%m-%d")
         except Exception:
@@ -982,22 +1091,19 @@ class StateDB:
                 SELECT * FROM passive_yield
                 WHERE source IN ('MANUAL', 'LDUSDT_MANUAL')
                   AND asset = ?
+                  AND COALESCE(matched_external_id, '') = ''
                   AND COALESCE(note, '') NOT IN ('BASELINE_PRE_INIT', 'ARCHIVED_PREV_EPOCH', 'RECONCILED_BY_OFFICIAL')
                 ORDER BY id ASC
                 """,
                 (a,),
             ).fetchall()
-            for r in rows:
-                try:
-                    dt_r = datetime.strptime(str(r["yield_date"])[:10], "%Y-%m-%d")
-                except Exception:
-                    continue
-                if abs((dt_ref - dt_r).days) <= 1 and abs(float(r["amount_usdt"]) - amt) <= tol:
-                    conn.execute(
-                        "UPDATE passive_yield SET note = 'RECONCILED_BY_OFFICIAL', amount_usdt = 0.0 WHERE id = ?",
-                        (int(r["id"]),),
-                    )
-                    return dict(r)
+            cand = self._select_manual_yield_match(rows, dt_ref, amt)
+            if cand is not None:
+                conn.execute(
+                    "UPDATE passive_yield SET matched_external_id = ? WHERE id = ? AND COALESCE(matched_external_id, '') = ''",
+                    (str(official_external_id or "OFFICIAL_RECONCILED"), int(cand["id"])),
+                )
+                return cand
         return None
 
     # --- positions ---
@@ -1564,7 +1670,7 @@ class StateDB:
                 "SELECT * FROM funding_income WHERE income_date LIKE ? ORDER BY id ASC", (like_pat,)
             ).fetchall()
             yield_rows = conn.execute(
-                "SELECT * FROM passive_yield WHERE yield_date LIKE ? AND COALESCE(note, '') NOT IN ('BASELINE_PRE_INIT', 'ARCHIVED_PREV_EPOCH') ORDER BY id ASC",
+                "SELECT * FROM passive_yield WHERE yield_date LIKE ? AND COALESCE(matched_external_id, '') = '' AND COALESCE(note, '') NOT IN ('BASELINE_PRE_INIT', 'ARCHIVED_PREV_EPOCH', 'RECONCILED_BY_OFFICIAL') ORDER BY id ASC",
                 (like_pat,),
             ).fetchall()
 

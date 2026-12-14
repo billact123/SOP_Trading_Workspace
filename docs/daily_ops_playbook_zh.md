@@ -175,11 +175,11 @@
 
 #### 1. 美股线：闲置 USDC 全自动进出币安 `Simple Earn`（活期赚币）
 
-- **全自动扫钱模式（安全默认关闭，须显式开启）**：`settings.example.yaml` 默认 `simple_earn_auto_sweep.enabled: false`；请先在 VPS 跑通严格按额微额验证脚本 `verify_simple_earn_micro.py` 确认权限、官方终态（`SUCCESS`/`PAID`）与零外部流水污染后，再在正式 `bot/config/settings.yaml` 中改为 `enabled: true`（仅 `equity_spot + live` 且未暂停/未熔断、通过 API 现货交易权限校验时生效）：
-  1. **开盘前锁外合并预赎回（`09:20 ET` 及开盘前 Phase 1）**：一次性合并计算当日全部卫星与 `QQQ` 净资金需求，**在 `_op_lock` 之外**发起唯一 1 笔严格按额赎回（禁 `redeemAll`）并轮询官方 `PAID` 终态，绝不阻塞 15 秒客户端止损守护、绝不跨候选重复赎回；
-  2. **开盘后/盘后锁外闲置扫入**：仅在未暂停、未熔断且过了反向冷却期（默认 30 分钟）时，按单币 `USDC` 可用余额扣除 `20 USDC` 缓冲并受灰度 `capital_cap_usdt` / `max_manage_usdt` 授权上限约束，将超出 `50 USDC` 的闲置自动申购进 `USDC001`；
-  3. **在途账本与峰值/熔断冻结**：每次申赎均先在 SQLite 持久化 `IN_FLIGHT` 在途状态，在官方终态对账完成前自动冻结 `peak_nav` 更新与 35% 熔断判定，防止双侧分时快照导致假峰值或误熔断；若接口超时或返回未知结果，锁定待对账并推送告警，绝不重复提交。
-- **手动兜底**：若未开启自动扫钱或遇接口异常降级，美股机器人下单只扣 Funding 资金钱包，从深熊转回半配/牛市前须在币安 App 手动把 Simple Earn 活期 USDC 赎回回 Funding 钱包。
+- **全自动扫钱模式（安全默认关闭，须显式开启）**：`settings.example.yaml` 默认 `simple_earn_auto_sweep.enabled: false`；请先在 VPS 跑通严格按额微额验证脚本 `verify_simple_earn_micro.py` 确认权限、官方终态（`SUCCESS`/`PAID`）、双侧余额回归与零外部流水污染后，再在正式 `bot/config/settings.yaml` 中改为 `enabled: true`（仅 `equity_spot + live`、资产与股票计价币 `USDC` 一致、未暂停/未熔断且通过 API 严格布尔权限校验时生效）：
+  1. **开盘前锁外合并预赎回（`09:20 ET` 及开盘前 Phase 1）**：按与开盘主流程一致的只读交易计划合并计算当日卫星与 `QQQ` 净资金需求，**在 `_op_lock` 之外**先完成全部只读预检，再以唯一本地 `op_id` 发起单笔严格按额赎回（禁 `redeemAll`），并将慢速开盘快照与挂单轮询移出 `_op_lock`（客户端止损守护按 `15 秒` 为默认调度目标，极端网络中断下不构成物理零延迟保证）；
+  2. **开盘后/盘后锁外闲置扫入**：仅在净值与流水均可信、未暂停、未熔断、无在途操作且过了持久化反向冷却期（默认 30 分钟，重启保留）时，按单币 `USDC` 可用余额扣除 `20 USDC` 缓冲并受灰度 `capital_cap_usdt` / `max_manage_usdt` 授权上限约束，将超出 `50 USDC` 的闲置自动申购进 `USDC001`；
+  3. **五态账本与双侧收敛冻结**：状态机严格区分「未发送（预检拒绝） / 发送结果未知（5xx、`-1006`、`-1007`、超时） / 已受理待查 / 终态已见待双侧余额收敛 / 已收敛结案」。只要处于未收敛或任一余额/流水降级态，系统自动**禁止全部新增买入**并冻结峰值更新、试运行迁移、普通熔断与手工份额折算（仅放行止损与降风险卖出）；
+- **异常与手动处置红线**：若未开启自动扫钱、或确定未发送（预检拒绝）导致 Funding 现金不足，可在币安 App 手动赎回；**但若告警提示「结果未知（`SENT_UNKNOWN`）」或「终态待到账（`HIST_DONE_WAIT_BALANCE`）」，严禁直接手动补赎回/补申购**——必须先查币安官方 `subscriptionRecord` / `redemptionRecord` 历史与 Funding/Earn 双方余额确认已否执行，再人工处置。
 
 #### 2. 加密线：U 本位合约买 `BFUSD / LDUSDT` 边当保证金边吃息
 

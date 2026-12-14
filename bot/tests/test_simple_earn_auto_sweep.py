@@ -315,6 +315,7 @@ def _make_engine(
             "reverse_cooldown_sec": reverse_cooldown_sec,
         },
         "liquidity": {"min_24h_vol_usdt": 1000.0, "max_spread_pct": 0.01},
+        "_earn_api_perm_ok": True,
     }
     uni = [
         SymbolConfig("NVDAUSDT", "NVDA", "nvda.us", "英伟达", "tech_us", "半导体与AI算力"),
@@ -349,6 +350,8 @@ def test_adapter_decimal_strict_validation_no_implicit_redeem_all_and_product_bi
                 {"asset": "USDC", "productId": "USDC001", "status": "PURCHASING", "canPurchase": True, "canRedeem": True, "isSoldOut": False, "minPurchaseAmount": "0.01"},
                 {"asset": "BTC", "productId": "BTC001", "status": "PURCHASING", "canPurchase": True, "canRedeem": True, "isSoldOut": False, "minPurchaseAmount": "0.001"},
             ]}
+        if path == "/sapi/v1/simple-earn/flexible/personalLeftQuota":
+            return {"leftPersonalQuota": "60000000"}
         if path == "/sapi/v1/simple-earn/flexible/position":
             return {"total": 1 if state["earn"] > 0 else 0, "rows": [{"asset": "USDC", "productId": "USDC001", "totalAmount": str(state["earn"]), "collateralAmount": "0", "canRedeem": True}] if state["earn"] > 0 else []}
         if path == "/sapi/v1/asset/get-funding-asset":
@@ -367,7 +370,7 @@ def test_adapter_decimal_strict_validation_no_implicit_redeem_all_and_product_bi
             state["funding"] += amt
             return {"redeemId": "202", "success": True}
         if path == "/sapi/v1/simple-earn/flexible/history/redemptionRecord":
-            return {"rows": [{"redeemId": "202", "status": "PAID", "amount": "1.12"}]}
+            return {"rows": [{"redeemId": "202", "asset": "USDC", "projectId": "USDC001", "status": "PAID", "amount": "1.12", "destAccount": "FUNDING"}]}
         return {}
 
     monkeypatch.setattr(adp, "_signed_request", fake_signed)
@@ -597,3 +600,424 @@ def test_micro_script_guards_and_sector_map_fallback() -> None:
 
     with pytest.raises(RuntimeError, match="last_flow_fetch_had_error"):
         run_micro_verification(amount=2.0, adapter=FakeErrFlowAdapter())
+
+
+# ==============================================================================
+# 二审 27 项缺陷（B01–B25）专项对抗式回归测试（对齐二审报告 3.3 & 4.3 放行标准）
+# ==============================================================================
+
+
+def test_b01_b02_untrusted_snapshot_blocks_new_buys_and_freezes_probation(tmp_path: Path, monkeypatch) -> None:
+    """B01 & B02: 不可信快照（在途或未结算降级）严禁新增买入（QQQ与卫星均为0），且冻结试运行锁存与 /status 自动毕业。"""
+    monkeypatch.setattr("bot.runner.is_us_settlement_blackout_now", lambda: False)
+
+    # 1) B01: 50% 真实回撤 + 在途未决标记（或关自动申赎+unsettled_degraded=True）-> 开盘必须 0 买入，可信恢复后必须锁存
+    for case_name, earn_en, set_inflight, set_unsettled in (
+        ("inflight", True, True, False),
+        ("unsettled_only", False, False, True),
+    ):
+        br = FakeEquityEarnBroker(funding_cash=5000.0, earn_cash=0.0)
+        eng, db, _ = _make_engine(tmp_path / case_name, br, mode="live", earn_enabled=earn_en, capital_cap_usdt=1000.0)
+        db.set_state("last_macro_json", '{"date":"2026-12-14","qqq_close":520,"qqq_ema50":500,"qqq_ema200":480,"vix_close":16,"regime":2,"regime_text":"牛市"}')
+        st0 = eng._sync_nav_status(notify_flows=False, sync_passive_yield=False)
+        assert st0.nav == pytest.approx(1.0) and st0.allow_new_risk is True
+
+        # 跌去 50% 至 2,500
+        br.funding_cash = 2500.0
+        br.unsettled_degraded = set_unsettled
+        if set_inflight:
+            eng._set_pending_earn_op({"op_id": "op1", "op_type": "REDEEM", "asset": "USDC", "amount": 500.0, "amount_str": "500.00", "biz_id": "R99", "status": "ACCEPTED", "created_ms": int(time.time() * 1000)})
+        db.save_pending_signals(
+            [SignalCandidate("2026-12-14", "NVDAUSDT", "英伟达", "tech_us", "A", 100.0, 90.0, 5.0, 5.0, 0.25, reason="突破")],
+            exec_date="2026-12-15",
+            approval_status="AUTO",
+        )
+        res = eng.run_market_open(dry_run=False, exec_date_override="2026-12-15")
+        assert res["opened"] == []
+        assert br.core_buys == []
+        assert br.opened_syms == []
+        assert "halted_untrusted" in res
+
+        # 恢复可信后，同一 50% 回撤必须精准触发普通熔断
+        br.unsettled_degraded = False
+        eng._set_pending_earn_op(None)
+        st_rec = eng._sync_nav_status(notify_flows=False, sync_passive_yield=False)
+        assert st_rec.tripped is True
+
+    # 2) B02: 试运行期内在途缺账(NAV=0.204)看门狗绝不二次锁存也不卖 QQQ；在途双算(NAV=1.996)调用 /status 绝不误毕业
+    br2 = FakeEquityEarnBroker(funding_cash=4000.0, earn_cash=0.0, qqq_qty=2.0, qqq_px=500.0)
+    eng2, db2, _ = _make_engine(tmp_path / "b02", br2, mode="live", earn_enabled=True)
+    db2.open_new_position(PositionRecord("QQQUSDT", "纳指100 ETF", "CORE", 2.0, 500.0, 0.0, 0.0, None, 500.0, "", "", "2026-12-10", 1))
+    eng2._sync_nav_status(notify_flows=False, sync_passive_yield=False)
+    db2.set_state("resume_probation_active", "1")
+    db2.set_state("resume_probation_anchor_nav", "1.00000000")
+    eng2._set_pending_earn_op({"op_id": "op2", "op_type": "SUBSCRIBE", "asset": "USDC", "amount": 3980.0, "amount_str": "3980.00", "biz_id": "P99", "status": "ACCEPTED", "created_ms": int(time.time() * 1000)})
+
+    # 缺账至 20 cash + 1000 QQQ -> NAV=0.204
+    br2.funding_cash = 20.0
+    br2.earn_cash = 0.0
+    wd = eng2.run_watchdog(skip_yield_sync=True)
+    assert wd["tripped"] is False
+    assert wd["probation_relatched"] is False
+    assert db2.get_state("breaker_latched", "0") != "1"
+    assert db2.is_paused() is False
+    assert br2.core_sells == []
+    assert float(db2.get_state("nav_last_equity")) == pytest.approx(5000.0)  # B15: 不覆盖最后可信基线
+
+    # 双算至 4000 cash + 3980 earn + 1000 QQQ -> NAV=1.796，调只读 /status 绝不能把试运行毕业成 0
+    br2.funding_cash = 4000.0
+    br2.earn_cash = 3980.0
+    eng2._handle_telegram_update_locked({"message": {"text": "/status"}})
+    assert db2.get_state("resume_probation_active") == "1"
+
+
+def test_b03_b04_b05_b06_convergence_504_opid_cas_and_precheck_before_inflight(tmp_path: Path, monkeypatch) -> None:
+    """B03/B04/B05/B06: 终态早于余额收敛不得清锁防重赎；504/-1007/-1006 归未知态；无号不误配旧单与旧对账不覆新单；预检失败不写 IN_FLIGHT。"""
+    monkeypatch.setattr("bot.runner.is_us_settlement_blackout_now", lambda: False)
+
+    # 1) B03: PAID 早于 Funding 到账 -> 维持 HIST_DONE_WAIT_BALANCE，二次预赎回绝不重复发起，双侧收敛后才结案
+    class DelayedBalanceBroker(FakeEquityEarnBroker):
+        def redeem_simple_earn_flexible(self, amount, asset="USDC", product_id=None, redeem_all=False, allow_redeem_all=False, wait_sec=0.0):
+            amt = round(min(float(amount), self.earn_cash), 2)
+            self.redeem_calls.append(amt)
+            self._op_seq += 1
+            rid = f"R_DELAY_{self._op_seq}"
+            # 模拟官方历史立刻返回 PAID，但 Funding 余额尚未增加（仍为 20）！
+            self._op_records[rid] = {"status": "PAID", "terminal": True, "ok": True, "amount": amt, "biz_id": rid, "record": {"redeemId": rid, "asset": "USDC", "projectId": "USDC001", "amount": f"{amt:.2f}", "destAccount": "FUNDING"}}
+            return {"success": True, "sent": True, "accepted": True, "settled": False, "history_terminal": True, "terminal_status": "PAID", "product_id": "USDC001", "asset": "USDC", "redeemed": amt, "requested": amt, "redeem_all": False, "arrived_in_funding": False, "redeem_id": rid}
+
+    br_d = DelayedBalanceBroker(funding_cash=20.0, earn_cash=4980.0)
+    eng_d, db_d, _ = _make_engine(tmp_path / "b03", br_d, mode="live", earn_enabled=True, capital_cap_usdt=1000.0)
+    db_d.set_state("last_macro_json", '{"date":"2026-12-14","qqq_close":520,"qqq_ema50":500,"qqq_ema200":480,"vix_close":16,"regime":2,"regime_text":"牛市"}')
+    eng_d._sync_nav_status(notify_flows=False, sync_passive_yield=False)
+
+    eng_d.run_pre_open_earn_redeem(exec_date_override="2026-12-15")
+    assert len(br_d.redeem_calls) == 1
+    pend = eng_d._get_pending_earn_op()
+    assert pend is not None and pend["status"] == "HIST_DONE_WAIT_BALANCE"
+
+    # 再次调用预赎回（如 09:32 开盘 Phase 1）：因为余额未收敛，绝不能发第二笔！
+    res2 = eng_d.run_pre_open_earn_redeem(exec_date_override="2026-12-15")
+    assert res2 == {"action": "PENDING_OP_ACTIVE"}
+    assert len(br_d.redeem_calls) == 1
+
+    # 余额终于双侧收敛后，对账结案清锁
+    amt_sent = br_d.redeem_calls[0]
+    br_d.earn_cash -= amt_sent
+    br_d.funding_cash += amt_sent
+    assert eng_d._reconcile_pending_earn_op() is True
+    assert eng_d._get_pending_earn_op() is None
+
+    # 2) B04: HTTP 504 + 业务码 -1007 / -1006 必须识别为 unknown_outcome=True
+    adp = BinanceEquitySpotAdapter(universe=[SymbolConfig("QQQUSDT", "QQQ", "qqq.us", "QQQ", "etf_pos")], api_key="k", api_secret="s")
+    assert adp._is_unknown_outcome_api_error(BinanceAPIError(-1007, "Timeout", http_status=504)) is True
+    assert adp._is_unknown_outcome_api_error(BinanceAPIError(-1006, "Unexpected", http_status=500)) is True
+    assert adp._is_unknown_outcome_api_error(BinanceAPIError(-1007, "Timeout", http_status=400)) is True
+    assert adp._is_unknown_outcome_api_error(BinanceAPIError(-6005, "Insufficient balance", http_status=400)) is False
+
+    # 3) B05: 无号对账不得误配 30 秒前金额 2 的旧 PAID 单；CAS 防止旧 op_id 清除新 op_id
+    now_ms = int(time.time() * 1000)
+    adp_h = BinanceEquitySpotAdapter(universe=[], api_key="k", api_secret="s")
+    adp_h._signed_request = lambda method, path, params=None, **kw: {  # type: ignore[method-assign]
+        "rows": [
+            {"redeemId": "OLD_2", "asset": "USDC", "projectId": "USDC001", "amount": "2.00", "status": "PAID", "destAccount": "FUNDING", "time": now_ms - 30_000},
+        ]
+    }
+    st_no_match = adp_h.get_simple_earn_op_status(
+        "REDEEM", "", asset="USDC", product_id="USDC001", start_time_ms=now_ms - 5000,
+        expected_amount=900.0, expected_wallet="FUNDING",
+    )
+    assert st_no_match["status"] == "NOT_FOUND" and st_no_match["terminal"] is False
+
+    eng_d._set_pending_earn_op({"op_id": "NEW_OP", "op_type": "REDEEM", "status": "ACCEPTED"})
+    assert eng_d._cas_update_pending_earn_op("OLD_OP", None) is False
+    assert eng_d._get_pending_earn_op()["op_id"] == "NEW_OP"
+    eng_d._set_pending_earn_op(None)
+
+    # 4) B06: 只读预检抛异常（0 次 POST）绝不残留 IN_FLIGHT 永久锁死熔断
+    br_pre = FakeEquityEarnBroker(funding_cash=5000.0, earn_cash=0.0)
+    br_pre.get_simple_earn_flexible_balance = lambda asset="USDC", **kw: (_ for _ in ()).throw(RuntimeError("precheck timeout"))  # type: ignore[method-assign]
+    eng_pre, _, _ = _make_engine(tmp_path / "b06", br_pre, mode="live", earn_enabled=True)
+    assert eng_pre._sweep_idle_cash_to_simple_earn("precheck_fail_test") is None
+    assert eng_pre._get_pending_earn_op() is None
+    assert br_pre.subscribe_calls == []
+
+
+def test_b07_malformed_responses_empty_earn_drop_and_thread_safe_degraded() -> None:
+    """B07: 意外空活期列表在钱包无对冲时标 earn_degraded；Funding/unsettled 返回 {} 拒绝放行；并发线程不踩踏降级位。"""
+    uni = [SymbolConfig("QQQUSDT", "QQQ", "qqq.us", "QQQ", "etf_pos")]
+    adp = BinanceEquitySpotAdapter(universe=uni, api_key="k", api_secret="s")
+    mode_st = {"earn_empty": False, "unsettled_bad": False, "funding_bad": False}
+
+    def fake_signed(method, path, params=None, **kw):
+        if path == "/sapi/v1/asset/get-funding-asset":
+            if mode_st["funding_bad"]:
+                return {}
+            return [{"asset": "USDC", "free": "20.0", "locked": "0", "freeze": "0"}]
+        if path == "/sapi/v3/asset/getUserAsset":
+            return []
+        if path == "/sapi/v1/simple-earn/flexible/position":
+            if mode_st["earn_empty"]:
+                return {"total": 0, "rows": []}
+            return {"total": 1, "rows": [{"asset": "USDC", "productId": "USDC001", "totalAmount": "4980.0"}]}
+        if path == "/sapi/v1/equity/unsettled-balance":
+            return {} if mode_st["unsettled_bad"] else []
+        return []
+
+    adp._signed_request = fake_signed  # type: ignore[method-assign]
+    snap0 = adp.get_account_snapshot()
+    assert snap0.total_margin_balance == pytest.approx(5000.0)
+    assert snap0.earn_degraded is False and snap0.unsettled_degraded is False
+
+    # 1) 意外空列表（Funding 仍为 20，4980 无故蒸发）-> 标 earn_degraded=True，不归零缓存
+    mode_st["earn_empty"] = True
+    snap_drop = adp.get_account_snapshot()
+    assert snap_drop.earn_degraded is True
+    assert adp._last_simple_earn_cash == pytest.approx(4980.0)
+
+    # 2) unsettled 返回 {} -> 必须标 unsettled_degraded=True
+    mode_st["earn_empty"] = False
+    mode_st["unsettled_bad"] = True
+    snap_u = adp.get_account_snapshot()
+    assert snap_u.unsettled_degraded is True
+
+    # 3) Funding 返回 {} -> 必须抛 RuntimeError 中止快照
+    mode_st["unsettled_bad"] = False
+    mode_st["funding_bad"] = True
+    with pytest.raises(RuntimeError, match="钱包余额"):
+        adp.get_account_snapshot()
+
+
+def test_b08_b09_sl_guard_executes_during_slow_market_open_and_tier2_respects_hard_cap(tmp_path: Path, monkeypatch) -> None:
+    """B08 & B09: 开盘挂起慢下单期间，15s 客户端止损守护对存量卫星 <0.35s 立即平仓零双卖；两档限价重报价严格 <= 1,000 硬上限。"""
+    monkeypatch.setattr("bot.runner.is_us_settlement_blackout_now", lambda: False)
+
+    # 1) B08: 开盘买 AAPL 挂起 1.0s 时，已持有的 NVDA 跌穿止损，15s 守护必须立即完成平仓
+    entered_open = threading.Event()
+    release_open = threading.Event()
+
+    class SlowOpenBroker(FakeEquityEarnBroker):
+        def open_position_with_protection(self, symbol, engine, qty, initial_sl, spec, **kwargs):
+            if symbol == "AAPLUSDT":
+                entered_open.set()
+                release_open.wait(timeout=3.0)
+            return super().open_position_with_protection(symbol, engine, qty, initial_sl, spec, **kwargs)
+
+    br = SlowOpenBroker(funding_cash=5000.0, earn_cash=0.0, nvda_px=80.0)
+    br.sat_qtys["NVDAUSDT"] = 5.0
+    eng, db, _ = _make_engine(tmp_path / "b08", br, mode="live", earn_enabled=False, core_enabled=False)
+    db.open_new_position(PositionRecord("NVDAUSDT", "英伟达", "A", 5.0, 100.0, 90.0, 90.0, None, 100.0, "CLIENT", "", "2026-12-10", 1))
+    db.set_state("last_macro_json", '{"date":"2026-12-14","qqq_close":520,"qqq_ema50":500,"qqq_ema200":480,"vix_close":16,"regime":2,"regime_text":"牛市"}')
+    db.save_pending_signals(
+        [SignalCandidate("2026-12-14", "AAPLUSDT", "苹果", "tech_us", "A", 80.0, 72.0, 4.0, 5.0, 0.25, reason="突破")],
+        exec_date="2026-12-15",
+        approval_status="AUTO",
+    )
+
+    t_open = threading.Thread(target=eng.run_market_open, kwargs={"dry_run": False, "exec_date_override": "2026-12-15"})
+    t_open.start()
+    assert entered_open.wait(timeout=2.0)
+
+    t0 = time.monotonic()
+    sl_res = eng.run_client_sl_guard(force_session_open=True)
+    elapsed = time.monotonic() - t0
+    release_open.set()
+    t_open.join(timeout=4.0)
+
+    assert elapsed < 0.40, f"15s 止损守护被开盘慢下单阻塞了 {elapsed:.2f}s！"
+    assert len(sl_res["triggered"]) == 1 and sl_res["triggered"][0]["symbol"] == "NVDAUSDT"
+    assert "NVDAUSDT" not in db.get_open_positions()
+
+    # 2) B09: 真实适配器两档限价（500.75 未成交 -> 501.25 成交），受 max_notional_budget=1000.0 约束，两档委托金额均 <= 1000.0
+    adp = BinanceEquitySpotAdapter(universe=[SymbolConfig("QQQUSDT", "QQQ", "qqq.us", "QQQ", "etf_pos")], api_key="k", api_secret="s")
+    placed_orders: List[Tuple[float, float]] = []
+    adp._get_funding_symbol_qty = lambda sym: 0.0  # type: ignore[method-assign]
+    adp.get_book_ticker = lambda sym: (499.95, 500.0)  # type: ignore[method-assign]
+    adp._cancel_order = lambda oid: None  # type: ignore[method-assign]
+
+    def fake_place(symbol, side, order_type, qty, price=None, **kw):
+        placed_orders.append((qty, price))
+        return f"ORD_{len(placed_orders)}"
+
+    def fake_poll(oid, timeout_sec=10.0):
+        if oid == "ORD_1":
+            return "CANCELED", 0.0, 0.0
+        q2, p2 = placed_orders[-1]
+        return "FILLED", q2, p2
+
+    adp._place_equity_order = fake_place  # type: ignore[method-assign]
+    adp._poll_order_detail = fake_poll  # type: ignore[method-assign]
+    spec = ContractSpec("QQQUSDT", "TRADING", "US_EQUITY_SPOT", 0.01, 0.0001, 0.0001, 5.0, 2, 4)
+    res_o = adp.open_position_with_protection(
+        "QQQUSDT", "CORE", 1.998, 0.0, spec,
+        entry_slippage_pct=0.0015, retry_slippage_pct=0.0025,
+        max_notional_budget=1000.0, max_cash_budget=5000.0,
+    )
+    assert res_o.success is True
+    assert len(placed_orders) == 2
+    for q_i, p_i in placed_orders:
+        assert q_i * p_i <= 1000.0 + 1e-9, f"档位委托 {q_i}*{p_i}={q_i*p_i:.4f} 越过 1000 硬上限！"
+    assert res_o.filled_qty * res_o.avg_price <= 1000.0 + 1e-9
+
+
+def test_b10_to_b18_auth_pause_macro_dup_postclose_deposit_queue_and_quote_decouple(tmp_path: Path, monkeypatch) -> None:
+    """B10–B18: 读失败不释放额度、锁外暂停拦赎回、缺宏观不预赎QQQ、重复收盘不误申购、在途 /deposit 暂挂、计价币与生息解耦、权限严格布尔与默认 False。"""
+    monkeypatch.setattr("bot.runner.is_us_settlement_blackout_now", lambda: False)
+
+    # B10: 快照降级或补查抛错 -> 返回 None 中止申购（绝不按 0 放出全部 1000 额度）
+    br10 = FakeEquityEarnBroker(funding_cash=4100.0, earn_cash=900.0, earn_degraded=True)
+    eng10, _, _ = _make_engine(tmp_path / "b10", br10, mode="live", earn_enabled=True, capital_cap_usdt=1000.0)
+    assert eng10._sweep_idle_cash_to_simple_earn("b10_test") is None
+    assert br10.subscribe_calls == []
+
+    # B11: 锁外读取期间执行 /pause -> 短临界区复核拦截，0 笔赎回
+    br11 = FakeEquityEarnBroker(funding_cash=20.0, earn_cash=4980.0)
+    eng11, db11, _ = _make_engine(tmp_path / "b11", br11, mode="live", earn_enabled=True, capital_cap_usdt=1000.0)
+    db11.set_state("last_macro_json", '{"date":"2026-12-14","qqq_close":520,"qqq_ema50":500,"qqq_ema200":480,"vix_close":16,"regime":2,"regime_text":"牛市"}')
+    eng11._sync_nav_status(notify_flows=False, sync_passive_yield=False)
+    orig_bal = br11.get_simple_earn_flexible_balance
+
+    def pause_during_read(asset="USDC", **kw):
+        eng11._handle_telegram_update_locked({"message": {"text": "/pause"}})
+        return orig_bal(asset)
+
+    br11.get_simple_earn_flexible_balance = pause_during_read  # type: ignore[method-assign]
+    assert eng11.run_pre_open_earn_redeem(exec_date_override="2026-12-15") is None
+    assert br11.redeem_calls == []
+
+    # B12: 删除宏观记录 -> 不默认牛市，预赎回不给 QQQ 赎钱
+    br12 = FakeEquityEarnBroker(funding_cash=20.0, earn_cash=4980.0)
+    eng12, db12, _ = _make_engine(tmp_path / "b12", br12, mode="live", earn_enabled=True, capital_cap_usdt=1000.0)
+    eng12._sync_nav_status(notify_flows=False, sync_passive_yield=False)
+    assert eng12.run_pre_open_earn_redeem(exec_date_override="2026-12-15") is None
+    assert br12.redeem_calls == []
+
+    # B13: 同日重复 run_post_close 返回 skipped_duplicate=True 时，即便存在待开仓信号也绝不触发闲置申购
+    br13 = FakeEquityEarnBroker(funding_cash=5000.0, earn_cash=0.0)
+    eng13, db13, _ = _make_engine(tmp_path / "b13", br13, mode="live", earn_enabled=True)
+    db13.set_state("last_post_close_date", "2026-12-14")
+    db13.save_pending_signals(
+        [SignalCandidate("2026-12-14", "NVDAUSDT", "英伟达", "tech_us", "A", 100.0, 90.0, 5.0, 5.0, 0.25, reason="突破")],
+        exec_date="2026-12-15",
+        approval_status="AUTO",
+    )
+    eng13._run_post_close_locked = lambda **kw: {"signal_date": "2026-12-14", "skipped_duplicate": True}  # type: ignore[method-assign]
+    eng13.fetcher = type("F", (), {"fetch_universe_daily": lambda self, u, m: ([], [], [], {}, {})})()
+    eng13.run_post_close(dry_run=False)
+    assert br13.subscribe_calls == []
+
+    # B14: 在途期间 /deposit 100 先挂起队列（不按错位 NAV 增发 25,000 份），恢复可信后统一核销
+    br14 = FakeEquityEarnBroker(funding_cash=5000.0, earn_cash=0.0)
+    eng14, db14, _ = _make_engine(tmp_path / "b14", br14, mode="live", earn_enabled=True)
+    eng14._sync_nav_status(notify_flows=False, sync_passive_yield=False)
+    eng14._set_pending_earn_op({"op_id": "op14", "op_type": "SUBSCRIBE", "amount": 4980.0, "status": "ACCEPTED"})
+    br14.funding_cash = 120.0  # 4980 在途不可见 + 真实入金 100
+    r_dep = eng14._handle_telegram_update_locked({"message": {"text": "/deposit 100", "message_id": 77}})
+    assert r_dep == "DEPOSIT_QUEUED"
+    assert db14.get_nav_state()["shares"] == pytest.approx(5000.0)  # 绝未错发 25,000 份！
+
+    # 恢复可信（5,100U）后自动核销挂起入金，NAV 维持 1.0 且不熔断
+    br14.funding_cash = 120.0
+    br14.earn_cash = 4980.0
+    eng14._set_pending_earn_op(None)
+    st14 = eng14._sync_nav_status(notify_flows=False, sync_passive_yield=False)
+    assert st14.nav == pytest.approx(1.0, abs=1e-4)
+    assert st14.tripped is False
+    assert st14.shares == pytest.approx(5100.0, abs=1e-2)
+
+    # B16: 关闭生息但将 earn asset 设为 USDT，Funding 有 20 USDC + 4980 USDT -> 买 QQQ 最多只花 20 USDC（绝不误用 4980 USDT）
+    br16 = FakeEquityEarnBroker(funding_cash=20.0, funding_usdt=4980.0, earn_cash=0.0)
+    eng16, db16, _ = _make_engine(tmp_path / "b16", br16, mode="live", earn_enabled=False, capital_cap_usdt=1000.0)
+    eng16.earn_sweep_cfg["asset"] = "USDT"
+    db16.set_state("last_macro_json", '{"date":"2026-12-14","qqq_close":520,"qqq_ema50":500,"qqq_ema200":480,"vix_close":16,"regime":2,"regime_text":"牛市"}')
+    eng16._rebalance_core_sweep("2026-12-15", dry_run=False, allow_buy=True)
+    assert sum(br16.core_buys) <= 20.0 + 1e-6  # 严格按 USDC 20 封顶，绝不发出 999 买单！
+    br16b = FakeEquityEarnBroker(funding_cash=2.0, funding_usdt=4980.0, earn_cash=0.0)
+    eng16b, db16b, _ = _make_engine(tmp_path / "b16b", br16b, mode="live", earn_enabled=False, capital_cap_usdt=1000.0)
+    eng16b.earn_sweep_cfg["asset"] = "USDT"
+    db16b.set_state("last_macro_json", '{"date":"2026-12-14","qqq_close":520,"qqq_ema50":500,"qqq_ema200":480,"vix_close":16,"regime":2,"regime_text":"牛市"}')
+    res16b = eng16b._rebalance_core_sweep("2026-12-15", dry_run=False, allow_buy=True)
+    assert res16b["action"] in ("BUY_SKIPPED", "SKIP_LOW_CASH")
+    assert br16b.core_buys == []
+
+    # B17: 权限严格布尔（拒绝 null 与字符串 "false"），直接构造 SopBotEngine 默认 _earn_api_perm_ok=False
+    adp17 = BinanceEquitySpotAdapter(universe=[], api_key="k", api_secret="s")
+    adp17._signed_request = lambda m, p, params=None: {"enableWithdrawals": None, "enableSpotAndMarginTrading": "false"}  # type: ignore[method-assign]
+    with pytest.raises(RuntimeError, match="非严格布尔"):
+        adp17.check_api_restrictions()
+    adp17._signed_request = lambda m, p, params=None: {"enableWithdrawals": False, "enableSpotAndMarginTrading": "false"}  # type: ignore[method-assign]
+    perm17 = adp17.check_api_restrictions()
+    assert perm17["enableSpotAndMarginTrading"] is False
+
+    eng_default = SopBotEngine({"execution": {"venue": "equity_spot"}, "capital": {}, "simple_earn_auto_sweep": {"enabled": True}}, {}, [], "live", db16, br16, None, DummyNotifier())  # type: ignore[arg-type]
+    assert eng_default._earn_api_perm_ok is False
+    assert eng_default._is_simple_earn_auto_sweep_active() is False
+
+
+def test_b19_to_b25_micro_strict_yield_cursor_atomic_reconcile_cooldown_decimal_and_pagination(tmp_path: Path) -> None:
+    """B19–B25: 微额脚本拒假回执与 locked 变化；看门狗派息用独立游标；原子绑定不误销 0.01；重启保留冷却；Decimal 零偏 1 分；分页截断报错。"""
+    # B19: 外部流水返回 {} 必须置 last_flow_fetch_had_error=True
+    adp_f = BinanceEquitySpotAdapter(universe=[], api_key="k", api_secret="s")
+    adp_f._signed_request = lambda m, p, params=None, **kw: {}  # type: ignore[method-assign]
+    adp_f.get_capital_flows(start_time_ms=1000)
+    assert adp_f.last_flow_fetch_had_error is True
+
+    # B19: 微额脚本检测历史钱包 SPOT / 金额 0.25 必须失败拒绝 6/6 假通过
+    class BadRecordMicroAdapter:
+        last_flow_fetch_had_error = False
+        def check_api_restrictions(self): return {"checked": True, "enableWithdrawals": False, "enableSpotAndMarginTrading": True}
+        def get_simple_earn_product_info(self, asset, product_id=None, force_refresh=False):
+            return {"asset": "USDC", "productId": "USDC001", "status": "PURCHASING", "canPurchase": True, "canRedeem": True, "isSoldOut": False, "minPurchaseAmount": "0.01"}
+        def get_simple_earn_personal_left_quota(self, pid): return 1000.0
+        def _fetch_wallet_rows(self): return [{"_wallet": "funding", "asset": "USDC", "free": "10.0", "locked": "0", "freeze": "0"}]
+        def get_simple_earn_flexible_balance(self, asset, product_id=None): return 0.0
+        def get_capital_flows(self, start_time_ms=None): return []
+        def subscribe_simple_earn_flexible(self, amt, asset="USDC", product_id=None): return {"success": True, "purchase_id": "P1"}
+        def get_simple_earn_op_status(self, op_type, biz_id, **kw):
+            return {"status": "SUCCESS", "terminal": True, "ok": True, "amount": 0.25, "record": {"purchaseId": "P1", "asset": "USDC", "productId": "USDC001", "amount": "0.25", "sourceAccount": "SPOT"}}
+
+    with pytest.raises(RuntimeError, match="历史金额不匹配|历史钱包非 FUNDING"):
+        run_micro_verification(amount=2.0, adapter=BadRecordMicroAdapter())
+
+    # B21: 看门狗预取必须用独立 last_yield_sync_ms（4 天前）而非主账 last_sync_ms（刚刚）
+    br21 = FakeEquityEarnBroker(funding_cash=1000.0, earn_cash=0.0)
+    seen_since: List[int] = []
+    br21.get_passive_yield_records = lambda start_time_ms=None: (seen_since.append(int(start_time_ms or 0)), [])[1]  # type: ignore[method-assign]
+    eng21, db21, _ = _make_engine(tmp_path / "b21", br21, mode="live", earn_enabled=False)
+    now_ms = int(time.time() * 1000)
+    db21.set_state("nav_initialized", "1")
+    db21.set_state("nav_last_sync_ms", str(now_ms - 60_000))
+    db21.set_state("last_yield_sync_ms", str(now_ms - 4 * 86400 * 1000))
+    eng21._prefetch_passive_yield_outside_lock()
+    assert len(seen_since) == 1
+    assert (now_ms - seen_since[0]) >= 5 * 86400 * 1000  # 4d + 48h lookback = 6d
+
+    # B22: 前日手工 0.01 与当日手工 0.02 -> 官方当日 0.02 到达，精准绑定当日 0.02（保留原金额）绝不误销前日 0.01
+    db22 = StateDB(str(tmp_path / "b22.db"))
+    db22.record_passive_yield("2026-12-13T10:00:00Z", "2026-12-13", "USDC", 0.01, "MANUAL", "M_13", "前日手工")
+    db22.record_passive_yield("2026-12-14T10:00:00Z", "2026-12-14", "USDC", 0.02, "MANUAL", "M_14", "当日手工")
+    ins, bound = db22.record_official_passive_yield_atomic("2026-12-14T12:00:00Z", "2026-12-14", "USDC", 0.02, "SIMPLE_EARN", "OFF_14", "官方派息")
+    assert ins is True and bound is not None and bound["external_id"] == "M_14"
+    # 总额应为 0.01（前日未受影响）+ 0.02（官方，当日手工已绑定不双计）= 0.03
+    assert db22.get_total_passive_yield() == pytest.approx(0.03, abs=1e-6)
+
+    # B23: 反向冷却持久化跨引擎重启生效
+    br23 = FakeEquityEarnBroker(funding_cash=1000.0, earn_cash=0.0)
+    eng23_a, db23, _ = _make_engine(tmp_path / "b23", br23, mode="live", earn_enabled=True, reverse_cooldown_sec=1800.0)
+    eng23_a._set_earn_reverse_cooldown(1800.0)
+    # 重建全新引擎实例（模拟容器重启，内存单调时钟归零）
+    eng23_b = SopBotEngine(eng23_a.settings, eng23_a.macro_cfg, eng23_a.universe, "live", db23, br23, None, DummyNotifier())  # type: ignore[arg-type]
+    assert eng23_b._sweep_idle_cash_to_simple_earn("after_restart") is None
+    assert br23.subscribe_calls == []
+
+    # B24: 70.02 - 20.00 精确 Decimal 为 50.02（不再因浮点退化为 50.01）
+    br24 = FakeEquityEarnBroker(funding_cash=70.02, earn_cash=0.0)
+    eng24, _, _ = _make_engine(tmp_path / "b24", br24, mode="live", earn_enabled=True)
+    eng24._sweep_idle_cash_to_simple_earn("decimal_exact")
+    assert br24.subscribe_calls == [50.02]
+
+    # B25: 派息接口返回 {} 必须抛异常不静默当作空页
+    adp25 = BinanceEquitySpotAdapter(universe=[], api_key="k", api_secret="s")
+    adp25._signed_request = lambda m, p, params=None, **kw: {}  # type: ignore[method-assign]
+    with pytest.raises(RuntimeError, match="派息响应结构异常"):
+        adp25.get_passive_yield_records(start_time_ms=1000, force_refresh=True)

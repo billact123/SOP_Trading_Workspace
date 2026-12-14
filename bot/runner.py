@@ -23,9 +23,11 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_UP
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, Union
 
 import yaml
 from apscheduler.schedulers.blocking import BlockingScheduler
@@ -36,12 +38,13 @@ from dotenv import load_dotenv
 from bot.core.capital_ledger import (
     apply_manual_capital_flow,
     apply_manual_passive_yield,
+    compute_passive_yield_since_ms,
     format_monthly_capital_section,
     format_slippage_report_card,
     sync_capital_and_nav,
     undo_manual_passive_yield,
 )
-from bot.core.models import ContractSpec, PositionRecord, SignalCandidate, SymbolConfig
+from bot.core.models import AccountSnapshot, ContractSpec, PositionRecord, SignalCandidate, SymbolConfig
 from bot.core.portfolio import (
     check_drawdown_breaker,
     compute_dd_throttle_multipliers,
@@ -169,9 +172,11 @@ class SopBotEngine:
         scfg = dict(settings.get("strategy_us_v4") or settings.get("strategy_us_v3b") or {})
         self.core_cfg = settings.get("core_sweep") or {}
         self.earn_sweep_cfg = settings.get("simple_earn_auto_sweep") or {}
-        self._earn_api_perm_ok: bool = bool(settings.get("_earn_api_perm_ok", True))
+        # B17: 构造器权限默认 False，仅由已核验启动路径或测试显式布尔 True 注入
+        self._earn_api_perm_ok: bool = settings.get("_earn_api_perm_ok") is True
         self._last_earn_redeem_monotonic: float = 0.0
         self._last_sl_guard_heartbeat_utc: str = ""
+        self._position_version: int = 0
         if (
             bool(self.core_cfg.get("enabled", False))
             and (not getattr(broker, "supports_native_stop_loss", True))
@@ -191,6 +196,9 @@ class SopBotEngine:
         self._sl_quote_alerted: bool = False
         self._sl_unfilled_alert_ts: Dict[str, float] = {}
         self._op_lock = threading.RLock()
+        self._market_open_lock = threading.Lock()
+        self._symbol_locks_guard = threading.Lock()
+        self._symbol_locks: Dict[str, threading.RLock] = {}
         self._post_close_lock = threading.RLock()
         self._screen_lock = threading.Lock()
         self._screen_running: bool = False
@@ -219,10 +227,64 @@ class SopBotEngine:
             return max(0.17, base)
         return base
 
-    def _resolve_risk_throttle(self, nav_st) -> Tuple[float, float, str]:
-        """H1_US + P1-7: 按实时 NAV 回撤与重启试运行状态计算卫星风险乘数与 QQQ 上限乘数。"""
+    def _symbol_lock(self, symbol: str) -> threading.RLock:
+        """B08: 按标的粒度加锁，避免开盘/看门狗与 15s 止损守护对同一标的并发双卖，同时不阻塞他标止损。"""
+        sym_u = str(symbol or "").strip().upper()
+        with self._symbol_locks_guard:
+            lk = self._symbol_locks.get(sym_u)
+            if lk is None:
+                lk = threading.RLock()
+                self._symbol_locks[sym_u] = lk
+            return lk
+
+    def _bump_position_version(self) -> None:
+        with self._op_lock:
+            self._position_version += 1
+
+    def _equity_quote_asset(self) -> str:
+        """B16: 股票现货独立计价资产（与 simple_earn_auto_sweep.asset 解耦，默认 USDC）。"""
+        return str((self.settings.get("execution") or {}).get("equity_quote_asset", "USDC") or "USDC").strip().upper()
+
+    def _is_nav_trusted_for_risk(self, nav_st) -> bool:
+        """B01: 统一新增风险准入闸门——仅当净值快照、外部流水均可信且无在途生息操作时放行新增买入。"""
+        if nav_st is None:
+            return False
+        if not bool(getattr(nav_st, "allow_new_risk", True)):
+            return False
+        if bool(getattr(nav_st, "snapshot_untrusted", False)):
+            return False
+        if self.mode != "paper" and bool(getattr(nav_st, "flow_sync_degraded", False)):
+            return False
+        if self._get_pending_earn_op() is not None:
+            return False
+        return True
+
+    @staticmethod
+    def _dec_money(val: Union[Decimal, float, str], rounding: str = ROUND_DOWN) -> Decimal:
+        """B24: 统一十进制金额量化，避免上游 float round 再交适配器取整导致 1 分偏移。"""
+        if isinstance(val, Decimal):
+            if not val.is_finite():
+                raise ValueError(f"非有限金额: {val!r}")
+            return val.quantize(Decimal("0.01"), rounding=rounding)
+        if isinstance(val, str):
+            d = Decimal(val.strip())
+            if not d.is_finite():
+                raise ValueError(f"非有限金额: {val!r}")
+            return d.quantize(Decimal("0.01"), rounding=rounding)
+        f = float(val)
+        if not math.isfinite(f):
+            raise ValueError(f"非有限金额: {val!r}")
+        return Decimal(str(f)).quantize(Decimal("0.01"), rounding=rounding)
+
+    def _resolve_risk_throttle(self, nav_st, allow_state_mutation: bool = True) -> Tuple[float, float, str]:
+        """H1_US + P1-7 + B02: 按实时 NAV 回撤与重启试运行状态计算乘数；不可信快照或只读查询严禁修改试运行状态。"""
         prob_active = self.db.get_state("resume_probation_active", "0") == "1"
-        if prob_active:
+        untrusted = bool(
+            getattr(nav_st, "snapshot_untrusted", False)
+            or getattr(nav_st, "flow_sync_degraded", False)
+            or getattr(nav_st, "earn_in_flight", False)
+        )
+        if prob_active and allow_state_mutation and (not untrusted):
             anchor = float(self.db.get_state("resume_probation_anchor_nav", "0") or 0.0)
             if anchor > 0 and nav_st.nav >= anchor * 1.10:
                 self.db.set_state("resume_probation_active", "0")
@@ -270,7 +332,13 @@ class SopBotEngine:
             pass
 
     def _check_probation_relatch(self, nav_st, today_str: str, dry_run: bool = False) -> bool:
-        """4.3: 重启试运行期内若 NAV 较重启锚点再跌 >= 15%，立即重新锁存熔断并重置 peak_nav=当前NAV。"""
+        """4.3 + B02: 重启试运行期内若可信 NAV 较重启锚点再跌 >= 15%，立即重新锁存熔断；不可信快照严禁触发。"""
+        if bool(
+            getattr(nav_st, "snapshot_untrusted", False)
+            or getattr(nav_st, "flow_sync_degraded", False)
+            or getattr(nav_st, "earn_in_flight", False)
+        ):
+            return False
         if self.db.get_state("resume_probation_active", "0") != "1":
             return False
         if self.db.get_state("breaker_latched", "0") == "1":
@@ -383,20 +451,17 @@ class SopBotEngine:
         return res_rb
 
     def _prefetch_passive_yield_outside_lock(self):
-        """P0-1: 在获取 _op_lock 之前预先拉取生息流水（走 30m TTL 缓存 + 5s 快超时），严禁在持锁期阻塞 15s 止损守护。"""
+        """P0-1 + B21: 在锁外按统一独立派息游标预取生息流水，携带真实覆盖区间防止故障后漏补。"""
         if self.mode == "paper" or not hasattr(self.broker, "get_passive_yield_records"):
             return None
+        now_ms = int(time.time() * 1000)
+        since_ms = compute_passive_yield_since_ms(self.db, now_ms)
         try:
-            was_init = self.db.get_state("nav_initialized", "") == "1"
-            st_pre = self.db.get_nav_state() if was_init else {}
-            prev_last = int(st_pre.get("last_sync_ms", 0) or 0)
-            lookback_ms = 48 * 3600 * 1000
-            now_ms = int(time.time() * 1000)
-            since_ms = max(0, prev_last - lookback_ms) if prev_last > 0 else max(0, now_ms - lookback_ms)
             rows = self.broker.get_passive_yield_records(start_time_ms=since_ms) or []
-            return (rows, None)
+            fetch_end_ms = int(time.time() * 1000)
+            return (rows, None, since_ms, fetch_end_ms)
         except Exception as exc:
-            return ([], exc)
+            return ([], exc, since_ms, now_ms)
 
     def _sync_nav_status(
         self,
@@ -440,7 +505,7 @@ class SopBotEngine:
         )
 
     def _is_simple_earn_auto_sweep_active(self, dry_run: bool = False) -> bool:
-        """美股现货 Simple Earn 活期全自动申购/赎回仅在 equity_spot + live + 严格布尔开启 + 未暂停/未熔断 + 权限核验通过时生效。"""
+        """美股现货 Simple Earn 活期全自动申购/赎回仅在 equity_spot + live + 严格布尔开启 + 资产与股票计价币一致 + 未暂停/未熔断 + 权限通过时生效。"""
         if dry_run or self.mode != "live":
             return False
         if getattr(self.broker, "supports_native_stop_loss", True):
@@ -448,6 +513,9 @@ class SopBotEngine:
         if self.earn_sweep_cfg.get("enabled") is not True:
             return False
         if not self._earn_api_perm_ok:
+            return False
+        earn_asset = str(self.earn_sweep_cfg.get("asset", "USDC") or "USDC").strip().upper()
+        if earn_asset != self._equity_quote_asset():
             return False
         if self.db.is_paused() or self.db.get_state("breaker_latched", "0") == "1":
             return False
@@ -469,80 +537,416 @@ class SopBotEngine:
         else:
             self.db.set_state("simple_earn_pending_op_json", json.dumps(op, ensure_ascii=False))
 
+    def _cas_update_pending_earn_op(self, expected_op_id: str, new_op: Optional[Dict]) -> bool:
+        """B05: 按本地唯一 op_id 原子更新/清除在途记录，严防旧回包或过期对账覆盖新操作。"""
+        with self._op_lock:
+            cur = self._get_pending_earn_op()
+            if cur is None:
+                return False
+            cur_id = str(cur.get("op_id", "") or "")
+            if expected_op_id and cur_id != expected_op_id:
+                logger.warning("Simple Earn CAS 跳过过期写入: expected op_id=%s, current=%s", expected_op_id, cur_id)
+                return False
+            self._set_pending_earn_op(new_op)
+            return True
+
+    def _get_consumed_earn_biz_ids(self) -> set:
+        raw = str(self.db.get_state("simple_earn_consumed_biz_ids_json", "") or "").strip()
+        if not raw:
+            return set()
+        try:
+            arr = json.loads(raw)
+            return {str(x).strip() for x in arr if str(x).strip()} if isinstance(arr, list) else set()
+        except Exception:
+            return set()
+
+    def _record_consumed_earn_biz_id(self, biz_id: str) -> None:
+        bid = str(biz_id or "").strip()
+        if not bid:
+            return
+        with self._op_lock:
+            raw = str(self.db.get_state("simple_earn_consumed_biz_ids_json", "") or "").strip()
+            arr: List[str] = []
+            if raw:
+                try:
+                    parsed = json.loads(raw)
+                    if isinstance(parsed, list):
+                        arr = [str(x).strip() for x in parsed if str(x).strip()]
+                except Exception:
+                    arr = []
+            if bid not in arr:
+                arr.append(bid)
+                if len(arr) > 200:
+                    arr = arr[-200:]
+                self.db.set_state("simple_earn_consumed_biz_ids_json", json.dumps(arr, ensure_ascii=False))
+
+    def _set_earn_reverse_cooldown(self, rev_cd_sec: float) -> None:
+        """B23: 持久化赎回后反向申购冷却截止时刻，并同步更新进程内单调时钟。"""
+        cd = max(0.0, float(rev_cd_sec or 0.0))
+        self._last_earn_redeem_monotonic = time.monotonic()
+        if cd > 0.0:
+            until_ms = int(time.time() * 1000) + int(cd * 1000)
+            with self._op_lock:
+                self.db.set_state("simple_earn_reverse_cooldown_until_ms", str(until_ms))
+
+    def _is_earn_reverse_cooldown_active(self, rev_cd_sec: float) -> bool:
+        """B23: 同时校验持久化冷却截止时刻（跨重启有效）与进程内单调时钟。"""
+        cd = max(0.0, float(rev_cd_sec or 0.0))
+        if cd <= 0.0:
+            return False
+        if self._last_earn_redeem_monotonic > 0.0 and (time.monotonic() - self._last_earn_redeem_monotonic) < cd:
+            return True
+        until_ms = int(self.db.get_state("simple_earn_reverse_cooldown_until_ms", "0") or 0)
+        if until_ms > 0 and int(time.time() * 1000) < until_ms:
+            return True
+        return False
+
+    def _verify_earn_op_balance_converged(self, pending: Dict) -> Tuple[bool, Dict]:
+        """B03: 核验双侧 Funding/Earn 真实余额均已收敛且资金守恒（防止历史终态早到导致重复赎回或双算假峰值）。"""
+        op_type = str(pending.get("op_type", "")).upper()
+        asset = str(pending.get("asset", "USDC")).upper()
+        pid = str(pending.get("product_id", "") or "").strip() or None
+        try:
+            amt_d = self._dec_money(pending.get("amount_str") or pending.get("amount", 0.0), ROUND_DOWN)
+            base_f = Decimal(str(pending.get("baseline_funding_str", pending.get("baseline_funding", 0.0))))
+            base_e = Decimal(str(pending.get("baseline_earn_str", pending.get("baseline_earn", 0.0))))
+        except Exception as exc:
+            return False, {"reason": f"invalid_baseline:{exc}"}
+        if amt_d <= Decimal("0"):
+            return False, {"reason": "zero_amount"}
+        try:
+            cur_f = Decimal(str(self.broker.get_funding_asset_free(asset)))
+            try:
+                cur_e = Decimal(str(self.broker.get_simple_earn_flexible_balance(asset, product_id=pid)))
+            except TypeError:
+                cur_e = Decimal(str(self.broker.get_simple_earn_flexible_balance(asset)))
+        except Exception as exc:
+            return False, {"reason": f"balance_read_error:{exc}"}
+
+        tol_strict = Decimal("0.01")
+        tol_interest = max(Decimal("0.05"), amt_d * Decimal("0.001"))
+        delta_f = cur_f - base_f
+        delta_e = cur_e - base_e
+        total_delta = (cur_f + cur_e) - (base_f + base_e)
+        info = {
+            "cur_funding": float(cur_f),
+            "cur_earn": float(cur_e),
+            "delta_funding": float(delta_f),
+            "delta_earn": float(delta_e),
+            "total_delta": float(total_delta),
+        }
+        if op_type == "REDEEM":
+            funding_ok = delta_f >= (amt_d - tol_strict)
+            earn_ok = delta_e <= (-amt_d + tol_interest)
+            # 防止双算（total_delta ~ +amt）或漏计（total_delta ~ -amt）
+            conserved_ok = abs(total_delta) <= tol_interest
+            return bool(funding_ok and earn_ok and conserved_ok), info
+        if op_type == "SUBSCRIBE":
+            funding_ok = delta_f <= (-amt_d + tol_strict)
+            earn_ok = delta_e >= (amt_d - tol_strict)
+            conserved_ok = abs(total_delta) <= tol_interest
+            return bool(funding_ok and earn_ok and conserved_ok), info
+        return False, {"reason": f"unknown_op_type:{op_type}"}
+
     def _reconcile_pending_earn_op(self) -> bool:
-        """锁外对账在途 Simple Earn 申购/赎回终态（SUCCESS/PAID/FAILED）；返回 True 表示当前无在途阻塞。"""
+        """锁外对账在途 Simple Earn 申购/赎回（B03/B05/B06/B23）：严守 op_id CAS、发送中防抢先结案、双侧余额收敛后才解冻。"""
         with self._op_lock:
             pending = self._get_pending_earn_op()
         if not pending:
             return True
+        now_ms = int(time.time() * 1000)
+        created_ms = int(pending.get("created_ms", 0) or 0)
+        op_id = str(pending.get("op_id", "") or "")
         op_type = str(pending.get("op_type", "")).upper()
         biz_id = str(pending.get("biz_id", "") or "").strip()
         asset = str(pending.get("asset", "USDC")).upper()
         pid = str(pending.get("product_id", "") or "").strip() or None
-        created_ms = int(pending.get("created_ms", 0) or 0)
-        if not biz_id:
-            # 5xx/超时未拿到业务 ID：拉取历史记录按时间窗查是否有对应记录，否则维持未决保护不重复提交
-            try:
-                st = self.broker.get_simple_earn_op_status(
-                    op_type, "", asset=asset, product_id=pid, start_time_ms=max(0, created_ms - 60000)
-                )
-            except Exception as exc:
-                logger.warning("对账无 ID 在途 Simple Earn 记录异常，保持冻结待下次重试: %s", exc)
-                return False
-            if st.get("terminal"):
-                with self._op_lock:
-                    self._set_pending_earn_op(None)
-                    self.db.log_audit("SIMPLE_EARN_RECONCILED", asset, pending, st)
-                return True
+        state = str(pending.get("status", "") or "").upper()
+        rev_cd = max(0.0, float(self.earn_sweep_cfg.get("reverse_cooldown_sec", 1800.0) or 0.0))
+
+        # B05: 正在执行 HTTP POST 的发送中窗口内（60s），禁止无号对账抢先结案
+        if bool(pending.get("sending", False)) and (now_ms - created_ms) < 60_000:
             return False
 
+        # B06: 超时未决超过 30 分钟绝不自动放行，保持仅减仓并节流告警
+        if created_ms > 0 and (now_ms - created_ms) > 1800_000:
+            last_esc = int(self.db.get_state("simple_earn_pending_escalated_ms", "0") or 0)
+            if (now_ms - last_esc) >= 3600_000:
+                self.db.set_state("simple_earn_pending_escalated_ms", str(now_ms))
+                try:
+                    self.notifier.send_message(
+                        f"🚨 <b>[Simple Earn 在途操作超时未收敛]</b> {op_type} {pending.get('amount')} {asset}\n"
+                        f"状态={html.escape(state)} | biz_id={html.escape(biz_id or '无')} | 已挂起 {(now_ms - created_ms)//60000} 分钟。\n"
+                        f"系统已锁定新增买入并冻结峰值/熔断，切勿盲目重试，请先核查币安官方申赎历史与 Funding/Earn 余额！"
+                    )
+                except Exception:
+                    pass
+
+        # 若此前已见到官方终态，直接复核双侧余额是否已收敛
+        if state == "HIST_DONE_WAIT_BALANCE":
+            conv_ok, conv_info = self._verify_earn_op_balance_converged(pending)
+            if conv_ok:
+                if self._cas_update_pending_earn_op(op_id, None):
+                    if biz_id:
+                        self._record_consumed_earn_biz_id(biz_id)
+                    if op_type == "REDEEM":
+                        self._set_earn_reverse_cooldown(rev_cd)
+                    try:
+                        self.db.log_audit("SIMPLE_EARN_CONVERGED", asset, pending, conv_info)
+                    except Exception:
+                        pass
+                    return True
+            return False
+
+        consumed_ids = self._get_consumed_earn_biz_ids()
         try:
-            st = self.broker.get_simple_earn_op_status(
-                op_type, biz_id, asset=asset, product_id=pid, start_time_ms=max(0, created_ms - 60000)
-            )
+            if biz_id:
+                st = self.broker.get_simple_earn_op_status(
+                    op_type, biz_id, asset=asset, product_id=pid, start_time_ms=max(0, created_ms - 60000)
+                )
+            else:
+                exp_amt = pending.get("amount_str") or pending.get("amount")
+                try:
+                    st = self.broker.get_simple_earn_op_status(
+                        op_type,
+                        "",
+                        asset=asset,
+                        product_id=pid,
+                        start_time_ms=max(0, created_ms - 5000),
+                        expected_amount=exp_amt,
+                        expected_wallet="FUNDING",
+                        exclude_biz_ids=consumed_ids,
+                    )
+                except TypeError:
+                    st = self.broker.get_simple_earn_op_status(
+                        op_type, "", asset=asset, product_id=pid, start_time_ms=max(0, created_ms - 5000)
+                    )
         except Exception as exc:
             logger.warning("查询 Simple Earn 在途单 %s(%s) 终态失败，维持冻结保护: %s", op_type, biz_id, exc)
             return False
 
+        if str(st.get("status", "")).upper() == "AMBIGUOUS":
+            logger.warning("无号在途 Simple Earn 对账命中多条歧义记录(%s)，保持冻结等待人工核查", st)
+            return False
+
         if st.get("terminal"):
-            with self._op_lock:
-                self._set_pending_earn_op(None)
-                self.db.log_audit("SIMPLE_EARN_RECONCILED", asset, pending, st)
-            logger.info("Simple Earn 在途单 %s(%s) 已终态结案: %s", op_type, biz_id, st.get("status"))
-            return True
+            found_bid = str(st.get("biz_id", "") or biz_id).strip()
+            if st.get("ok"):
+                # 核对历史记录币种/钱包/金额
+                rec = st.get("record") or {}
+                w_key = "sourceAccount" if op_type == "SUBSCRIBE" else "destAccount"
+                r_w = str(rec.get(w_key, "") or "").strip().upper()
+                if r_w and r_w not in ("FUND", "FUNDING"):
+                    logger.error("Simple Earn 历史钱包不匹配(%s=%s)，保持冻结待人工核查", w_key, r_w)
+                    return False
+                pending_updated = dict(pending)
+                pending_updated["biz_id"] = found_bid
+                pending_updated["status"] = "HIST_DONE_WAIT_BALANCE"
+                pending_updated["sending"] = False
+                self._cas_update_pending_earn_op(op_id, pending_updated)
+                conv_ok, conv_info = self._verify_earn_op_balance_converged(pending_updated)
+                if conv_ok:
+                    if self._cas_update_pending_earn_op(op_id, None):
+                        if found_bid:
+                            self._record_consumed_earn_biz_id(found_bid)
+                        if op_type == "REDEEM":
+                            self._set_earn_reverse_cooldown(rev_cd)
+                        try:
+                            self.db.log_audit("SIMPLE_EARN_RECONCILED", asset, pending_updated, {"hist": st, "conv": conv_info})
+                        except Exception:
+                            pass
+                        logger.info("Simple Earn 在途单 %s(%s) 终态且双侧余额已收敛结案", op_type, found_bid)
+                        return True
+                return False
+            else:
+                # 明确 FAILED 终态：清理在途锁
+                if self._cas_update_pending_earn_op(op_id, None):
+                    if found_bid:
+                        self._record_consumed_earn_biz_id(found_bid)
+                    try:
+                        self.db.log_audit("SIMPLE_EARN_RECONCILED_FAILED", asset, pending, st)
+                    except Exception:
+                        pass
+                    return True
         return False
 
     def _quote_cash_available(self, acc: AccountSnapshot, asset: str = "USDC") -> float:
-        """返回指定计价稳定币在 Funding 钱包中的实际可用购买力（避免多币种混算）。"""
+        """B16: 返回指定计价稳定币在 Funding 钱包中的实际可用购买力；真实美股适配器缺明细绝不回退总额。"""
         a = str(asset or "USDC").strip().upper()
-        fmap = getattr(acc, "funding_asset_free", None) or {}
-        if fmap:
-            return float(fmap.get(a, 0.0) or 0.0)
+        fmap = getattr(acc, "funding_asset_free", None)
+        if getattr(acc, "funding_asset_free_complete", False) or bool(fmap):
+            return float((fmap or {}).get(a, 0.0) or 0.0)
+        if isinstance(self.broker, BinanceEquitySpotAdapter):
+            return 0.0
         return float(acc.available_balance)
 
-    def _authorized_earn_subscribe_room(self, acc: AccountSnapshot, asset: str = "USDC") -> float:
-        """计算在灰度封顶与 max_manage_usdt 约束下允许新增申购的稳定币上限。"""
-        cap_usdt = float(self.settings.get("capital", {}).get("capital_cap_usdt", 0.0) or 0.0)
-        max_manage = float(self.earn_sweep_cfg.get("max_manage_usdt", 0.0) or 0.0)
-        cur_earn = float(getattr(acc, "earn_balance_total", 0.0) or 0.0)
-        if cur_earn <= 0.0:
+    def _authorized_earn_subscribe_room(
+        self,
+        acc: AccountSnapshot,
+        asset: str = "USDC",
+        cur_earn_fresh: Optional[Decimal] = None,
+    ) -> Optional[Decimal]:
+        """B10: 计算授权范围内允许新增申购的精确 Decimal 上限；任一降级或余额读失败返回 None 中止申购（绝不回退 0）。"""
+        if (
+            getattr(acc, "earn_degraded", False)
+            or getattr(acc, "unsettled_degraded", False)
+            or getattr(acc, "valuation_fallback", False)
+        ):
+            return None
+        if cur_earn_fresh is None:
             try:
-                cur_earn = float(self.broker.get_simple_earn_flexible_balance(asset) or 0.0)
+                cur_earn_d = Decimal(str(self.broker.get_simple_earn_flexible_balance(asset)))
+            except Exception as exc:
+                logger.warning("读取存量 Simple Earn 余额失败，中止自动申购防止越界: %s", exc)
+                return None
+        else:
+            cur_earn_d = cur_earn_fresh
+
+        cap_usdt = Decimal(str(float(self.settings.get("capital", {}).get("capital_cap_usdt", 0.0) or 0.0)))
+        max_manage = Decimal(str(float(self.earn_sweep_cfg.get("max_manage_usdt", 0.0) or 0.0)))
+        allow_exceed = self.earn_sweep_cfg.get("allow_exceed_capital_cap") is True
+        notional_d = Decimal(str(float(acc.total_notional or 0.0)))
+
+        bounds: List[Decimal] = []
+        if max_manage > Decimal("0"):
+            bounds.append(max(Decimal("0"), max_manage - cur_earn_d))
+        if cap_usdt > Decimal("0") and (max_manage <= Decimal("0") or not allow_exceed):
+            bounds.append(max(Decimal("0"), cap_usdt - notional_d - cur_earn_d))
+        if not bounds:
+            return None if False else Decimal("1000000000")
+        return min(bounds)
+
+    def _estimate_pre_open_cash_need(
+        self,
+        exec_date: str,
+        acc: AccountSnapshot,
+        pending_rows: List[Dict],
+        open_pos: Dict[str, PositionRecord],
+        nav_st: Any,
+    ) -> float:
+        """B12: 与开盘主流程共用同一套只读交易计划（宏观缺省不默认牛市、对齐 H1/动态风险/有效槽位/死区）。"""
+        cap_cfg = self.settings.get("capital") or {}
+        exe_cfg = self.settings.get("execution") or {}
+        scfg = self.strategy_cfg
+        cap_usdt = float(cap_cfg.get("capital_cap_usdt", 0.0) or 0.0)
+        max_lev = float(cap_cfg.get("max_total_leverage", 1.0) or 1.0)
+        if not getattr(self.broker, "supports_native_stop_loss", True):
+            max_lev = min(max_lev, 1.0)
+        base_risk = float(cap_cfg.get("risk_per_trade", 0.015) or 0.015)
+        max_single_pct = float(cap_cfg.get("max_single_notional_pct", 0.50) or 0.50)
+        retry_slip = float(exe_cfg.get("entry_retry_slippage_pct", 0.0025) or 0.0025)
+        dyn_sizing_cfg = cap_cfg.get("dynamic_sizing")
+
+        eff_eq = min(acc.total_margin_balance, cap_usdt) if (cap_usdt and cap_usdt > 0) else acc.total_margin_balance
+        if eff_eq <= 0:
+            return 0.0
+
+        risk_mult, core_cap_mult, _ = self._resolve_risk_throttle(nav_st, allow_state_mutation=False)
+        core_sym = self._core_symbol()
+        core_pos = open_pos.get(core_sym)
+        core_qty = float(core_pos.qty) if (core_pos and core_pos.engine == "CORE" and core_pos.qty > 0) else 0.0
+        cur_qqq_val = 0.0
+        if core_qty > 0:
+            try:
+                c_bid, c_ask = self.broker.get_book_ticker(core_sym)
+                cur_qqq_val = core_qty * ((c_bid + c_ask) / 2.0)
             except Exception:
-                cur_earn = 0.0
-        if max_manage > 0.0:
-            return max(0.0, max_manage - cur_earn)
-        if cap_usdt > 0.0:
-            # 灰度封顶期默认仅管理灰度本金范围内闲置资金，绝不越权动用灰度外余额
-            return max(0.0, cap_usdt - float(acc.total_notional) - cur_earn)
-        return float("inf")
+                cur_qqq_val = 0.0
+        sat_val = max(0.0, acc.total_notional - cur_qqq_val)
+        cap_limit = eff_eq * max_lev
+
+        max_tot_slots = int(scfg.get("max_total_slots", 8))
+        cap_a = int(scfg.get("cap_a", 4))
+        cap_b = int(scfg.get("cap_b", 2))
+        default_cap_c = 0 if (scfg.get("enable_c") is False) else 2
+        cap_c = int(scfg.get("cap_c", default_cap_c))
+        anti_merge = bool(scfg.get("anti_merge", True))
+
+        cur_sats = [p for p in open_pos.values() if p.engine != "CORE"]
+        used_syms = set(open_pos.keys())
+        tot_sat = len(cur_sats)
+        cnt_a = sum(1 for p in cur_sats if p.engine == "A")
+        cnt_b = sum(1 for p in cur_sats if p.engine == "B")
+        cnt_c = sum(1 for p in cur_sats if p.engine == "C")
+        sector_counts: Dict[str, int] = {}
+        for p_sat in cur_sats:
+            sec = self._get_symbol_sector(p_sat.symbol)
+            sector_counts[sec] = sector_counts.get(sec, 0) + 1
+
+        eng_order = {"A": 0, "B": 1, "C": 2}
+        ordered = sorted(
+            pending_rows,
+            key=lambda r: (
+                -float(r.get("rs63") or 0.0),
+                eng_order.get(str(r.get("engine", "")), 9),
+                str(r.get("symbol", "")),
+            ),
+        )
+
+        sat_need_total = 0.0
+        for r in ordered:
+            if r.get("status") != "PENDING":
+                continue
+            if self.mode == "semi_auto" and r.get("approval_status") != "APPROVED":
+                continue
+            sym = str(r.get("symbol", ""))
+            eng = str(r.get("engine", ""))
+            if tot_sat >= max_tot_slots:
+                break
+            if anti_merge and sym in used_syms:
+                continue
+            if (eng == "A" and cnt_a >= cap_a) or (eng == "B" and cnt_b >= cap_b) or (eng == "C" and cnt_c >= cap_c):
+                continue
+            px_est = float(r.get("signal_close", 0.0) or 0.0)
+            sl_est = float(r.get("initial_sl", 0.0) or 0.0)
+            if px_est <= 0 or sl_est <= 0 or px_est <= sl_est:
+                continue
+            sec = self._get_symbol_sector(sym)
+            eff_r, _ = resolve_us_entry_risk(
+                base_risk=base_risk,
+                throttle_mult=risk_mult,
+                rs63=float(r.get("rs63") or 0.0),
+                same_sector_open_count=sector_counts.get(sec, 0),
+                sizing_cfg=dyn_sizing_cfg,
+            )
+            est_notional = min((eff_eq * eff_r) / max(1e-6, (px_est - sl_est) / px_est), eff_eq * max_single_pct)
+            sat_need_total += est_notional * (1.0 + retry_slip + 0.001) + 0.25
+            used_syms.add(sym)
+            sector_counts[sec] = sector_counts.get(sec, 0) + 1
+            tot_sat += 1
+            if eng == "A":
+                cnt_a += 1
+            elif eng == "B":
+                cnt_b += 1
+            else:
+                cnt_c += 1
+
+        qqq_buy_need = 0.0
+        macro_raw = self.db.get_state("last_macro_json", "").strip()
+        if self._is_core_sweep_active() and macro_raw:
+            _, shield_frac = self._get_core_shield_frac()
+            if shield_frac > 0.0 and core_cap_mult < 1.0:
+                shield_frac = min(shield_frac, max(0.0, float(core_cap_mult)))
+            if shield_frac > 0.0:
+                free_budget = max(0.0, eff_eq - sat_val - sat_need_total)
+                max_qqq_pct = float(self.core_cfg.get("max_qqq_pct", 1.0))
+                target_qqq = min(free_budget, eff_eq * max_qqq_pct) * shield_frac
+                diff_qqq = target_qqq - cur_qqq_val
+                deadband = float(self.core_cfg.get("rebalance_deadband_pct", 0.05))
+                flip_on = (cur_qqq_val <= 1e-6) and (target_qqq >= deadband * eff_eq)
+                big_drift = abs(diff_qqq) >= deadband * eff_eq
+                if diff_qqq > 0.0 and (flip_on or big_drift):
+                    qqq_buy_need = diff_qqq * (1.0 + retry_slip + 0.001) + 1.0
+
+        max_new_exposure = max(0.0, cap_limit - (sat_val + cur_qqq_val))
+        return min(sat_need_total + qqq_buy_need, max_new_exposure * (1.0 + retry_slip + 0.002) + 2.0)
 
     def run_pre_open_earn_redeem(
         self,
         dry_run: bool = False,
         exec_date_override: Optional[str] = None,
     ) -> Optional[Dict]:
-        """美东 09:20 ET（及开盘 Phase 1）锁外合并预赎回：单笔串行、零阻塞 15s 止损锁、绝不重复赎回。"""
+        """美东 09:20 ET（及开盘 Phase 1）锁外合并预赎回（B03/B05/B06/B10/B11/B12/B23/B24）。"""
         if not self._reconcile_pending_earn_op():
             logger.warning("存在未结案的 Simple Earn 在途操作，跳过本轮新赎回以防重复赎回")
             return {"action": "PENDING_OP_ACTIVE"}
@@ -555,131 +959,145 @@ class SopBotEngine:
                 return None
             pending_rows = self.db.get_pending_signals(exec_date)
             open_pos = self.db.get_open_positions()
-            core_sym = self._core_symbol()
-            core_pos = open_pos.get(core_sym)
-            core_qty = float(core_pos.qty) if (core_pos and core_pos.engine == "CORE" and core_pos.qty > 0) else 0.0
-            core_active = self._is_core_sweep_active()
-            regime, shield_frac = self._get_core_shield_frac()
+            pre_pos_ver = self._position_version
             asset = str(self.earn_sweep_cfg.get("asset", "USDC")).strip().upper() or "USDC"
             pid = str(self.earn_sweep_cfg.get("product_id", "") or "").strip() or None
             raw_wait = float(self.earn_sweep_cfg.get("redeem_wait_sec", 10.0) or 0.0)
             wait_sec = min(max(0.0, raw_wait if math.isfinite(raw_wait) else 10.0), 30.0)
-            cap_cfg = self.settings.get("capital") or {}
-            exe_cfg = self.settings.get("execution") or {}
-            cap_usdt = float(cap_cfg.get("capital_cap_usdt", 0.0) or 0.0)
-            max_lev = float(cap_cfg.get("max_total_leverage", 1.0) or 1.0)
-            base_risk = float(cap_cfg.get("risk_per_trade", 0.015) or 0.015)
-            max_single_pct = float(cap_cfg.get("max_single_notional_pct", 0.50) or 0.50)
-            retry_slip = float(exe_cfg.get("entry_retry_slippage_pct", 0.0025) or 0.0025)
+            rev_cd = max(0.0, float(self.earn_sweep_cfg.get("reverse_cooldown_sec", 1800.0) or 0.0))
+            max_manage = Decimal(str(float(self.earn_sweep_cfg.get("max_manage_usdt", 0.0) or 0.0)))
+            allow_redeem_above = self.earn_sweep_cfg.get("allow_redeem_above_max_manage") is True
 
-        # 以下全部网络读取与赎回轮询均在 _op_lock 之外执行！
+        # B06: 全部只读预检均在写入 IN_FLIGHT 之前、锁外完成！
         try:
-            acc = self.broker.get_account_snapshot()
-            eff_eq = min(acc.total_margin_balance, cap_usdt) if (cap_usdt and cap_usdt > 0) else acc.total_margin_balance
-            if eff_eq <= 0:
-                return None
-            quote_free = self._quote_cash_available(acc, asset)
-            cur_qqq_val = 0.0
-            if core_qty > 0:
-                try:
-                    c_bid, c_ask = self.broker.get_book_ticker(core_sym)
-                    cur_qqq_val = core_qty * ((c_bid + c_ask) / 2.0)
-                except Exception:
-                    cur_qqq_val = 0.0
-            sat_val = max(0.0, acc.total_notional - cur_qqq_val)
-            cap_limit = eff_eq * max_lev
-
-            # 汇总当日待开仓卫星预计总资金需求（扣减已有 QQQ 超限腾挪部分，绝不赎回超出组合硬上限的钱）
-            sat_need_total = 0.0
-            for r in pending_rows:
-                if r.get("status") != "PENDING":
-                    continue
-                if self.mode == "semi_auto" and r.get("approval_status") != "APPROVED":
-                    continue
-                px_est = float(r.get("signal_close", 0.0) or 0.0)
-                sl_est = float(r.get("initial_sl", 0.0) or 0.0)
-                if px_est <= 0 or sl_est <= 0 or px_est <= sl_est:
-                    continue
-                est_notional = min((eff_eq * base_risk) / max(1e-6, (px_est - sl_est) / px_est), eff_eq * max_single_pct)
-                sat_need_total += est_notional * (1.0 + retry_slip + 0.001) + 0.25
-
-            # 核卫 QQQ 净买入需求
-            qqq_buy_need = 0.0
-            if core_active and shield_frac > 0:
-                free_budget = max(0.0, eff_eq - sat_val - sat_need_total)
-                max_qqq_pct = float(self.core_cfg.get("max_qqq_pct", 1.0))
-                target_qqq = min(free_budget, eff_eq * max_qqq_pct) * shield_frac
-                if target_qqq > cur_qqq_val:
-                    qqq_buy_need = (target_qqq - cur_qqq_val) * 1.002 + 1.0
-
-            # 受组合硬上限 cap_limit 约束，需要靠 Funding 现金新增支付的最大净额
-            max_new_exposure = max(0.0, cap_limit - (sat_val + cur_qqq_val))
-            total_cash_need = min(sat_need_total + qqq_buy_need, max_new_exposure * (1.0 + retry_slip + 0.002) + 2.0)
-            if total_cash_need <= quote_free:
+            nav_st = self._sync_nav_status(notify_flows=False, sync_passive_yield=False)
+            if not self._is_nav_trusted_for_risk(nav_st):
+                logger.warning("净值快照或流水不可信，跳过开盘前自动预赎回(%s)", exec_date)
+                return {"action": "SKIP_UNTRUSTED_NAV"}
+            acc = getattr(nav_st, "snapshot", None) or self.broker.get_account_snapshot()
+            quote_free_d = Decimal(str(self._quote_cash_available(acc, asset)))
+            total_cash_need = self._estimate_pre_open_cash_need(exec_date, acc, pending_rows, open_pos, nav_st)
+            if Decimal(str(total_cash_need)) <= quote_free_d:
                 return None
 
-            deficit = (total_cash_need - quote_free) * 1.005 + 1.0
-            earn_bal = self.broker.get_simple_earn_flexible_balance(asset)
-            if earn_bal < 0.01:
-                return None
-            req_amt = min(deficit, earn_bal)
-            if req_amt < 0.01:
+            # 新鲜产品资格预检（真实适配器强制检查 canRedeem is True）
+            if isinstance(self.broker, BinanceEquitySpotAdapter):
+                pinfo = self.broker.get_simple_earn_product_info(asset, product_id=pid, force_refresh=True)
+                if not pinfo or (pinfo.get("canRedeem") is not True):
+                    logger.warning("Simple Earn 产品不可赎回，中止预赎回: %s", pinfo)
+                    return None
+                pid = str(pinfo.get("productId", "")).strip() or pid
+
+            try:
+                earn_bal_raw = self.broker.get_simple_earn_flexible_balance(asset, product_id=pid, redeemable_only=True)
+            except TypeError:
+                earn_bal_raw = self.broker.get_simple_earn_flexible_balance(asset)
+            earn_bal_d = self._dec_money(earn_bal_raw, ROUND_DOWN)
+            if earn_bal_d < Decimal("0.01"):
                 return None
 
+            deficit_d = self._dec_money((Decimal(str(total_cash_need)) - quote_free_d) * Decimal("1.005") + Decimal("1.00"), ROUND_UP)
+            req_d = min(deficit_d, earn_bal_d)
+            if max_manage > Decimal("0") and (not allow_redeem_above):
+                req_d = min(req_d, self._dec_money(max_manage, ROUND_DOWN))
+            if req_d < Decimal("0.01"):
+                return None
+
+            # B11 + B05 + B24: 短临界区复核暂停/锁存/批次/仓位版本，生成唯一 op_id 并原子获取发送权
             now_ms = int(time.time() * 1000)
+            op_id = uuid.uuid4().hex
             op_intent = {
+                "op_id": op_id,
                 "op_type": "REDEEM",
                 "asset": asset,
                 "product_id": pid or "",
-                "amount": round(req_amt, 2),
+                "amount": float(req_d),
+                "amount_str": f"{req_d:.2f}",
                 "biz_id": "",
-                "status": "IN_FLIGHT",
-                "baseline_funding": round(quote_free, 4),
-                "baseline_earn": round(earn_bal, 4),
+                "status": "SENDING",
+                "sending": True,
+                "baseline_funding": float(quote_free_d),
+                "baseline_funding_str": f"{quote_free_d:.6f}",
+                "baseline_earn": float(earn_bal_d),
+                "baseline_earn_str": f"{earn_bal_d:.6f}",
                 "created_ms": now_ms,
                 "reason": f"开盘合并预赎回({exec_date})",
             }
             with self._op_lock:
+                if not self._is_simple_earn_auto_sweep_active(dry_run=dry_run):
+                    return None
+                if self.db.get_state("last_market_open_date") == exec_date:
+                    return None
+                if self._position_version != pre_pos_ver:
+                    logger.info("预检期间持仓或状态版本已变更，取消本轮预赎回")
+                    return None
                 if self._get_pending_earn_op() is not None:
                     return {"action": "PENDING_OP_ACTIVE"}
                 self._set_pending_earn_op(op_intent)
 
-            res = self.broker.redeem_simple_earn_flexible(
-                req_amt,
-                asset=asset,
-                product_id=pid,
-                redeem_all=False,
-                allow_redeem_all=False,
-                wait_sec=wait_sec,
-            )
-            self._last_earn_redeem_monotonic = time.monotonic()
-
-            with self._op_lock:
-                self.db.log_audit(
-                    "SIMPLE_EARN_REDEEM",
-                    asset,
-                    {"total_cash_need": round(total_cash_need, 2), "req_amt": round(req_amt, 2), "exec_date": exec_date},
-                    res,
+            try:
+                res = self.broker.redeem_simple_earn_flexible(
+                    req_d,
+                    asset=asset,
+                    product_id=pid,
+                    redeem_all=False,
+                    allow_redeem_all=False,
+                    wait_sec=wait_sec,
                 )
-                if res.get("success"):
-                    if res.get("settled"):
-                        self._set_pending_earn_op(None)
+            except Exception as exc:
+                # 未知发送异常：转入 SENT_UNKNOWN 保护，绝不清除也不重复发
+                op_intent["status"] = "SENT_UNKNOWN"
+                op_intent["sending"] = False
+                self._cas_update_pending_earn_op(op_id, op_intent)
+                logger.warning("开盘合并预赎回 POST 异常（已锁定 SENT_UNKNOWN 防重发）: %s", exc)
+                return {"success": False, "unknown_outcome": True, "reason": str(exc)}
+
+            # B06: 先按 op_id CAS 优先持久化 biz_id/终态，再写审计日志（审计失败绝不抹掉回执）
+            converged_now = False
+            if res.get("success"):
+                rid = str(res.get("redeem_id", "") or "").strip()
+                op_intent["biz_id"] = rid
+                op_intent["sending"] = False
+                if res.get("settled") or res.get("history_terminal"):
+                    op_intent["status"] = "HIST_DONE_WAIT_BALANCE"
+                    self._cas_update_pending_earn_op(op_id, op_intent)
+                    conv_ok, _ = self._verify_earn_op_balance_converged(op_intent)
+                    if conv_ok:
+                        if self._cas_update_pending_earn_op(op_id, None):
+                            if rid:
+                                self._record_consumed_earn_biz_id(rid)
+                            self._set_earn_reverse_cooldown(rev_cd)
+                            converged_now = True
                     else:
-                        op_intent["biz_id"] = str(res.get("redeem_id", "") or "")
-                        op_intent["status"] = str(res.get("terminal_status", "IN_FLIGHT"))
-                        self._set_pending_earn_op(op_intent)
-                elif res.get("unknown_outcome"):
-                    op_intent["status"] = "UNKNOWN_PENDING"
-                    self._set_pending_earn_op(op_intent)
+                        self._set_earn_reverse_cooldown(rev_cd)
                 else:
-                    # 明确的业务拒绝（非 5xx/超时），安全清理在途锁
-                    self._set_pending_earn_op(None)
+                    op_intent["status"] = str(res.get("terminal_status", "ACCEPTED"))
+                    self._cas_update_pending_earn_op(op_id, op_intent)
+                    self._set_earn_reverse_cooldown(rev_cd)
+            elif res.get("unknown_outcome"):
+                op_intent["status"] = "SENT_UNKNOWN"
+                op_intent["sending"] = False
+                self._cas_update_pending_earn_op(op_id, op_intent)
+            else:
+                # 明确未发送 (sent=False) 或确定的业务拒绝 (unknown_outcome=False)：安全释放
+                self._cas_update_pending_earn_op(op_id, None)
+
+            try:
+                with self._op_lock:
+                    self.db.log_audit(
+                        "SIMPLE_EARN_REDEEM",
+                        asset,
+                        {"total_cash_need": round(total_cash_need, 2), "req_amt": f"{req_d:.2f}", "exec_date": exec_date, "op_id": op_id},
+                        res,
+                    )
+            except Exception as exc:
+                logger.warning("写入 Simple Earn 赎回审计日志失败（已忽略，biz_id 已安全持久化）: %s", exc)
 
             if res.get("success"):
                 try:
                     self.notifier.send_message(
-                        f"💧 <b>[活期合并预赎回] {float(res.get('redeemed', req_amt) or 0.0):.2f} {asset} → Funding</b>\n"
-                        f"执行日: {exec_date} | 终态对账: {'✅ PAID' if res.get('settled') else '⏳ 在途待核验(已冻结峰值/熔断)'}"
+                        f"💧 <b>[活期合并预赎回] {float(res.get('redeemed', float(req_d)) or 0.0):.2f} {asset} → Funding</b>\n"
+                        f"执行日: {exec_date} | 终态对账: {'✅ PAID 且双侧到账收敛' if converged_now else '⏳ 在途/待余额收敛(已冻结峰值/熔断与加仓)'}"
                     )
                 except Exception:
                     pass
@@ -688,13 +1106,13 @@ class SopBotEngine:
                 try:
                     self.notifier.send_message(
                         f"⚠️ <b>[活期赎回结果未知]</b> {exec_date}\n"
-                        f"已锁定在途状态并冻结净值峰值/熔断，禁止重复赎回，待下次巡检查单对账：{html.escape(str(res.get('reason', ''))[:160])}"
+                        f"已锁定在途状态并冻结净值峰值/熔断与新增买入，严禁重复赎回，待下次巡检查单对账：{html.escape(str(res.get('reason', ''))[:160])}"
                     )
                 except Exception:
                     pass
             return res
         except Exception as exc:
-            logger.warning("开盘合并预赎回异常（不阻塞止损与开盘）: %s", exc)
+            logger.warning("开盘合并预赎回预检异常（未发单，不阻塞止损与开盘）: %s", exc)
             return None
 
     def _sweep_idle_cash_to_simple_earn(
@@ -702,92 +1120,148 @@ class SopBotEngine:
         reason: str,
         dry_run: bool = False,
     ) -> Optional[Dict]:
-        """锁外将 Funding 钱包单币 USDC 超出缓冲且在授权上限内的闲置资金自动申购至 Simple Earn。"""
+        """锁外将 Funding 钱包单币 USDC 超出缓冲且在授权上限内的闲置资金自动申购至 Simple Earn（B03/B05/B06/B10/B11/B23/B24）。"""
         if not self._reconcile_pending_earn_op():
             logger.info("存在未决 Simple Earn 在途操作，跳过本轮申购(%s)", reason)
             return None
         with self._op_lock:
             if not self._is_simple_earn_auto_sweep_active(dry_run=dry_run):
                 return None
+            pre_pos_ver = self._position_version
             asset = str(self.earn_sweep_cfg.get("asset", "USDC")).strip().upper() or "USDC"
             pid = str(self.earn_sweep_cfg.get("product_id", "") or "").strip() or None
-            reserve = max(10.0, float(self.earn_sweep_cfg.get("reserve_cash_usdt", 20.0) or 20.0))
-            min_sub = max(1.0, float(self.earn_sweep_cfg.get("min_subscribe_usdt", 50.0) or 50.0))
+            reserve_d = self._dec_money(max(10.0, float(self.earn_sweep_cfg.get("reserve_cash_usdt", 20.0) or 20.0)), ROUND_UP)
+            min_sub_d = self._dec_money(max(1.0, float(self.earn_sweep_cfg.get("min_subscribe_usdt", 50.0) or 50.0)), ROUND_DOWN)
             rev_cd = max(0.0, float(self.earn_sweep_cfg.get("reverse_cooldown_sec", 1800.0) or 0.0))
 
-        # 反向操作冷却：刚赎回不久不立刻反向申购（修复 #24）
-        if rev_cd > 0 and self._last_earn_redeem_monotonic > 0:
-            if (time.monotonic() - self._last_earn_redeem_monotonic) < rev_cd:
-                logger.info("处于赎回后反向冷却期(%ds)，跳过本轮自动申购(%s)", int(rev_cd), reason)
-                return None
+        # B23: 持久化 + 单调时钟双重反向冷却检查
+        if self._is_earn_reverse_cooldown_active(rev_cd):
+            logger.info("处于赎回后反向冷却期(%ds)，跳过本轮自动申购(%s)", int(rev_cd), reason)
+            return None
 
+        # B06: 全部只读预检前移到持久化 IN_FLIGHT 之前
         try:
             acc = self.broker.get_account_snapshot()
-            quote_free = self._quote_cash_available(acc, asset)
-            auth_room = self._authorized_earn_subscribe_room(acc, asset)
-            excess = min(quote_free - reserve, auth_room)
-            if excess < min_sub:
+            if getattr(acc, "earn_degraded", False) or getattr(acc, "unsettled_degraded", False) or getattr(acc, "valuation_fallback", False):
+                logger.warning("快照存在降级，跳过本轮 Simple Earn 自动申购(%s)", reason)
+                return None
+            quote_free_d = Decimal(str(self._quote_cash_available(acc, asset)))
+            try:
+                cur_earn_fresh = Decimal(str(self.broker.get_simple_earn_flexible_balance(asset, product_id=pid)))
+            except TypeError:
+                cur_earn_fresh = Decimal(str(self.broker.get_simple_earn_flexible_balance(asset)))
+            auth_room_d = self._authorized_earn_subscribe_room(acc, asset, cur_earn_fresh=cur_earn_fresh)
+            if auth_room_d is None:
+                return None
+            raw_excess_d = min(quote_free_d - reserve_d, auth_room_d)
+            if raw_excess_d < min_sub_d:
+                return None
+            excess_d = self._dec_money(raw_excess_d, ROUND_DOWN)
+            if excess_d < min_sub_d:
                 return None
 
+            if isinstance(self.broker, BinanceEquitySpotAdapter):
+                pinfo = self.broker.get_simple_earn_product_info(asset, product_id=pid, force_refresh=True)
+                if (
+                    not pinfo
+                    or str(pinfo.get("status", "")).upper() != "PURCHASING"
+                    or (pinfo.get("canPurchase") is not True)
+                    or (pinfo.get("isSoldOut") is not False)
+                    or (pinfo.get("canRedeem") is not True)
+                ):
+                    logger.warning("Simple Earn 产品资格不满足申购/可赎条件，跳过申购: %s", pinfo)
+                    return None
+                pid = str(pinfo.get("productId", "")).strip() or pid
+                left_q = self.broker.get_simple_earn_personal_left_quota(pid or "")
+                if excess_d > left_q:
+                    logger.warning("拟申购额 %s 超过个人剩余额度 %s，跳过申购", excess_d, left_q)
+                    return None
+
             now_ms = int(time.time() * 1000)
+            op_id = uuid.uuid4().hex
             op_intent = {
+                "op_id": op_id,
                 "op_type": "SUBSCRIBE",
                 "asset": asset,
                 "product_id": pid or "",
-                "amount": round(excess, 2),
+                "amount": float(excess_d),
+                "amount_str": f"{excess_d:.2f}",
                 "biz_id": "",
-                "status": "IN_FLIGHT",
-                "baseline_funding": round(quote_free, 4),
-                "baseline_earn": round(float(getattr(acc, "earn_balance_total", 0.0) or 0.0), 4),
+                "status": "SENDING",
+                "sending": True,
+                "baseline_funding": float(quote_free_d),
+                "baseline_funding_str": f"{quote_free_d:.6f}",
+                "baseline_earn": float(cur_earn_fresh),
+                "baseline_earn_str": f"{cur_earn_fresh:.6f}",
                 "created_ms": now_ms,
                 "reason": reason,
             }
             with self._op_lock:
-                if (not self._is_simple_earn_auto_sweep_active(dry_run=dry_run)) or (self._get_pending_earn_op() is not None):
+                if (
+                    (not self._is_simple_earn_auto_sweep_active(dry_run=dry_run))
+                    or (self._position_version != pre_pos_ver)
+                    or (self._get_pending_earn_op() is not None)
+                ):
                     return None
                 self._set_pending_earn_op(op_intent)
 
-            res = self.broker.subscribe_simple_earn_flexible(excess, asset=asset, product_id=pid)
+            try:
+                res = self.broker.subscribe_simple_earn_flexible(excess_d, asset=asset, product_id=pid)
+            except Exception as exc:
+                op_intent["status"] = "SENT_UNKNOWN"
+                op_intent["sending"] = False
+                self._cas_update_pending_earn_op(op_id, op_intent)
+                logger.warning("Simple Earn 自动申购 POST 异常（已锁定 SENT_UNKNOWN 防重发）: %s", exc)
+                return None
 
-            settled = False
+            converged_now = False
             if res.get("success"):
-                purchase_id = str(res.get("purchase_id", "") or "")
+                purchase_id = str(res.get("purchase_id", "") or "").strip()
                 op_intent["biz_id"] = purchase_id
+                op_intent["sending"] = False
+                op_intent["status"] = "ACCEPTED"
+                # B06: 立即持久化 purchase_id（先于后续查历史与审计日志）
+                self._cas_update_pending_earn_op(op_id, op_intent)
                 try:
                     st = self.broker.get_simple_earn_op_status(
                         "SUBSCRIBE", purchase_id, asset=asset, product_id=res.get("product_id") or pid, start_time_ms=now_ms - 60000
                     )
                     if st.get("terminal") and st.get("ok"):
-                        settled = True
+                        op_intent["status"] = "HIST_DONE_WAIT_BALANCE"
+                        self._cas_update_pending_earn_op(op_id, op_intent)
+                        conv_ok, _ = self._verify_earn_op_balance_converged(op_intent)
+                        if conv_ok:
+                            if self._cas_update_pending_earn_op(op_id, None):
+                                if purchase_id:
+                                    self._record_consumed_earn_biz_id(purchase_id)
+                                converged_now = True
                 except Exception:
-                    settled = False
+                    pass
+            elif res.get("unknown_outcome"):
+                op_intent["status"] = "SENT_UNKNOWN"
+                op_intent["sending"] = False
+                self._cas_update_pending_earn_op(op_id, op_intent)
+            else:
+                self._cas_update_pending_earn_op(op_id, None)
 
-            with self._op_lock:
-                self.db.log_audit(
-                    "SIMPLE_EARN_SUBSCRIBE",
-                    asset,
-                    {"excess": round(excess, 2), "reserve": reserve, "reason": reason},
-                    res,
-                )
-                if res.get("success"):
-                    if settled:
-                        self._set_pending_earn_op(None)
-                    else:
-                        op_intent["status"] = "IN_FLIGHT"
-                        self._set_pending_earn_op(op_intent)
-                elif res.get("unknown_outcome"):
-                    op_intent["status"] = "UNKNOWN_PENDING"
-                    self._set_pending_earn_op(op_intent)
-                else:
-                    self._set_pending_earn_op(None)
+            try:
+                with self._op_lock:
+                    self.db.log_audit(
+                        "SIMPLE_EARN_SUBSCRIBE",
+                        asset,
+                        {"excess": f"{excess_d:.2f}", "reserve": f"{reserve_d:.2f}", "reason": reason, "op_id": op_id},
+                        res,
+                    )
+            except Exception as exc:
+                logger.warning("写入 Simple Earn 申购审计日志失败（已忽略，biz_id 已安全持久化）: %s", exc)
 
             if res.get("success"):
-                amt = float(res.get("amount", excess) or 0.0)
-                logger.info("Simple Earn 自动申购已受理: %.2f %s (原因=%s, 终态=%s)", amt, asset, reason, settled)
+                amt = float(res.get("amount", float(excess_d)) or 0.0)
+                logger.info("Simple Earn 自动申购已受理: %.2f %s (原因=%s, 收敛=%s)", amt, asset, reason, converged_now)
                 try:
                     self.notifier.send_message(
                         f"💰 <b>[闲钱自动生息] Funding → Simple Earn +{amt:.2f} {asset}</b>\n"
-                        f"原因: {html.escape(reason)} | Funding 保留缓冲 ≈ {reserve:.0f} {asset} | 状态: {'✅ SUCCESS' if settled else '⏳ 在途对账中'}"
+                        f"原因: {html.escape(reason)} | Funding 保留缓冲 ≈ {float(reserve_d):.0f} {asset} | 状态: {'✅ SUCCESS 且双侧收敛' if converged_now else '⏳ 在途待余额收敛'}"
                     )
                 except Exception:
                     pass
@@ -802,7 +1276,7 @@ class SopBotEngine:
                     pass
             return None
         except Exception as exc:
-            logger.warning("Simple Earn 自动申购流程异常(%s): %s", reason, exc)
+            logger.warning("Simple Earn 自动申购预检异常(%s): %s", reason, exc)
             try:
                 self.db.log_audit("SIMPLE_EARN_SUBSCRIBE_ERR", asset, {"reason": reason}, {"error": str(exc)})
             except Exception:
@@ -902,74 +1376,99 @@ class SopBotEngine:
         exec_date: str,
         reason: str,
         spec: ContractSpec,
+        max_notional_budget: Optional[float] = None,
+        max_cash_budget: Optional[float] = None,
     ) -> Optional[Dict]:
-        """用闲置现金买入 CORE（QQQ）核心底仓，若已有底仓则按加权均价合并。"""
+        """用闲置现金买入 CORE（QQQ）核心底仓，若已有底仓则按加权均价合并（B08/B09: 按标的加锁 + 分档硬预算）。"""
         core_sym = self._core_symbol()
-        bid1, ask1 = self.broker.get_book_ticker(core_sym)
-        if ask1 <= 0:
-            return None
-        spread = (ask1 - bid1) / ask1
-        max_spread = float(self.settings.get("liquidity", {}).get("max_spread_pct", 0.0025))
-        if spread > max_spread:
-            logger.warning("CORE %s 盘口价差过大 (%.3f%% > %.3f%%)，跳过本次买入", core_sym, spread * 100.0, max_spread * 100.0)
-            return None
+        with self._symbol_lock(core_sym):
+            bid1, ask1 = self.broker.get_book_ticker(core_sym)
+            if ask1 <= 0:
+                return None
+            spread = (ask1 - bid1) / ask1
+            max_spread = float(self.settings.get("liquidity", {}).get("max_spread_pct", 0.0025))
+            if spread > max_spread:
+                logger.warning("CORE %s 盘口价差过大 (%.3f%% > %.3f%%)，跳过本次买入", core_sym, spread * 100.0, max_spread * 100.0)
+                return None
 
-        buy_qty = floor_to_step(buy_usd / ask1, spec.step_size)
-        if buy_qty < spec.min_qty or buy_qty * ask1 < spec.min_notional:
-            return None
+            exe_cfg = self.settings.get("execution", {})
+            entry_slip = float(exe_cfg.get("entry_slippage_pct", 0.0015))
+            retry_slip = float(exe_cfg.get("entry_retry_slippage_pct", 0.0025))
+            tier1_px = round(ask1 * (1.0 + entry_slip), 2) if ask1 > 0 else ask1
+            eff_notional_cap = float(max_notional_budget) if max_notional_budget is not None else float(buy_usd)
+            buy_qty = floor_to_step(min(buy_usd, eff_notional_cap) / max(tier1_px, ask1), spec.step_size)
+            if buy_qty < spec.min_qty or buy_qty * ask1 < spec.min_notional:
+                return None
 
-        exe_cfg = self.settings.get("execution", {})
-        res = self.broker.open_position_with_protection(
-            symbol=core_sym,
-            engine="CORE",
-            qty=buy_qty,
-            initial_sl=0.0,
-            spec=spec,
-            entry_slippage_pct=float(exe_cfg.get("entry_slippage_pct", 0.0015)),
-            retry_slippage_pct=float(exe_cfg.get("entry_retry_slippage_pct", 0.0025)),
-            pull_tp_r=2.5,
-            sl_working_type=str(exe_cfg.get("sl_working_type", "CONTRACT_PRICE")),
-            sl_price_protect=bool(exe_cfg.get("sl_price_protect", True)),
-        )
-        self.db.log_audit("CORE_BUY", core_sym, {"buy_usd": round(buy_usd, 2), "qty": buy_qty, "reason": reason}, res.__dict__)
-        if not res.success or res.filled_qty <= 0:
-            return None
-
-        filled = res.filled_qty
-        cur_pos = self.db.get_open_positions().get(core_sym)
-        cn_name = self.uni_map[core_sym].cn_name if core_sym in self.uni_map else "纳指100 ETF"
-        if cur_pos and cur_pos.engine == "CORE" and cur_pos.qty > 0:
-            tot_qty = cur_pos.qty + filled
-            avg_px = (cur_pos.qty * cur_pos.entry_price + filled * res.avg_price) / tot_qty
-            cur_pos.qty = tot_qty
-            cur_pos.entry_price = avg_px
-            cur_pos.peak_fav = max(cur_pos.peak_fav, res.avg_price)
-            self.db.update_open_position(cur_pos)
-        else:
-            self.db.open_new_position(
-                PositionRecord(
+            try:
+                res = self.broker.open_position_with_protection(
                     symbol=core_sym,
-                    cn_name=cn_name,
                     engine="CORE",
-                    qty=filled,
-                    entry_price=res.avg_price,
+                    qty=buy_qty,
                     initial_sl=0.0,
-                    cur_sl=0.0,
-                    tp_price=None,
-                    peak_fav=res.avg_price,
-                    sl_order_id="MACRO_SHIELD",
-                    tp_order_id="",
-                    entry_date=exec_date,
-                    hold_days=0,
+                    spec=spec,
+                    entry_slippage_pct=entry_slip,
+                    retry_slippage_pct=retry_slip,
+                    pull_tp_r=2.5,
+                    sl_working_type=str(exe_cfg.get("sl_working_type", "CONTRACT_PRICE")),
+                    sl_price_protect=bool(exe_cfg.get("sl_price_protect", True)),
+                    max_notional_budget=eff_notional_cap,
+                    max_cash_budget=max_cash_budget,
                 )
-            )
-        self.db.record_execution_fill(
-            exec_date, core_sym, "CORE", "OPEN", ask1, res.avg_price, filled,
-            self._estimate_leg_fee(res.avg_price * filled), reason,
-            direction=1, category="CORE",
-        )
-        self._check_and_alert_us_slippage()
-        return {"action": "BUY", "symbol": core_sym, "qty": filled, "avg_price": res.avg_price, "reason": reason}
+            except TypeError:
+                res = self.broker.open_position_with_protection(
+                    symbol=core_sym,
+                    engine="CORE",
+                    qty=buy_qty,
+                    initial_sl=0.0,
+                    spec=spec,
+                    entry_slippage_pct=entry_slip,
+                    retry_slippage_pct=retry_slip,
+                    pull_tp_r=2.5,
+                    sl_working_type=str(exe_cfg.get("sl_working_type", "CONTRACT_PRICE")),
+                    sl_price_protect=bool(exe_cfg.get("sl_price_protect", True)),
+                )
+            with self._op_lock:
+                self.db.log_audit("CORE_BUY", core_sym, {"buy_usd": round(buy_usd, 2), "qty": buy_qty, "reason": reason}, res.__dict__)
+                if not res.success or res.filled_qty <= 0:
+                    return None
+
+                filled = res.filled_qty
+                cur_pos = self.db.get_open_positions().get(core_sym)
+                cn_name = self.uni_map[core_sym].cn_name if core_sym in self.uni_map else "纳指100 ETF"
+                if cur_pos and cur_pos.engine == "CORE" and cur_pos.qty > 0:
+                    tot_qty = cur_pos.qty + filled
+                    avg_px = (cur_pos.qty * cur_pos.entry_price + filled * res.avg_price) / tot_qty
+                    cur_pos.qty = tot_qty
+                    cur_pos.entry_price = avg_px
+                    cur_pos.peak_fav = max(cur_pos.peak_fav, res.avg_price)
+                    self.db.update_open_position(cur_pos)
+                else:
+                    self.db.open_new_position(
+                        PositionRecord(
+                            symbol=core_sym,
+                            cn_name=cn_name,
+                            engine="CORE",
+                            qty=filled,
+                            entry_price=res.avg_price,
+                            initial_sl=0.0,
+                            cur_sl=0.0,
+                            tp_price=None,
+                            peak_fav=res.avg_price,
+                            sl_order_id="MACRO_SHIELD",
+                            tp_order_id="",
+                            entry_date=exec_date,
+                            hold_days=0,
+                        )
+                    )
+                self._position_version += 1
+                self.db.record_execution_fill(
+                    exec_date, core_sym, "CORE", "OPEN", ask1, res.avg_price, filled,
+                    self._estimate_leg_fee(res.avg_price * filled), reason,
+                    direction=1, category="CORE",
+                )
+                self._check_and_alert_us_slippage()
+            return {"action": "BUY", "symbol": core_sym, "qty": filled, "avg_price": res.avg_price, "reason": reason}
 
     def _rebalance_core_sweep(
         self,
@@ -1045,15 +1544,23 @@ class SopBotEngine:
             if (not dry_run) and self.mode != "paper" and is_us_settlement_blackout_now():
                 logger.warning("4.5: 美东 19:00-20:00 清算空窗禁止买入 QQQ 核心仓")
                 return {"action": "SKIP_SETTLEMENT_BLACKOUT", "symbol": core_sym}
-            earn_asset = str(self.earn_sweep_cfg.get("asset", "USDC")).strip().upper() or "USDC"
-            quote_free = self._quote_cash_available(acc, earn_asset)
-            avail_cash = max(0.0, min(quote_free, eff_eq - sat_val - cur_qqq_val))
-            buy_usd = min(diff, avail_cash / 1.001)
+            quote_asset = self._equity_quote_asset()
+            quote_free = self._quote_cash_available(acc, quote_asset)
+            rem_cap_usd = max(0.0, eff_eq * max_lev - sat_val - cur_qqq_val)
+            avail_cash = max(0.0, min(quote_free, rem_cap_usd))
+            buy_usd = min(diff, avail_cash)
             if buy_usd < spec.min_notional:
                 return {"action": "SKIP_LOW_CASH", "avail_cash": round(avail_cash, 2)}
             if dry_run:
                 return {"action": "DRY_BUY", "symbol": core_sym, "buy_usd": round(buy_usd, 2), "regime": regime}
-            bought = self._buy_core_position(buy_usd, exec_date, f"核卫闲钱扫入(宏观={regime}/系数={shield_frac:.0%})", spec)
+            bought = self._buy_core_position(
+                buy_usd,
+                exec_date,
+                f"核卫闲钱扫入(宏观={regime}/系数={shield_frac:.0%})",
+                spec,
+                max_notional_budget=min(diff, rem_cap_usd),
+                max_cash_budget=quote_free,
+            )
             return bought or {"action": "BUY_SKIPPED", "symbol": core_sym}
 
         if core_pos and core_pos.qty > 0:
@@ -1198,8 +1705,12 @@ class SopBotEngine:
         return is_fully_closed, filled, net_r
 
     def run_client_sl_guard(self, force_session_open: bool = False) -> Dict:
-        """美股现货专属 15 秒高频客户端止损守护（默认维持 23/5 全时段，支持 sl_guard_rth_only 开关）。"""
+        """美股现货专属 15 秒高频客户端止损守护（B08: 慢行情与平仓移出全局 _op_lock，按标的互斥防双卖，监控锁等待耗时）。"""
+        t_lock_req = time.monotonic()
         with self._op_lock:
+            lock_wait_sec = time.monotonic() - t_lock_req
+            if lock_wait_sec > 2.0:
+                logger.warning("B08: 15s 客户端止损守护等待 _op_lock 耗时 %.2fs (>2s)", lock_wait_sec)
             self._last_sl_guard_heartbeat_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             if getattr(self.broker, "supports_native_stop_loss", True):
                 return {"skipped": "native_stop_loss_enabled", "triggered": []}
@@ -1214,12 +1725,20 @@ class SopBotEngine:
                     return {"skipped": "outside_nyse_rth", "triggered": []}
                 if (not rth_only) and (not is_us_equity_23x5_open()):
                     return {"skipped": "equity_market_closed", "triggered": []}
-
-            self.db.set_state("sl_guard_last_heartbeat_utc", datetime.now(tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+            self.db.set_state("sl_guard_last_heartbeat_utc", self._last_sl_guard_heartbeat_utc)
             sat_syms = [s for s, p in open_pos.items() if p.engine != "CORE" and p.cur_sl > 0]
-            try:
-                specs = self._get_cached_contract_specs(list(open_pos.keys()))
-            except Exception as exc:
+            today_str = now_et().strftime("%Y-%m-%d")
+            exe_cfg = self.settings.get("execution", {})
+            exit_slip = float(exe_cfg.get("exit_slippage_pct", 0.0015))
+            in_rth = True if force_session_open else is_nyse_rth_now()
+            off_max_spread = float(exe_cfg.get("sl_guard_offhours_max_spread_pct", 0.008))
+            off_confirm_ticks = max(2, int(exe_cfg.get("sl_guard_offhours_confirm_ticks", 3)))
+
+        # 以下网络拉取与平仓全部在 _op_lock 之外执行（绝不被开盘慢快照/挂单排队阻塞）
+        try:
+            specs = self._get_cached_contract_specs(list(open_pos.keys()))
+        except Exception as exc:
+            with self._op_lock:
                 self._sl_quote_fail_streak += 1
                 self.db.set_state("sl_guard_quote_fail_streak", str(self._sl_quote_fail_streak))
                 if self._sl_quote_fail_streak >= 20 and not self._sl_quote_alerted:
@@ -1227,66 +1746,65 @@ class SopBotEngine:
                     self.notifier.send_message(
                         f"🚨 <b>[{self.strategy.name} 15s止损守护连续故障]</b> 已连续 {self._sl_quote_fail_streak} 次拉取合约规格失败: {html.escape(str(exc)[:180])}"
                     )
-                return {"checked": len(open_pos), "triggered": [], "error": str(exc)}
+            return {"checked": len(open_pos), "triggered": [], "error": str(exc)}
 
-            today_str = now_et().strftime("%Y-%m-%d")
-            exe_cfg = self.settings.get("execution", {})
-            exit_slip = float(exe_cfg.get("exit_slippage_pct", 0.0015))
-            in_rth = True if force_session_open else is_nyse_rth_now()
-            off_max_spread = float(exe_cfg.get("sl_guard_offhours_max_spread_pct", 0.008))
-            off_confirm_ticks = max(2, int(exe_cfg.get("sl_guard_offhours_confirm_ticks", 3)))
-            triggered: List[Dict] = []
-            tick_quote_failed = False
+        triggered: List[Dict] = []
+        tick_quote_failed = False
 
-            for sym, pos in open_pos.items():
-                if pos.engine == "CORE" or pos.cur_sl <= 0:
-                    continue
-                try:
-                    bid1, ask1 = self.broker.get_book_ticker(sym)
-                except Exception:
-                    tick_quote_failed = True
-                    continue
-                if bid1 <= 0:
-                    tick_quote_failed = True
-                    continue
+        for sym, pos in open_pos.items():
+            if pos.engine == "CORE" or pos.cur_sl <= 0:
+                continue
+            try:
+                bid1, ask1 = self.broker.get_book_ticker(sym)
+            except Exception:
+                tick_quote_failed = True
+                continue
+            if bid1 <= 0:
+                tick_quote_failed = True
+                continue
 
-                # 1) 止损触发判定（P1-6: 非 RTH 夜盘增加宽点差虚价过滤与连续确认，防止 Blue Ocean 空盘虚价扫损）
-                if bid1 <= pos.cur_sl:
-                    if (not in_rth) and ask1 > 0:
-                        spread_pct = (ask1 - bid1) / ask1
-                        mid_px = 0.5 * (bid1 + ask1)
-                        if spread_pct > off_max_spread and ask1 > pos.cur_sl and mid_px > pos.cur_sl:
-                            logger.warning(
-                                "夜盘宽点差虚价过滤(%s): bid=%.2f ask=%.2f spread=%.2f%% > %.2f%% 且 mid=%.2f > SL=%.2f，忽略本跳",
-                                sym, bid1, ask1, spread_pct * 100.0, off_max_spread * 100.0, mid_px, pos.cur_sl,
-                            )
-                            continue
-                        ticks = self._sl_breach_ticks.get(sym, 0) + 1
-                        self._sl_breach_ticks[sym] = ticks
-                        if ticks == 1:
-                            last_ok_ts = self._last_healthy_quote_ts.get(sym, 0.0)
-                            crossed_gap_boundary = (last_ok_ts <= 0.0) or ((time.time() - last_ok_ts) > 120.0)
-                            self._sl_breach_started_as_gap[sym] = bool(
-                                pos.cur_sl > 0 and bid1 < pos.cur_sl * 0.992 and crossed_gap_boundary
-                            )
-                        should_fire = (ticks >= off_confirm_ticks) or (ask1 <= pos.cur_sl * 0.99)
-                    else:
-                        ticks = self._sl_breach_ticks.get(sym, 0) + 1
-                        self._sl_breach_ticks[sym] = ticks
-                        if ticks == 1:
-                            last_ok_ts = self._last_healthy_quote_ts.get(sym, 0.0)
-                            crossed_gap_boundary = (last_ok_ts <= 0.0) or ((time.time() - last_ok_ts) > 120.0)
-                            self._sl_breach_started_as_gap[sym] = bool(
-                                pos.cur_sl > 0 and bid1 < pos.cur_sl * 0.992 and crossed_gap_boundary
-                            )
-                        deep_breach = bid1 <= pos.cur_sl * 0.995
-                        should_fire = (ticks >= 2 or deep_breach)
-                    if should_fire:
-                        spec = specs.get(sym)
-                        if not spec:
+            # 1) 止损触发判定（P1-6: 非 RTH 夜盘增加宽点差虚价过滤与连续确认，防止 Blue Ocean 空盘虚价扫损）
+            if bid1 <= pos.cur_sl:
+                if (not in_rth) and ask1 > 0:
+                    spread_pct = (ask1 - bid1) / ask1
+                    mid_px = 0.5 * (bid1 + ask1)
+                    if spread_pct > off_max_spread and ask1 > pos.cur_sl and mid_px > pos.cur_sl:
+                        logger.warning(
+                            "夜盘宽点差虚价过滤(%s): bid=%.2f ask=%.2f spread=%.2f%% > %.2f%% 且 mid=%.2f > SL=%.2f，忽略本跳",
+                            sym, bid1, ask1, spread_pct * 100.0, off_max_spread * 100.0, mid_px, pos.cur_sl,
+                        )
+                        continue
+                    ticks = self._sl_breach_ticks.get(sym, 0) + 1
+                    self._sl_breach_ticks[sym] = ticks
+                    if ticks == 1:
+                        last_ok_ts = self._last_healthy_quote_ts.get(sym, 0.0)
+                        crossed_gap_boundary = (last_ok_ts <= 0.0) or ((time.time() - last_ok_ts) > 120.0)
+                        self._sl_breach_started_as_gap[sym] = bool(
+                            pos.cur_sl > 0 and bid1 < pos.cur_sl * 0.992 and crossed_gap_boundary
+                        )
+                    should_fire = (ticks >= off_confirm_ticks) or (ask1 <= pos.cur_sl * 0.99)
+                else:
+                    ticks = self._sl_breach_ticks.get(sym, 0) + 1
+                    self._sl_breach_ticks[sym] = ticks
+                    if ticks == 1:
+                        last_ok_ts = self._last_healthy_quote_ts.get(sym, 0.0)
+                        crossed_gap_boundary = (last_ok_ts <= 0.0) or ((time.time() - last_ok_ts) > 120.0)
+                        self._sl_breach_started_as_gap[sym] = bool(
+                            pos.cur_sl > 0 and bid1 < pos.cur_sl * 0.992 and crossed_gap_boundary
+                        )
+                    deep_breach = bid1 <= pos.cur_sl * 0.995
+                    should_fire = (ticks >= 2 or deep_breach)
+                if should_fire:
+                    spec = specs.get(sym)
+                    if not spec:
+                        continue
+                    with self._symbol_lock(sym):
+                        with self._op_lock:
+                            fresh_pos = self.db.get_open_positions().get(sym)
+                        if not fresh_pos or fresh_pos.qty <= 0 or fresh_pos.engine == "CORE":
                             continue
                         try:
-                            res = self.broker.close_position_protective(sym, pos.qty, spec, exit_slip)
+                            res = self.broker.close_position_protective(sym, fresh_pos.qty, spec, exit_slip)
                         except Exception as exc:
                             logger.error("15s 止损守护平仓异常(%s): %s", sym, exc)
                             self.notifier.send_message(
@@ -1294,7 +1812,6 @@ class SopBotEngine:
                             )
                             continue
                         if res.success and res.filled_qty > 0:
-                            # P1-4 + R2-P3-1: 统一以 pos.cur_sl 为基准；按首跳锁存的 _sl_breach_started_as_gap 判定 GAP_SL（兼容夜盘 3-tick 确认）
                             is_gap_sl = bool(self._sl_breach_started_as_gap.get(sym, False))
                             sl_side = "GAP_SL" if is_gap_sl else "SL_CLOSE"
                             sl_cat = "GAP_SL" if is_gap_sl else "SL"
@@ -1303,11 +1820,13 @@ class SopBotEngine:
                                 if is_gap_sl
                                 else f"客户端实时止损触发(bid={bid1:.2f})"
                             )
-                            sl_exp_px = pos.cur_sl
-                            fully_closed, filled_q, net_r = self._apply_close_fill_to_position(
-                                pos, res, spec, today_str, sl_exp_px, sl_reason,
-                                fill_side=sl_side, fill_category=sl_cat,
-                            )
+                            sl_exp_px = fresh_pos.cur_sl
+                            with self._op_lock:
+                                fully_closed, filled_q, net_r = self._apply_close_fill_to_position(
+                                    fresh_pos, res, spec, today_str, sl_exp_px, sl_reason,
+                                    fill_side=sl_side, fill_category=sl_cat,
+                                )
+                                self._position_version += 1
                             if fully_closed:
                                 self._sl_breach_ticks.pop(sym, None)
                                 self._last_healthy_quote_ts.pop(sym, None)
@@ -1316,66 +1835,75 @@ class SopBotEngine:
                                 "symbol": sym, "reason": "CLIENT_SL", "exit_price": res.avg_price,
                                 "filled_qty": filled_q, "fully_closed": fully_closed, "net_r": round(net_r, 2),
                             })
-                            net_pct = ((res.avg_price - pos.entry_price) / pos.entry_price * 100.0) if pos.entry_price > 0 else 0.0
+                            net_pct = ((res.avg_price - fresh_pos.entry_price) / fresh_pos.entry_price * 100.0) if fresh_pos.entry_price > 0 else 0.0
                             self._sl_unfilled_alert_ts.pop(sym, None)
                             self.notifier.send_message(
-                                f"🛡️ <b>[客户端止损触发] {sym} ({pos.cn_name}) · 引擎 {pos.engine}</b>\n"
-                                f"止损线 {pos.cur_sl:.2f} | 实时买一 {bid1:.2f} → 成交 {filled_q:.4f} 股 @ {res.avg_price:.2f} ({net_pct:+.2f}%)"
+                                f"🛡️ <b>[客户端止损触发] {sym} ({fresh_pos.cn_name}) · 引擎 {fresh_pos.engine}</b>\n"
+                                f"止损线 {fresh_pos.cur_sl:.2f} | 实时买一 {bid1:.2f} → 成交 {filled_q:.4f} 股 @ {res.avg_price:.2f} ({net_pct:+.2f}%)"
                             )
                             if not is_gap_sl:
                                 self._check_and_alert_us_slippage()
                         else:
                             logger.error(
                                 "15s 止损守护平仓未成交(%s): bid=%.2f sl=%.2f qty=%.4f msg=%s",
-                                sym, bid1, pos.cur_sl, pos.qty, res.message,
+                                sym, bid1, fresh_pos.cur_sl, fresh_pos.qty, res.message,
                             )
-                            self.db.log_audit(
-                                "CLIENT_SL_UNFILLED",
-                                sym,
-                                {"qty": pos.qty, "bid": bid1, "cur_sl": pos.cur_sl},
-                                res.__dict__,
-                            )
+                            with self._op_lock:
+                                self.db.log_audit(
+                                    "CLIENT_SL_UNFILLED",
+                                    sym,
+                                    {"qty": fresh_pos.qty, "bid": bid1, "cur_sl": fresh_pos.cur_sl},
+                                    res.__dict__,
+                                )
                             now_ts = time.time()
                             if now_ts - self._sl_unfilled_alert_ts.get(sym, 0.0) >= 60.0:
                                 self._sl_unfilled_alert_ts[sym] = now_ts
                                 self.notifier.send_message(
-                                    f"🚨 <b>[紧急告警 · 美股止损卖单未成交] {sym} ({pos.cn_name}) · 引擎 {pos.engine}</b>\n"
-                                    f"止损线 {pos.cur_sl:.2f} | 实时买一 {bid1:.2f} | 待平 {pos.qty:.4f} 股\n"
+                                    f"🚨 <b>[紧急告警 · 美股止损卖单未成交] {sym} ({fresh_pos.cn_name}) · 引擎 {fresh_pos.engine}</b>\n"
+                                    f"止损线 {fresh_pos.cur_sl:.2f} | 实时买一 {bid1:.2f} | 待平 {fresh_pos.qty:.4f} 股\n"
                                     f"原因: {html.escape(str(res.message or '保护限价单未成交')[:180])}\n"
                                     f"15s 守护将在下轮继续重试，若遇极端跳空流动性真空请立即核查币安账户！"
                                 )
+                continue
+
+            self._sl_breach_ticks[sym] = 0
+            self._sl_breach_started_as_gap.pop(sym, None)
+            self._last_healthy_quote_ts[sym] = time.time()
+
+            # 2) 模拟盘引擎 B 固定止盈检测（实盘由交易所原生 GTC LIMIT SELL 执行）
+            if self.mode == "paper" and pos.tp_price and bid1 >= pos.tp_price:
+                spec = specs.get(sym)
+                if not spec:
                     continue
-
-                self._sl_breach_ticks[sym] = 0
-                self._sl_breach_started_as_gap.pop(sym, None)
-                self._last_healthy_quote_ts[sym] = time.time()
-
-                # 2) 模拟盘引擎 B 固定止盈检测（实盘由交易所原生 GTC LIMIT SELL 执行）
-                if self.mode == "paper" and pos.tp_price and bid1 >= pos.tp_price:
-                    spec = specs.get(sym)
-                    if not spec:
+                with self._symbol_lock(sym):
+                    with self._op_lock:
+                        fresh_pos = self.db.get_open_positions().get(sym)
+                    if not fresh_pos or fresh_pos.qty <= 0:
                         continue
                     try:
-                        res = self.broker.close_position_protective(sym, pos.qty, spec, exit_slip)
+                        res = self.broker.close_position_protective(sym, fresh_pos.qty, spec, exit_slip)
                     except Exception as exc:
                         logger.error("15s 止盈守护平仓异常(%s): %s", sym, exc)
                         continue
                     if res.success and res.filled_qty > 0:
-                        fully_closed, filled_q, net_r = self._apply_close_fill_to_position(
-                            pos, res, spec, today_str, bid1, "模拟盘引擎B止盈触发",
-                            fill_side="TP_CLOSE", fill_category="TP",
-                        )
+                        with self._op_lock:
+                            fully_closed, filled_q, net_r = self._apply_close_fill_to_position(
+                                fresh_pos, res, spec, today_str, bid1, "模拟盘引擎B止盈触发",
+                                fill_side="TP_CLOSE", fill_category="TP",
+                            )
+                            self._position_version += 1
                         triggered.append({
                             "symbol": sym, "reason": "PAPER_TP", "exit_price": res.avg_price,
                             "filled_qty": filled_q, "fully_closed": fully_closed, "net_r": round(net_r, 2),
                         })
-                        net_pct = ((res.avg_price - pos.entry_price) / pos.entry_price * 100.0) if pos.entry_price > 0 else 0.0
+                        net_pct = ((res.avg_price - fresh_pos.entry_price) / fresh_pos.entry_price * 100.0) if fresh_pos.entry_price > 0 else 0.0
                         self.notifier.send_message(
-                            f"🎯 <b>[模拟盘止盈平仓] {sym} ({pos.cn_name}) · 引擎 {pos.engine}</b>\n"
-                            f"目标 {pos.tp_price:.2f} → 成交 {filled_q:.4f} 股 @ {res.avg_price:.2f} ({net_pct:+.2f}%)"
+                            f"🎯 <b>[模拟盘止盈平仓] {sym} ({fresh_pos.cn_name}) · 引擎 {fresh_pos.engine}</b>\n"
+                            f"目标 {fresh_pos.tp_price:.2f} → 成交 {filled_q:.4f} 股 @ {res.avg_price:.2f} ({net_pct:+.2f}%)"
                         )
 
-            if sat_syms:
+        if sat_syms:
+            with self._op_lock:
                 if tick_quote_failed:
                     self._sl_quote_fail_streak += 1
                     self.db.set_state("sl_guard_quote_fail_streak", str(self._sl_quote_fail_streak))
@@ -1389,30 +1917,33 @@ class SopBotEngine:
                     self._sl_quote_alerted = False
                     self.db.set_state("sl_guard_quote_fail_streak", "0")
 
-            return {"checked": len(open_pos), "triggered": triggered}
+        return {"checked": len(open_pos), "triggered": triggered, "lock_wait_sec": round(lock_wait_sec, 4)}
 
     def run_watchdog(self, fast_verify_fills: bool = False, skip_yield_sync: bool = False) -> Dict:
-        """每 15 分钟全天候巡检：锁外预取生息与在途 Simple Earn 终态对账防阻塞止损、连续2次确认平仓、孤儿仓告警与熔断锁存。"""
+        """每 15 分钟全天候巡检（B02/B08/B15: 锁外读取持仓/挂单/生息防阻塞止损、复用单份快照、分离普通熔断与试运行锁存）。"""
         if not skip_yield_sync:
             try:
                 self._reconcile_pending_earn_op()
             except Exception as exc:
                 logger.debug("看门狗在途 Simple Earn 对账跳过: %s", exc)
         prefetched_yield = None if skip_yield_sync else self._prefetch_passive_yield_outside_lock()
+
+        # B08: 慢速交易所持仓与挂单查询移出全局 _op_lock，避免阻塞 15s 客户端止损守护
         with self._op_lock:
             self._sync_clock_offset()
-            local_pos = self.db.get_open_positions()
-            self._sync_tracked_positions_to_broker(local_pos)
-            try:
-                ex_pos = self.broker.get_exchange_positions()
-                ex_orders = self.broker.get_open_orders()
-            except Exception as exc:
-                logger.error("美股看门狗读取交易所持仓/挂单失败，立即中止对账（防误判全平）: %s", exc)
-                self.notifier.send_message(
-                    f"⚠️ <b>[{self.strategy.name} 对账中止]</b> 读取钱包/持仓接口异常，已跳过本轮对账以防误判：{html.escape(str(exc)[:200])}"
-                )
-                return {"closed": [], "rescued": [], "orphans": [], "error": str(exc)}
+            self._sync_tracked_positions_to_broker()
+        try:
+            ex_pos = self.broker.get_exchange_positions()
+            ex_orders = self.broker.get_open_orders()
+        except Exception as exc:
+            logger.error("美股看门狗读取交易所持仓/挂单失败，立即中止对账（防误判全平）: %s", exc)
+            self.notifier.send_message(
+                f"⚠️ <b>[{self.strategy.name} 对账中止]</b> 读取钱包/持仓接口异常，已跳过本轮对账以防误判：{html.escape(str(exc)[:200])}"
+            )
+            return {"closed": [], "rescued": [], "orphans": [], "error": str(exc)}
 
+        with self._op_lock:
+            local_pos = self.db.get_open_positions()
             orders_by_sym: Dict[str, List[Dict]] = {}
             for o in ex_orders:
                 orders_by_sym.setdefault(o["symbol"], []).append(o)
@@ -1566,15 +2097,18 @@ class SopBotEngine:
                                     f"巡检发现持仓缺少原生止损单，已自动补挂 SL={pos.cur_sl:.4f} ({res.message})"
                                 )
 
-            try:
-                nav_st = self._sync_nav_status(
-                    notify_flows=True,
-                    sync_passive_yield=(not skip_yield_sync),
-                    prefetched_yield=prefetched_yield,
-                )
+        # B08 & B15: 净值对齐在锁外执行，且严格复用 nav_st.snapshot 单份快照（绝不再二次拉取 get_account_snapshot）
+        try:
+            nav_st = self._sync_nav_status(
+                notify_flows=True,
+                sync_passive_yield=(not skip_yield_sync),
+                prefetched_yield=prefetched_yield,
+            )
+            acc = getattr(nav_st, "snapshot", None)
+            if acc is None:
                 acc = self.broker.get_account_snapshot()
-                self.db.set_state("nav_snapshot_degraded", "0")
-            except Exception as exc:
+        except Exception as exc:
+            with self._op_lock:
                 self.db.set_state("nav_snapshot_degraded", "1")
                 logger.error("美股看门狗读取账户净值/报价异常，跳过本次净值快照以防误触熔断: %s", exc)
                 now_ts = time.time()
@@ -1584,12 +2118,15 @@ class SopBotEngine:
                     self.notifier.send_message(
                         f"⚠️ <b>[{self.strategy.name} 净值快照降级]</b> 读取账户净值/报价异常，已跳过本轮净值更新：{html.escape(str(exc)[:180])}"
                     )
-                return {"closed": closed_syms, "rescued": rescued_syms, "orphans": orphan_syms, "snapshot_error": str(exc)}
+            return {"closed": closed_syms, "rescued": rescued_syms, "orphans": orphan_syms, "snapshot_error": str(exc)}
 
+        with self._op_lock:
+            self.db.set_state("nav_snapshot_degraded", "1" if getattr(nav_st, "snapshot_untrusted", False) else "0")
             self._record_equity_snapshot(acc=acc, nav_st=nav_st)
-            self._check_probation_relatch(nav_st, today_str, dry_run=False)
+            probation_relatched = self._check_probation_relatch(nav_st, today_str, dry_run=False)
             if nav_st.tripped and self.db.get_state("breaker_latched", "0") != "1":
                 self.db.set_paused(True)
+                self._position_version += 1
                 self.db.set_state("breaker_latched", "1")
                 self.db.set_state("breaker_latched_at_utc", datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
                 self.db.set_state("breaker_core_done", "0")
@@ -1621,6 +2158,7 @@ class SopBotEngine:
                 "orphans": orphan_syms,
                 "dd_pct": round(nav_st.dd_pct * 100.0, 2),
                 "tripped": nav_st.tripped,
+                "probation_relatched": probation_relatched,
             }
 
     def run_post_close(self, dry_run: bool = False) -> Dict:
@@ -1633,7 +2171,21 @@ class SopBotEngine:
             fetched = self.fetcher.fetch_universe_daily(fetch_uni, self.macro_cfg)
             with self._op_lock:
                 res = self._run_post_close_locked(dry_run=dry_run, prefetched_data=fetched, skip_watchdog=True)
-            if (not dry_run) and len(res.get("candidates_ranked") or []) == 0:
+            # B13: 仅在本次收盘有效运行、非重复跳过、显式含 candidates_ranked 且次日待开队列确实为空时才申购
+            exec_d_pc = str(res.get("exec_date") or "")
+            has_pending_next = False
+            if exec_d_pc:
+                with self._op_lock:
+                    has_pending_next = any(
+                        p.get("status") == "PENDING" for p in self.db.get_pending_signals(exec_d_pc)
+                    )
+            if (
+                (not dry_run)
+                and (not res.get("skipped_duplicate"))
+                and ("candidates_ranked" in res)
+                and len(res["candidates_ranked"]) == 0
+                and (not has_pending_next)
+            ):
                 earn_res = self._sweep_idle_cash_to_simple_earn(
                     reason=f"盘后无待开仓闲置扫入({res.get('signal_date', '')})",
                     dry_run=dry_run,
@@ -1831,35 +2383,41 @@ class SopBotEngine:
         }
 
     def run_market_open(self, dry_run: bool = False, exec_date_override: Optional[str] = None) -> Dict:
-        """美东 09:32 开盘任务：Phase 1 锁外合并预赎回 → Phase 2 持锁快速下单与核卫调仓（零等待）→ Phase 3 锁外闲置扫入生息。"""
-        if not dry_run:
-            self.run_pre_open_earn_redeem(dry_run=dry_run, exec_date_override=exec_date_override)
-        with self._op_lock:
+        """美东 09:32 开盘任务（B01/B08: 独立 _market_open_lock 串行开盘，慢快照与两档下单移出 _op_lock 绝不阻塞 15s 止损守护）。"""
+        with self._market_open_lock:
+            if not dry_run:
+                self.run_pre_open_earn_redeem(dry_run=dry_run, exec_date_override=exec_date_override)
             res = self._run_market_open_locked(dry_run=dry_run, exec_date_override=exec_date_override)
-        if (not dry_run) and (not res.get("skipped_duplicate")):
-            exec_date = str(res.get("exec_date") or exec_date_override or now_et().strftime("%Y-%m-%d"))
-            earn_sweep_res = self._sweep_idle_cash_to_simple_earn(
-                reason=f"开盘调仓后闲置扫入({exec_date})",
-                dry_run=dry_run,
-            )
-            res["earn_sweep"] = earn_sweep_res
-            if earn_sweep_res is not None:
-                with self._op_lock:
+            if (
+                (not dry_run)
+                and (not res.get("skipped_duplicate"))
+                and (not res.get("halted"))
+                and (not res.get("halted_untrusted"))
+            ):
+                exec_date = str(res.get("exec_date") or exec_date_override or now_et().strftime("%Y-%m-%d"))
+                earn_sweep_res = self._sweep_idle_cash_to_simple_earn(
+                    reason=f"开盘调仓后闲置扫入({exec_date})",
+                    dry_run=dry_run,
+                )
+                res["earn_sweep"] = earn_sweep_res
+                if earn_sweep_res is not None:
                     self._record_equity_snapshot(sync_passive_yield=False)
-        return res
+            return res
 
     def _run_market_open_locked(self, dry_run: bool = False, exec_date_override: Optional[str] = None) -> Dict:
         exec_date = exec_date_override or now_et().strftime("%Y-%m-%d")
-        if (not dry_run) and self.db.get_state("last_market_open_date") == exec_date:
-            logger.info("开盘任务 %s 已执行过，跳过重复运行", exec_date)
-            return {"exec_date": exec_date, "skipped_duplicate": True}
+        with self._op_lock:
+            if (not dry_run) and self.db.get_state("last_market_open_date") == exec_date:
+                logger.info("开盘任务 %s 已执行过，跳过重复运行", exec_date)
+                return {"exec_date": exec_date, "skipped_duplicate": True}
 
         if not dry_run:
             self.run_watchdog(fast_verify_fills=True, skip_yield_sync=True)
 
-        # 1) 优先执行引擎 C 待平仓单（释放短槽与保证金，逐只异常隔离）
+        # 1) 优先执行引擎 C 待平仓单（释放短槽与保证金，按标的加锁移出全局 _op_lock）
         closed_c = []
-        open_pos = self.db.get_open_positions()
+        with self._op_lock:
+            open_pos = self.db.get_open_positions()
         c_exits = [p for p in open_pos.values() if p.pending_exit]
         if c_exits and not dry_run:
             specs = self.broker.get_contract_specs([p.symbol for p in c_exits])
@@ -1867,59 +2425,72 @@ class SopBotEngine:
                 spec = specs.get(pos.symbol)
                 if not spec:
                     continue
-                try:
+                with self._symbol_lock(pos.symbol):
+                    with self._op_lock:
+                        fresh_c = self.db.get_open_positions().get(pos.symbol)
+                    if not fresh_c or fresh_c.qty <= 0:
+                        continue
                     try:
-                        bid1_c, _ = self.broker.get_book_ticker(pos.symbol)
-                    except Exception:
-                        bid1_c = 0.0
-                    res = self.broker.close_position_protective(
-                        pos.symbol, pos.qty, spec, float(self.settings["execution"].get("exit_slippage_pct", 0.0015))
-                    )
-                    if res.success and res.filled_qty > 0:
-                        fully_closed, filled_q, net_r = self._apply_close_fill_to_position(
-                            pos, res, spec, exec_date, bid1_c if bid1_c > 0 else res.avg_price,
-                            pos.pending_exit_reason or "引擎C条件平仓",
-                            fill_side="CLOSE", fill_category="MANUAL_EXIT",
+                        try:
+                            bid1_c, _ = self.broker.get_book_ticker(fresh_c.symbol)
+                        except Exception:
+                            bid1_c = 0.0
+                        res = self.broker.close_position_protective(
+                            fresh_c.symbol, fresh_c.qty, spec, float(self.settings["execution"].get("exit_slippage_pct", 0.0015))
                         )
-                        net_pct = ((res.avg_price - pos.entry_price) / pos.entry_price * 100.0) if pos.entry_price > 0 else 0.0
-                        closed_c.append({
-                            "symbol": pos.symbol, "exit_price": res.avg_price,
-                            "filled_qty": filled_q, "fully_closed": fully_closed,
-                            "net_r": round(net_r, 2), "net_pct": round(net_pct, 2),
-                        })
-                except Exception as exc:
-                    logger.error("引擎C开盘平仓异常(%s)，继续处理其余标的: %s", pos.symbol, exc)
-                    self.notifier.send_message(
-                        f"⚠️ <b>[{self.strategy.name} 引擎C平仓异常] {pos.symbol}</b>\n{html.escape(str(exc)[:180])}"
-                    )
+                        if res.success and res.filled_qty > 0:
+                            with self._op_lock:
+                                fully_closed, filled_q, net_r = self._apply_close_fill_to_position(
+                                    fresh_c, res, spec, exec_date, bid1_c if bid1_c > 0 else res.avg_price,
+                                    fresh_c.pending_exit_reason or "引擎C条件平仓",
+                                    fill_side="CLOSE", fill_category="MANUAL_EXIT",
+                                )
+                                self._position_version += 1
+                            net_pct = ((res.avg_price - fresh_c.entry_price) / fresh_c.entry_price * 100.0) if fresh_c.entry_price > 0 else 0.0
+                            closed_c.append({
+                                "symbol": fresh_c.symbol, "exit_price": res.avg_price,
+                                "filled_qty": filled_q, "fully_closed": fully_closed,
+                                "net_r": round(net_r, 2), "net_pct": round(net_pct, 2),
+                            })
+                    except Exception as exc:
+                        logger.error("引擎C开盘平仓异常(%s)，继续处理其余标的: %s", pos.symbol, exc)
+                        self.notifier.send_message(
+                            f"⚠️ <b>[{self.strategy.name} 引擎C平仓异常] {pos.symbol}</b>\n{html.escape(str(exc)[:180])}"
+                        )
 
-        # 2) 核卫深熊优先风控：不受暂停/熔断锁存阻拦，永远放行深熊清零 QQQ 底仓
+        # 2) 核卫深熊优先风控：不受暂停/熔断/不可信阻拦，永远放行深熊清零 QQQ 底仓
         core_rebal_res: Optional[Dict] = None
         if self._is_core_sweep_active():
             _, sh_frac_open = self._get_core_shield_frac()
             if sh_frac_open <= 0.0:
                 core_rebal_res = self._rebalance_core_sweep(exec_date, dry_run=dry_run, allow_buy=False)
 
-        # 3) 检查暂停状态与基金净值（NAV）动态回撤熔断（降风险卖出永远放行，开盘关键路径跳过非关键生息拉取）
-        acc = self.broker.get_account_snapshot()
+        # 3) 检查暂停状态、基金净值（NAV）动态回撤熔断及 B01 新增风险准入闸门（锁外读取快照，短锁写状态）
         nav_st = self._sync_nav_status(notify_flows=not dry_run, sync_passive_yield=False)
-        self._check_probation_relatch(nav_st, exec_date, dry_run=dry_run)
-        breaker_pct = self._max_dd_breaker_pct()
-        tripped, dd = nav_st.tripped, nav_st.dd_pct
-        if self.db.is_paused() or tripped:
+        acc = getattr(nav_st, "snapshot", None) or self.broker.get_account_snapshot()
+        with self._op_lock:
+            prob_relatched = self._check_probation_relatch(nav_st, exec_date, dry_run=dry_run)
+            breaker_pct = self._max_dd_breaker_pct()
+            tripped, dd = nav_st.tripped, nav_st.dd_pct
+            paused_now = self.db.is_paused()
+            allow_new_risk = self._is_nav_trusted_for_risk(nav_st)
+
+        if paused_now or tripped or prob_relatched:
             if tripped and not dry_run and self.db.get_state("breaker_latched", "0") != "1":
-                self.db.set_paused(True)
-                self.db.set_state("breaker_latched", "1")
-                self.db.set_state("breaker_latched_at_utc", datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
-                self.db.set_state("breaker_core_done", "0")
-                self._tighten_satellites_on_breaker()
-            is_latched = tripped or (self.db.get_state("breaker_latched", "0") == "1")
+                with self._op_lock:
+                    self.db.set_paused(True)
+                    self._position_version += 1
+                    self.db.set_state("breaker_latched", "1")
+                    self.db.set_state("breaker_latched_at_utc", datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+                    self.db.set_state("breaker_core_done", "0")
+                    self._tighten_satellites_on_breaker()
+            is_latched = tripped or prob_relatched or (self.db.get_state("breaker_latched", "0") == "1")
             if self._is_core_sweep_active() and core_rebal_res is None:
                 if is_latched and self.db.get_state("breaker_core_done", "0") != "1":
                     core_rebal_res = self._ensure_breaker_core_liquidated(exec_date, dry_run=dry_run)
                 else:
                     core_rebal_res = self._rebalance_core_sweep(exec_date, dry_run=dry_run, allow_buy=False)
-            reason = "人工暂停或熔断锁存" if (self.db.is_paused() and not tripped) else f"策略净值回撤 {dd*100:.2f}% (NAV {nav_st.nav:.4f}) 触发 {breaker_pct*100:.0f}% 熔断并已锁存"
+            reason = "人工暂停或熔断锁存" if (paused_now and not tripped) else f"策略净值回撤 {dd*100:.2f}% (NAV {nav_st.nav:.4f}) 触发 {breaker_pct*100:.0f}% 熔断并已锁存"
             self.notifier.send_message(f"🛑 <b>[暂停新开仓]</b> {reason}，已有持仓照常受止损保护（降风险减仓照常执行）。")
             return {
                 "exec_date": exec_date,
@@ -1929,9 +2500,32 @@ class SopBotEngine:
                 "core_rebalance": core_rebal_res,
             }
 
-        # 4) 拉取当日待开仓卫星队列并逐一校验执行（核卫模式下卫星永远优先于 QQQ 底仓，并应用 H1_US 渐进式回撤降档）
-        risk_mult, core_cap_mult, throttle_lbl = self._resolve_risk_throttle(nav_st)
-        pending = self.db.get_pending_signals(exec_date)
+        # B01: 不可信快照 / 流水降级 / 在途生息操作未收敛期间，严禁任何卫星新开仓或 QQQ 新增买入（仅放行止损与降风险卖出）
+        if not allow_new_risk:
+            if self._is_core_sweep_active() and core_rebal_res is None:
+                core_rebal_res = self._rebalance_core_sweep(exec_date, dry_run=dry_run, allow_buy=False)
+            untrusted_rsn = (
+                f"净值/流水不可信或在途操作未收敛(untrusted={getattr(nav_st, 'snapshot_untrusted', False)}, "
+                f"flow_deg={getattr(nav_st, 'flow_sync_degraded', False)}, in_flight={self._get_pending_earn_op() is not None})"
+            )
+            logger.warning("B01: %s，本轮开盘禁止新增买入（仅保留止损与降风险）", untrusted_rsn)
+            self.notifier.send_message(
+                f"🛡️ <b>[新增风险闸门拦截]</b> {exec_date}\n"
+                f"{html.escape(untrusted_rsn)}，已拒绝全部卫星与 QQQ 新买单（止损与降风险减仓不受影响）。"
+            )
+            return {
+                "exec_date": exec_date,
+                "closed_c": closed_c,
+                "opened": [],
+                "skipped": [],
+                "halted_untrusted": untrusted_rsn,
+                "core_rebalance": core_rebal_res,
+            }
+
+        # 4) 拉取当日待开仓卫星队列并逐一校验执行（锁外网络交互，短锁写库）
+        with self._op_lock:
+            risk_mult, core_cap_mult, throttle_lbl = self._resolve_risk_throttle(nav_st, allow_state_mutation=not dry_run)
+            pending = self.db.get_pending_signals(exec_date)
         opened = []
         skipped = []
         core_sells_for_sat: List[Dict] = []
@@ -1958,7 +2552,8 @@ class SopBotEngine:
             default_cap_c_open = 0 if (scfg_open.get("enable_c") is False) else 2
             cap_c = int(scfg_open.get("cap_c", default_cap_c_open))
             anti_merge = bool(scfg_open.get("anti_merge", True))
-            cur_open_map = self.db.get_open_positions()
+            with self._op_lock:
+                cur_open_map = self.db.get_open_positions()
             cur_sats = [p for p in cur_open_map.values() if p.engine != "CORE"]
             used_syms_open = set(cur_open_map.keys())
             tot_sat = len(cur_sats)
@@ -1974,7 +2569,6 @@ class SopBotEngine:
                 p_sec = self._get_symbol_sector(p_sat.symbol)
                 sector_open_counts[p_sec] = sector_open_counts.get(p_sec, 0) + 1
 
-            # 严格按 (-RS63, 引擎优先级 A>B>C, 标的代码) 确定性排序，保障同日同行业高 RS 龙头优先享 1.00x 首槽
             eng_order = {"A": 0, "B": 1, "C": 2}
             pending = sorted(
                 pending,
@@ -1985,7 +2579,6 @@ class SopBotEngine:
                 ),
             )
 
-            # 核卫模式下 cur_notional 仅计入非 CORE 卫星市值，避免 QQQ 底仓误卡 1.0x 杠杆额度
             cur_notional = acc.total_notional
             if self._is_core_sweep_active():
                 core_pos_now = cur_open_map.get(core_sym)
@@ -1996,12 +2589,17 @@ class SopBotEngine:
                         c_px = core_pos_now.entry_price
                     cur_notional = max(0.0, acc.total_notional - core_pos_now.qty * c_px)
 
+            quote_asset = self._equity_quote_asset()
             for row in pending:
                 sym = row["symbol"]
                 eng = row["engine"]
                 sig_id = int(row["id"])
+                # B08/B11: 每只候选提交前短锁复核是否中途被 /pause 或锁存
+                with self._op_lock:
+                    if self.db.is_paused() or self.db.get_state("breaker_latched", "0") == "1" or self._get_pending_earn_op() is not None:
+                        skipped.append({"symbol": sym, "reason": "执行中途触发暂停/熔断/在途保护"})
+                        continue
                 try:
-                    # P1-4: 动态按实盘槽位上限截断，允许高顺位拒单后次优候选顺延补位
                     slot_full_rsn = ""
                     if tot_sat >= max_tot_slots:
                         slot_full_rsn = f"总卫星槽位已满({tot_sat}/{max_tot_slots})"
@@ -2104,20 +2702,20 @@ class SopBotEngine:
                             cnt_c += 1
                         continue
 
-                    # 审计 06/14/16：组合硬上限优先于 5% 死区 + 无论核卫是否开启均执行单币 USDC 购买力复核
+                    # B09/B16: 固定使用股票计价资产 USDC，复核组合硬上限与单币购买力，并透传分档预算至下单层
+                    entry_slip = float(exe_cfg.get("entry_slippage_pct", 0.0015))
                     retry_slip = float(exe_cfg.get("entry_retry_slippage_pct", 0.0025))
                     need_cash_sat = plan.target_notional * (1.0 + retry_slip + 0.001) + 0.25
-                    earn_asset = str(self.earn_sweep_cfg.get("asset", "USDC")).strip().upper() or "USDC"
-                    cap_limit = float(nav_st.effective_equity) * float(cap_cfg.get("max_total_leverage", 1.0) or 1.0)
+                    cap_limit = float(nav_st.effective_equity) * eff_max_lev
                     acc_now = self.broker.get_account_snapshot()
-                    quote_free_now = self._quote_cash_available(acc_now, earn_asset)
+                    quote_free_now = self._quote_cash_available(acc_now, quote_asset)
 
-                    # 1) 若已有总敞口 + 本笔买单会越过组合硬上限 cap_limit，或现金不足时，先精准卖出 QQQ 腾出敞口与现金
                     exposure_excess = max(0.0, (float(acc_now.total_notional) + plan.target_notional) - cap_limit)
                     cash_deficit = max(0.0, need_cash_sat - quote_free_now)
                     need_qqq_free_usd = max(exposure_excess, cash_deficit)
                     if self._is_core_sweep_active() and need_qqq_free_usd > 1e-6:
-                        core_pos_now = self.db.get_open_positions().get(core_sym)
+                        with self._op_lock:
+                            core_pos_now = self.db.get_open_positions().get(core_sym)
                         core_spec = specs.get(core_sym)
                         if core_pos_now and core_pos_now.engine == "CORE" and core_pos_now.qty > 0 and core_spec:
                             c_bid, _ = self.broker.get_book_ticker(core_sym)
@@ -2132,9 +2730,8 @@ class SopBotEngine:
                                 if sold_core:
                                     core_sells_for_sat.append(sold_core)
 
-                    # 2) 统一复核剩余敞口上限与单币 USDC 可用现金（无论核卫是否开启均执行！）
                     acc_post = self.broker.get_account_snapshot()
-                    quote_free_post = self._quote_cash_available(acc_post, earn_asset)
+                    quote_free_post = self._quote_cash_available(acc_post, quote_asset)
                     rem_cap_notional = max(0.0, cap_limit - float(acc_post.total_notional))
                     max_afford_notional = max(0.0, (quote_free_post - 0.25) / (1.0 + retry_slip + 0.001))
                     allowed_notional = min(plan.target_notional, rem_cap_notional, max_afford_notional)
@@ -2143,7 +2740,7 @@ class SopBotEngine:
                         risk_cap_usd = cand_eff_risk * float(nav_st.effective_equity)
                         clamped_risk = clamped_qty * max(0.0, ask1 - plan.initial_sl)
                         if clamped_qty < spec.min_qty or (clamped_qty * ask1) < spec.min_notional or (risk_cap_usd > 0 and clamped_risk < 0.25 * risk_cap_usd):
-                            msg_skip = f"可用{earn_asset}({quote_free_post:.2f}U)或剩余敞口额度({rem_cap_notional:.2f}U)不足，无法满足最小下单/风控额"
+                            msg_skip = f"可用{quote_asset}({quote_free_post:.2f}U)或剩余敞口额度({rem_cap_notional:.2f}U)不足，无法满足最小下单/风控额"
                             self.db.update_pending_signal_status(sig_id, "SKIPPED", msg_skip)
                             skipped.append({"symbol": sym, "reason": msg_skip})
                             continue
@@ -2151,110 +2748,137 @@ class SopBotEngine:
                         plan.target_notional = round(clamped_qty * ask1, 4)
                         plan.actual_risk_usd = round(clamped_risk, 4)
 
-                    self.broker.ensure_account_settings(
-                        sym, int(cap_cfg.get("account_leverage", 5)), str(cap_cfg.get("margin_type", "CROSSED"))
-                    )
-                    res = self.broker.open_position_with_protection(
-                        symbol=sym,
-                        engine=eng,
-                        qty=plan.qty,
-                        initial_sl=plan.initial_sl,
-                        spec=spec,
-                        entry_slippage_pct=float(exe_cfg.get("entry_slippage_pct", 0.0015)),
-                        retry_slippage_pct=float(exe_cfg.get("entry_retry_slippage_pct", 0.0025)),
-                        pull_tp_r=float(self.strategy_cfg.get("pull_tp_r", 2.5)),
-                        sl_working_type=str(exe_cfg.get("sl_working_type", "CONTRACT_PRICE")),
-                        sl_price_protect=bool(exe_cfg.get("sl_price_protect", True)),
-                    )
-                    self.db.log_audit("OPEN", sym, {**plan.__dict__, "sector": cand_sec, "risk_meta": risk_meta}, res.__dict__)
-                    if res.success:
-                        tp_px = (
-                            res.avg_price + float(self.strategy_cfg.get("pull_tp_r", 2.5)) * (res.avg_price - plan.initial_sl)
-                            if eng == "B"
-                            else None
+                    with self._symbol_lock(sym):
+                        self.broker.ensure_account_settings(
+                            sym, int(cap_cfg.get("account_leverage", 5)), str(cap_cfg.get("margin_type", "CROSSED"))
                         )
-                        self.db.open_new_position(
-                            PositionRecord(
+                        sat_notional_cap = min(plan.target_notional * (1.0 + retry_slip), rem_cap_notional)
+                        try:
+                            res = self.broker.open_position_with_protection(
                                 symbol=sym,
-                                cn_name=row["cn_name"],
                                 engine=eng,
-                                qty=res.filled_qty,
-                                entry_price=res.avg_price,
+                                qty=plan.qty,
                                 initial_sl=plan.initial_sl,
-                                cur_sl=plan.initial_sl,
-                                tp_price=tp_px,
-                                peak_fav=res.avg_price,
-                                sl_order_id=res.sl_order_id,
-                                tp_order_id=res.tp_order_id,
-                                entry_date=exec_date,
-                                hold_days=0,
+                                spec=spec,
+                                entry_slippage_pct=entry_slip,
+                                retry_slippage_pct=retry_slip,
+                                pull_tp_r=float(self.strategy_cfg.get("pull_tp_r", 2.5)),
+                                sl_working_type=str(exe_cfg.get("sl_working_type", "CONTRACT_PRICE")),
+                                sl_price_protect=bool(exe_cfg.get("sl_price_protect", True)),
+                                max_notional_budget=sat_notional_cap,
+                                max_cash_budget=quote_free_post,
                             )
-                        )
-                        self.db.update_pending_signal_status(sig_id, "EXECUTED", res.message)
-                        self.db.record_execution_fill(
-                            exec_date,
-                            sym,
-                            eng,
-                            "OPEN",
-                            ask1,
-                            res.avg_price,
-                            res.filled_qty,
-                            self._estimate_leg_fee(res.avg_price * res.filled_qty),
-                            f"开仓({self.mode})",
-                            direction=1,
-                            category="ENTRY",
-                        )
-                        cur_notional += res.filled_qty * res.avg_price
-                        used_syms_open.add(sym)
-                        sector_open_counts[cand_sec] = same_sec_cnt + 1
-                        tot_sat += 1
-                        if eng == "A":
-                            cnt_a += 1
-                        elif eng == "B":
-                            cnt_b += 1
-                        else:
-                            cnt_c += 1
-                        opened.append({
-                            "symbol": sym,
-                            "engine": eng,
-                            "qty": res.filled_qty,
-                            "avg_price": res.avg_price,
-                            "sector": cand_sec,
-                            "target_risk_pct": round(cand_eff_risk * 100.0, 4),
-                            "risk_tag": risk_meta["tag"],
-                        })
-                        self._check_and_alert_us_slippage()
-                    else:
-                        self.db.update_pending_signal_status(sig_id, "FAILED", res.message)
-                        skipped.append({"symbol": sym, "reason": res.message})
-                        if res.action == "OPEN_NAKED_EMERGENCY_FAILED" and res.filled_qty > 0:
-                            self.db.open_new_position(
-                                PositionRecord(
-                                    symbol=sym, cn_name=row["cn_name"], engine="ORPHAN", qty=res.filled_qty,
-                                    entry_price=res.avg_price, initial_sl=plan.initial_sl, cur_sl=plan.initial_sl,
-                                    tp_price=None, peak_fav=res.avg_price, sl_order_id="", tp_order_id="",
-                                    entry_date=exec_date, hold_days=0,
+                        except TypeError:
+                            res = self.broker.open_position_with_protection(
+                                symbol=sym,
+                                engine=eng,
+                                qty=plan.qty,
+                                initial_sl=plan.initial_sl,
+                                spec=spec,
+                                entry_slippage_pct=entry_slip,
+                                retry_slippage_pct=retry_slip,
+                                pull_tp_r=float(self.strategy_cfg.get("pull_tp_r", 2.5)),
+                                sl_working_type=str(exe_cfg.get("sl_working_type", "CONTRACT_PRICE")),
+                                sl_price_protect=bool(exe_cfg.get("sl_price_protect", True)),
+                            )
+                        with self._op_lock:
+                            self.db.log_audit("OPEN", sym, {**plan.__dict__, "sector": cand_sec, "risk_meta": risk_meta}, res.__dict__)
+                            if res.success:
+                                tp_px = (
+                                    res.avg_price + float(self.strategy_cfg.get("pull_tp_r", 2.5)) * (res.avg_price - plan.initial_sl)
+                                    if eng == "B"
+                                    else None
                                 )
-                            )
-                            self.notifier.send_message(f"🚨 <b>[CRITICAL 裸仓待接管] {sym}</b>\n{html.escape(res.message)}")
-                        elif res.action == "OPEN_UNKNOWN_BLIND":
-                            self.notifier.send_message(
-                                f"🚨 <b>[CRITICAL 开仓双盲异常] {sym}</b>\n{html.escape(res.message)}"
-                            )
-                        elif res.emergency_flattened:
-                            self.notifier.send_message(f"🚨 <b>[紧急自救平仓] {sym}</b>\n{res.message}")
+                                self.db.open_new_position(
+                                    PositionRecord(
+                                        symbol=sym,
+                                        cn_name=row["cn_name"],
+                                        engine=eng,
+                                        qty=res.filled_qty,
+                                        entry_price=res.avg_price,
+                                        initial_sl=plan.initial_sl,
+                                        cur_sl=plan.initial_sl,
+                                        tp_price=tp_px,
+                                        peak_fav=res.avg_price,
+                                        sl_order_id=res.sl_order_id,
+                                        tp_order_id=res.tp_order_id,
+                                        entry_date=exec_date,
+                                        hold_days=0,
+                                    )
+                                )
+                                self._position_version += 1
+                                self.db.update_pending_signal_status(sig_id, "EXECUTED", res.message)
+                                self.db.record_execution_fill(
+                                    exec_date,
+                                    sym,
+                                    eng,
+                                    "OPEN",
+                                    ask1,
+                                    res.avg_price,
+                                    res.filled_qty,
+                                    self._estimate_leg_fee(res.avg_price * res.filled_qty),
+                                    f"开仓({self.mode})",
+                                    direction=1,
+                                    category="ENTRY",
+                                )
+                                cur_notional += res.filled_qty * res.avg_price
+                                used_syms_open.add(sym)
+                                sector_open_counts[cand_sec] = same_sec_cnt + 1
+                                tot_sat += 1
+                                if eng == "A":
+                                    cnt_a += 1
+                                elif eng == "B":
+                                    cnt_b += 1
+                                else:
+                                    cnt_c += 1
+                                opened.append({
+                                    "symbol": sym,
+                                    "engine": eng,
+                                    "qty": res.filled_qty,
+                                    "avg_price": res.avg_price,
+                                    "sector": cand_sec,
+                                    "target_risk_pct": round(cand_eff_risk * 100.0, 4),
+                                    "risk_tag": risk_meta["tag"],
+                                })
+                                self._check_and_alert_us_slippage()
+                            else:
+                                self.db.update_pending_signal_status(sig_id, "FAILED", res.message)
+                                skipped.append({"symbol": sym, "reason": res.message})
+                                if res.action == "OPEN_NAKED_EMERGENCY_FAILED" and res.filled_qty > 0:
+                                    self.db.open_new_position(
+                                        PositionRecord(
+                                            symbol=sym, cn_name=row["cn_name"], engine="ORPHAN", qty=res.filled_qty,
+                                            entry_price=res.avg_price, initial_sl=plan.initial_sl, cur_sl=plan.initial_sl,
+                                            tp_price=None, peak_fav=res.avg_price, sl_order_id="", tp_order_id="",
+                                            entry_date=exec_date, hold_days=0,
+                                        )
+                                    )
+                                    self.notifier.send_message(f"🚨 <b>[CRITICAL 裸仓待接管] {sym}</b>\n{html.escape(res.message)}")
+                                elif res.action == "OPEN_UNKNOWN_BLIND":
+                                    self.notifier.send_message(
+                                        f"🚨 <b>[CRITICAL 开仓双盲异常] {sym}</b>\n{html.escape(res.message)}"
+                                    )
+                                elif res.emergency_flattened:
+                                    self.notifier.send_message(f"🚨 <b>[紧急自救平仓] {sym}</b>\n{res.message}")
                 except Exception as exc:
                     logger.error("开盘候选单标异常(%s)，继续处理其余候选: %s", sym, exc)
                     skipped.append({"symbol": sym, "reason": f"执行异常: {exc}"})
 
-        # 5) 开盘末尾执行核卫闲钱动态扫入再平衡（应用 H1_US 回撤 QQQ 上限系数；Simple Earn 申购已移出锁至 Phase 3）
+        # 5) 开盘末尾执行核卫闲钱动态扫入再平衡（复核中途未被暂停/锁存）
         if self._is_core_sweep_active() and core_rebal_res is None:
+            with self._op_lock:
+                allow_core_buy = (
+                    (not self.db.is_paused())
+                    and self.db.get_state("breaker_latched", "0") != "1"
+                    and self._get_pending_earn_op() is None
+                )
             core_rebal_res = self._rebalance_core_sweep(
-                exec_date, dry_run=dry_run, allow_buy=True, core_cap_mult=core_cap_mult
+                exec_date, dry_run=dry_run, allow_buy=allow_core_buy, core_cap_mult=core_cap_mult
             )
 
         if not dry_run:
-            self.db.set_state("last_market_open_date", exec_date)
+            with self._op_lock:
+                self.db.set_state("last_market_open_date", exec_date)
             self._record_equity_snapshot(sync_passive_yield=False)
             has_core_rebal_fill = bool(core_rebal_res and core_rebal_res.get("action") in ("BUY", "SELL"))
             if closed_c or opened or skipped or core_sells_for_sat or has_core_rebal_fill:
@@ -2306,6 +2930,9 @@ class SopBotEngine:
         try:
             if nav_st is None:
                 nav_st = self._sync_nav_status(notify_flows=True, sync_passive_yield=sync_passive_yield)
+            # B15: 不可信快照（在途/降级/休市回退）绝不污染正式净值历史曲线
+            if getattr(nav_st, "snapshot_untrusted", False):
+                return
             if acc is None:
                 acc = getattr(nav_st, "snapshot", None) or self.broker.get_account_snapshot()
             active_cnt = len(self.db.get_open_positions())
@@ -2328,6 +2955,7 @@ class SopBotEngine:
         """紧急一键全平：全入口持锁 → 锁死暂停 → 逐只隔离平仓与部分成交保护 → 落库并推送中文战报。"""
         with self._op_lock:
             self.db.set_paused(True)
+            self._position_version += 1
             local_pos = self.db.get_open_positions()
             try:
                 ex_pos = self.broker.get_exchange_positions()
@@ -2554,13 +3182,22 @@ class SopBotEngine:
 
         if cmd == "/pause":
             self.db.set_paused(True)
+            self._position_version += 1
+            pending_op = self._get_pending_earn_op()
+            pend_note = ""
+            if pending_op:
+                pend_note = (
+                    f"\n⏳ 当前存在已发出的在途生息操作：{pending_op.get('op_type')} "
+                    f"{pending_op.get('amount')} {pending_op.get('asset', 'USDC')} "
+                    f"(状态={pending_op.get('status')}, biz_id={pending_op.get('biz_id') or '待核对'})，系统将继续仅做只读对账不新增发起。"
+                )
             if not getattr(self.broker, "supports_native_stop_loss", True):
                 hb = self._last_sl_guard_heartbeat_utc or "尚未记录"
                 self.notifier.send_message(
-                    f"🛑 <b>已暂停新开仓与自动生息申赎</b>（美股现货已有持仓由本机 15s 客户端实时止损守护，最近守护心跳：{hb}）。发送 /resume 恢复。"
+                    f"🛑 <b>已暂停新开仓与自动生息申赎</b>（美股现货已有持仓由本机 15s 客户端实时止损守护，最近守护心跳：{hb}）。发送 /resume 恢复。{pend_note}"
                 )
             else:
-                self.notifier.send_message("🛑 <b>已暂停新开仓</b>（已有持仓仍由币安原生止损保护）。发送 /resume 恢复。")
+                self.notifier.send_message(f"🛑 <b>已暂停新开仓</b>（已有持仓仍由币安原生止损保护）。发送 /resume 恢复。{pend_note}")
             return "PAUSED"
         if cmd == "/resume":
             if self.db.get_state("breaker_latched", "0") == "1":
@@ -2596,7 +3233,8 @@ class SopBotEngine:
             open_pos = self._sync_tracked_positions_to_broker()
             nav_st = self._sync_nav_status(notify_flows=False)
             acc = getattr(nav_st, "snapshot", None) or self.broker.get_account_snapshot()
-            r_mult, _, throttle_lbl = self._resolve_risk_throttle(nav_st)
+            # B02: /status 为纯只读查询，严禁修改试运行状态或触发自动毕业
+            r_mult, _, throttle_lbl = self._resolve_risk_throttle(nav_st, allow_state_mutation=False)
             breaker_pct = self._max_dd_breaker_pct()
             cap_cfg_st = self.settings.get("capital") or {}
             cap = float(cap_cfg_st.get("capital_cap_usdt", 0.0))
@@ -2828,6 +3466,13 @@ class SopBotEngine:
                     self.db, self.broker, self.mode, signed_amt, note=note, external_id_override=ext_override
                 )
                 d_txt = "转入" if signed_amt > 0 else "转出"
+                if res.get("queued"):
+                    self.notifier.send_message(
+                        f"⏳ <b>[{self.strategy.name} 手工资金流水已暂挂队列]</b>\n"
+                        f"类型: {d_txt} <b>{res['amount_usdt']:+.2f}U</b> ({html.escape(note)})\n"
+                        f"当前存在在途资金或净值/流水降级，为防错位折算份额已暂挂，待账务恢复可信后将按统一基线自动核销。"
+                    )
+                    return "DEPOSIT_QUEUED" if signed_amt > 0 else "WITHDRAW_QUEUED"
                 self.notifier.send_message(
                     f"💵 <b>[{self.strategy.name} 资金流水已登记]</b>\n"
                     f"类型: {d_txt} <b>{res['amount_usdt']:+.2f}U</b> ({html.escape(note)})\n"

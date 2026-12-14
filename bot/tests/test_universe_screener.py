@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import List
 
+import pytest
+
 from bot.core.models import Bar, PositionRecord
 from bot.storage.state_db import StateDB
 from bot.tools.universe_screener import (
@@ -115,8 +117,8 @@ def test_readonly_open_position_lock_and_real_offline_run(tmp_path: Path):
 
     meta_p = Path(__file__).resolve().parents[2] / "backtest" / "data" / "us_27y_audit" / "meta_27y.json"
     if not meta_p.exists():
-        # Docker 精简镜像不含 backtest/ 历史库时跳过离线 CSV 体检
-        return
+        # B27: Docker 精简镜像不含 backtest/ 历史库时显式 pytest.skip，绝不静默 return 伪装通过
+        pytest.skip("离线 27 年历史库 meta_27y.json 不存在，跳过静态离线覆盖断言")
 
     res = run_screening(source="offline", scope="us_broad", us_db_path=str(db_p))
     # 审计 #31: 精确锁定静态 27 年离线库覆盖集合（25/34）与已知未收录白名单（9 只），防止静默漏测
@@ -691,6 +693,58 @@ def test_binance_equity_spread_probe_penalizes_wide_spread_and_renders_liquidity
         "bn_liquidity_stats": stats, "in_pool": [], "out_pool": [], "crypto": [],
     })
     assert "点差3只" in card
+
+
+def test_five_new_q4_s7_stocks_ohlcv_and_trading_eligibility() -> None:
+    """B27: 为新增 5 只正股（PANW/SHOP/ACN/REGN/SPOT）提供确定性行情样本、行业映射与可交易性核验。"""
+    import yaml
+
+    from bot.core.models import SymbolConfig
+    from bot.core.portfolio import resolve_symbol_sector
+    from bot.exchange.binance_equity_spot import BinanceEquitySpotAdapter
+
+    uni_path = Path(__file__).resolve().parents[1] / "config" / "universe_34.yaml"
+    raw = yaml.safe_load(uni_path.read_text(encoding="utf-8")) or {}
+    by_yahoo = {x["yahoo"]: x for x in raw["symbols"]}
+    new_five = ("PANW", "SHOP", "ACN", "REGN", "SPOT")
+    spy_bars = _make_bars([100.0 + i * 0.05 for i in range(260)], vol=50_000_000.0, range_pct=0.01)
+
+    uni_objs = []
+    for idx, tk in enumerate(new_five):
+        cfg = by_yahoo[tk]
+        sym = cfg["symbol"]
+        sec = resolve_symbol_sector(sym, tk, cfg.get("sector", ""))
+        assert sec and sec != "其他未分类"
+        bars = _make_bars([100.0 + i * (0.25 + idx * 0.02) for i in range(260)], vol=8_000_000.0, range_pct=0.035)
+        row = evaluate_us_symbol(
+            symbol=sym,
+            yahoo=tk,
+            cn_name=cfg["cn_name"],
+            category=cfg["category"],
+            sector=sec,
+            in_pool=True,
+            bars=bars,
+            spy_bars=spy_bars,
+            awareness_cfg={},
+            is_held=False,
+        )
+        assert row is not None
+        assert row.above_ema200 is True
+        assert row.atr_pct_med63 >= 2.5
+        assert row.rs63_excess > 0.0
+        uni_objs.append(SymbolConfig(symbol=sym, yahoo=tk, stooq=cfg["stooq"], cn_name=cfg["cn_name"], category=cfg["category"], sector=sec))
+
+    # 验证 5 只新股均可在 BinanceEquitySpotAdapter 中解析为 TRADING 合约
+    adp = BinanceEquitySpotAdapter(universe=uni_objs, api_key="k", api_secret="s")
+    adp._market_get = lambda path, params=None: {  # type: ignore[method-assign]
+        "symbols": [
+            {"symbol": tk, "stepSize": "0.0001", "minQty": "0.0001", "minNotional": "5.0", "tradability": "BUY_SELL"}
+            for tk in new_five
+        ]
+    }
+    specs = adp.get_contract_specs([u.symbol for u in uni_objs])
+    assert len(specs) == 5
+    assert all(sp.status == "TRADING" for sp in specs.values())
 
 
 

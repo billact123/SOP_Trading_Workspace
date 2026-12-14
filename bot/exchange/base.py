@@ -62,6 +62,8 @@ class BrokerAdapter(ABC):
         sl_working_type: str = "CONTRACT_PRICE",
         sl_price_protect: bool = True,
         direction: int = 1,
+        max_notional_budget: Optional[float] = None,
+        max_cash_budget: Optional[float] = None,
     ) -> ExecutionResult:
         """保护性限价开仓 + 0.5 秒内挂交易所原生止损/止盈单（挂损3次失败立即市价自救平仓）。"""
 
@@ -76,6 +78,8 @@ class BrokerAdapter(ABC):
         sl_working_type: str = "CONTRACT_PRICE",
         sl_price_protect: bool = True,
         direction: int = 1,
+        max_notional_budget: Optional[float] = None,
+        max_cash_budget: Optional[float] = None,
     ) -> ExecutionResult:
         """引擎 A 追踪止损原子上移：防 -2021 前置校验 + 严格先挂新单再撤旧单。"""
 
@@ -151,6 +155,10 @@ class BrokerAdapter(ABC):
         """查询同子账号 Simple Earn 活期稳定币余额（仅美股现货适配器实现，默认 0.0）。"""
         return 0.0
 
+    def get_simple_earn_personal_left_quota(self, product_id: str) -> Optional[float]:
+        """查询 Simple Earn 活期产品当前个人剩余可申购额度（可选实现，默认 None）。"""
+        return None
+
     def get_simple_earn_op_status(
         self,
         op_type: str,
@@ -158,8 +166,11 @@ class BrokerAdapter(ABC):
         asset: str = "USDC",
         product_id: Optional[str] = None,
         start_time_ms: Optional[int] = None,
+        expected_amount: Optional[float] = None,
+        expected_wallet: Optional[str] = None,
+        exclude_biz_ids: Optional[set] = None,
     ) -> Dict:
-        """查询 Simple Earn 申购/赎回官方历史终态（SUCCESS / PAID / FAILED / PENDING / UNKNOWN）。"""
+        """查询 Simple Earn 申购/赎回官方历史终态（SUCCESS / PAID / FAILED / PENDING / AMBIGUOUS / UNKNOWN）。"""
         return {"status": "UNKNOWN", "terminal": False}
 
     def subscribe_simple_earn_flexible(

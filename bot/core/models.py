@@ -63,6 +63,8 @@ class AccountSnapshot:
     earn_balance_total: float = 0.0
     earn_degraded: bool = False
     unsettled_degraded: bool = False
+    funding_asset_free_complete: bool = False
+    unsettled_cash_total: float = 0.0
 
 
 @dataclass
