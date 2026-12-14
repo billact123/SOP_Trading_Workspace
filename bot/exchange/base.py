@@ -133,3 +133,27 @@ class BrokerAdapter(ABC):
     def check_api_restrictions(self) -> Dict:
         """校验币安 API 权限（禁止提现、IP 白名单等），默认模拟/测试适配器跳过。"""
         return {"checked": False}
+
+    def get_simple_earn_flexible_balance(self, asset: str = "USDC") -> float:
+        """查询同子账号 Simple Earn 活期稳定币余额（仅美股现货适配器实现，默认 0.0）。"""
+        return 0.0
+
+    def subscribe_simple_earn_flexible(
+        self,
+        amount: float,
+        asset: str = "USDC",
+        product_id: Optional[str] = None,
+    ) -> Dict:
+        """从 Funding 资金钱包自动申购 Simple Earn 活期赚币（可选实现，默认跳过）。"""
+        return {"success": False, "skipped": True, "reason": "unsupported"}
+
+    def redeem_simple_earn_flexible(
+        self,
+        amount: float,
+        asset: str = "USDC",
+        product_id: Optional[str] = None,
+        redeem_all: bool = False,
+        wait_sec: float = 0.0,
+    ) -> Dict:
+        """从 Simple Earn 活期赚币实时赎回至 Funding 资金钱包（可选实现，默认跳过）。"""
+        return {"success": False, "skipped": True, "reason": "unsupported"}

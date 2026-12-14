@@ -96,6 +96,18 @@ core_sweep:
   # 熔断锁存时存量 QQQ 核心仓目标保留系数（经 10,000 次动态块抽样多轮实证：0.0 同步清零将 P99 回撤压至 36.82%，年化仅差 0.02%）
   breaker_core_target_mult: 0.0
 
+simple_earn_auto_sweep:
+  # 美股现货闲置 USDC 全自动活期生息（Funding ↔ Simple Earn Flexible 0手续费直进直出；仅 equity_spot + live 生效）
+  enabled: true
+  asset: "USDC"
+  product_id: "USDC001"
+  # Funding 资金钱包常驻保留缓冲现金
+  reserve_cash_usdt: 20.0
+  # 超出保留缓冲后，至少满此金额才触发自动申购（防极小碎钱频繁申购）
+  min_subscribe_usdt: 50.0
+  # 赎回后轮询 Funding 钱包到账最大等待秒数
+  redeem_wait_sec: 6.0
+
 web_dashboard:
   host: "0.0.0.0"
   port: 8080

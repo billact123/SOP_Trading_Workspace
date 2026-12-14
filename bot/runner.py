@@ -163,6 +163,7 @@ class SopBotEngine:
         self.notifier = notifier
         scfg = dict(settings.get("strategy_us_v4") or settings.get("strategy_us_v3b") or {})
         self.core_cfg = settings.get("core_sweep") or {}
+        self.earn_sweep_cfg = settings.get("simple_earn_auto_sweep") or {}
         if (
             bool(self.core_cfg.get("enabled", False))
             and (not getattr(broker, "supports_native_stop_loss", True))
@@ -430,6 +431,135 @@ class SopBotEngine:
             not getattr(self.broker, "supports_native_stop_loss", True)
         )
 
+    def _is_simple_earn_auto_sweep_active(self, dry_run: bool = False) -> bool:
+        """美股现货 Simple Earn 活期全自动申购/赎回仅在 equity_spot + live + 显式开启时生效。"""
+        return (
+            (not dry_run)
+            and self.mode == "live"
+            and (not getattr(self.broker, "supports_native_stop_loss", True))
+            and bool(self.earn_sweep_cfg.get("enabled", False))
+        )
+
+    def _ensure_funding_cash_from_earn(
+        self,
+        need_cash: float,
+        reason: str,
+        dry_run: bool = False,
+    ) -> Optional[Dict]:
+        """当 Funding 资金钱包现金不足时，优先 0 手续费从 Simple Earn 活期实时赎回差额回 Funding。"""
+        if not self._is_simple_earn_auto_sweep_active(dry_run=dry_run):
+            return None
+        asset = str(self.earn_sweep_cfg.get("asset", "USDC")).strip().upper() or "USDC"
+        pid = str(self.earn_sweep_cfg.get("product_id", "") or "").strip() or None
+        wait_sec = max(0.0, float(self.earn_sweep_cfg.get("redeem_wait_sec", 6.0)))
+        try:
+            acc = self.broker.get_account_snapshot()
+            if acc.available_balance >= need_cash:
+                return None
+            deficit = (need_cash - acc.available_balance) * 1.01 + 1.0
+            res = self.broker.redeem_simple_earn_flexible(
+                deficit,
+                asset=asset,
+                product_id=pid,
+                wait_sec=wait_sec,
+            )
+            self.db.log_audit(
+                "SIMPLE_EARN_REDEEM",
+                asset,
+                {"need_cash": round(need_cash, 2), "deficit": round(deficit, 2), "reason": reason},
+                res,
+            )
+            if res.get("success"):
+                logger.info(
+                    "Simple Earn 自动赎回成功: %.2f %s -> Funding (原因=%s, 到账确认=%s)",
+                    float(res.get("redeemed", 0.0) or 0.0),
+                    asset,
+                    reason,
+                    res.get("arrived_in_funding"),
+                )
+                try:
+                    self.notifier.send_message(
+                        f"💧 <b>[活期自动赎回] {float(res.get('redeemed', 0.0) or 0.0):.2f} {asset} → Funding</b>\n"
+                        f"用途: {html.escape(reason)} | 到账确认: {'✅' if res.get('arrived_in_funding') else '⏳'}"
+                    )
+                except Exception:
+                    pass
+                return res
+            if not res.get("skipped"):
+                logger.warning("Simple Earn 自动赎回未成功(%s): %s", reason, res)
+            return None
+        except Exception as exc:
+            logger.warning("Simple Earn 自动赎回异常，降级按现有 Funding 余额继续(%s): %s", reason, exc)
+            try:
+                self.db.log_audit(
+                    "SIMPLE_EARN_REDEEM_ERR",
+                    asset,
+                    {"need_cash": round(need_cash, 2), "reason": reason},
+                    {"error": str(exc)},
+                )
+                self.notifier.send_message(
+                    f"⚠️ <b>[活期自动赎回异常]</b> {html.escape(reason)}\n"
+                    f"已降级按当前 Funding 余额继续：{html.escape(str(exc)[:180])}"
+                )
+            except Exception:
+                pass
+            return None
+
+    def _sweep_idle_cash_to_simple_earn(
+        self,
+        reason: str,
+        dry_run: bool = False,
+    ) -> Optional[Dict]:
+        """将 Funding 资金钱包超出安全缓冲的闲置稳定币自动申购至 Simple Earn 活期赚币。"""
+        if not self._is_simple_earn_auto_sweep_active(dry_run=dry_run):
+            return None
+        asset = str(self.earn_sweep_cfg.get("asset", "USDC")).strip().upper() or "USDC"
+        pid = str(self.earn_sweep_cfg.get("product_id", "") or "").strip() or None
+        reserve = max(10.0, float(self.earn_sweep_cfg.get("reserve_cash_usdt", 20.0)))
+        min_sub = max(1.0, float(self.earn_sweep_cfg.get("min_subscribe_usdt", 50.0)))
+        try:
+            acc = self.broker.get_account_snapshot()
+            excess = acc.available_balance - reserve
+            if excess < min_sub:
+                return None
+            res = self.broker.subscribe_simple_earn_flexible(excess, asset=asset, product_id=pid)
+            self.db.log_audit(
+                "SIMPLE_EARN_SUBSCRIBE",
+                asset,
+                {"excess": round(excess, 2), "reserve": reserve, "reason": reason},
+                res,
+            )
+            if res.get("success"):
+                amt = float(res.get("amount", excess) or 0.0)
+                logger.info("Simple Earn 自动申购成功: %.2f %s (原因=%s)", amt, asset, reason)
+                try:
+                    self.notifier.send_message(
+                        f"💰 <b>[闲钱自动生息] Funding → Simple Earn +{amt:.2f} {asset}</b>\n"
+                        f"原因: {html.escape(reason)} | Funding 保留缓冲 ≈ {reserve:.0f} {asset}"
+                    )
+                except Exception:
+                    pass
+                return res
+            if not res.get("skipped"):
+                logger.warning("Simple Earn 自动申购未成功(%s): %s", reason, res)
+            return None
+        except Exception as exc:
+            logger.warning("Simple Earn 自动申购异常，资金仍安全留在 Funding(%s): %s", reason, exc)
+            try:
+                self.db.log_audit(
+                    "SIMPLE_EARN_SUBSCRIBE_ERR",
+                    asset,
+                    {"reason": reason},
+                    {"error": str(exc)},
+                )
+                self.notifier.send_message(
+                    f"⚠️ <b>[闲钱自动申购异常]</b> {html.escape(reason)}\n"
+                    f"资金仍安全留在 Funding 钱包：{html.escape(str(exc)[:180])}"
+                )
+            except Exception:
+                pass
+            return None
+
     def _load_last_sig_dates(self) -> Dict[str, str]:
         raw = self.db.get_state("us_last_sig_dates_json", "")
         if not raw:
@@ -664,6 +794,15 @@ class SopBotEngine:
             if (not dry_run) and self.mode != "paper" and is_us_settlement_blackout_now():
                 logger.warning("4.5: 美东 19:00-20:00 清算空窗禁止买入 QQQ 核心仓")
                 return {"action": "SKIP_SETTLEMENT_BLACKOUT", "symbol": core_sym}
+            budget_room = max(0.0, eff_eq - sat_val - cur_qqq_val)
+            desired_buy = min(diff, budget_room / 1.001)
+            if desired_buy >= spec.min_notional and acc.available_balance < desired_buy * 1.002 + 1.0:
+                if self._ensure_funding_cash_from_earn(
+                    desired_buy * 1.002 + 1.0,
+                    reason=f"核卫买入{core_sym}",
+                    dry_run=dry_run,
+                ):
+                    acc = self.broker.get_account_snapshot()
             avail_cash = max(0.0, min(acc.available_balance, eff_eq - sat_val - cur_qqq_val))
             buy_usd = min(diff, avail_cash / 1.001)
             if buy_usd < spec.min_notional:
@@ -1382,6 +1521,11 @@ class SopBotEngine:
                 self._save_last_sig_dates(last_sig_dates)
             self.db.set_state("last_post_close_date", sig_date)
             self.db.set_state("last_macro_json", json.dumps(eval_res.macro.__dict__, ensure_ascii=False))
+            if not ranked:
+                self._sweep_idle_cash_to_simple_earn(
+                    reason=f"盘后无待开仓闲置扫入({sig_date})",
+                    dry_run=dry_run,
+                )
             self._record_equity_snapshot(sync_passive_yield=False)
             if self.mode == "semi_auto" and ranked:
                 for p in self.db.get_pending_signals(exec_date):
@@ -1694,11 +1838,20 @@ class SopBotEngine:
                             cnt_c += 1
                         continue
 
+                    # 优先从 Simple Earn 活期 0 手续费赎回闲钱，不够再走核卫卖 QQQ 腾挪
+                    retry_slip = float(exe_cfg.get("entry_retry_slippage_pct", 0.0025))
+                    need_cash_sat = plan.target_notional * (1.0 + retry_slip + 0.001) + 0.25
+                    if self._is_simple_earn_auto_sweep_active(dry_run=dry_run):
+                        self._ensure_funding_cash_from_earn(
+                            need_cash_sat,
+                            reason=f"卫星{sym}开仓",
+                            dry_run=dry_run,
+                        )
+
                     # 核卫优先腾挪：若现金不足以支付卫星开仓，先精准卖出对应金额的 QQQ 核心底仓，并对余额做 maxAfford 截断
                     if self._is_core_sweep_active():
                         acc_now = self.broker.get_account_snapshot()
-                        retry_slip = float(exe_cfg.get("entry_retry_slippage_pct", 0.0025))
-                        need_cash = plan.target_notional * (1.0 + retry_slip + 0.001) + 0.25
+                        need_cash = need_cash_sat
                         if acc_now.available_balance < need_cash:
                             core_pos_now = self.db.get_open_positions().get(core_sym)
                             core_spec = specs.get(core_sym)
@@ -1832,6 +1985,12 @@ class SopBotEngine:
                 exec_date, dry_run=dry_run, allow_buy=True, core_cap_mult=core_cap_mult
             )
 
+        # 6) 开盘调仓与核卫扫入全部完成后，将剩余闲置 Funding USDC 自动扫入 Simple Earn 活期生息
+        earn_sweep_res = self._sweep_idle_cash_to_simple_earn(
+            reason=f"开盘调仓后闲置扫入({exec_date})",
+            dry_run=dry_run,
+        )
+
         if not dry_run:
             self.db.set_state("last_market_open_date", exec_date)
             self._record_equity_snapshot(sync_passive_yield=False)
@@ -1872,6 +2031,7 @@ class SopBotEngine:
             "skipped": skipped,
             "core_sells_for_sat": core_sells_for_sat,
             "core_rebalance": core_rebal_res,
+            "earn_sweep": earn_sweep_res,
         }
 
     def _record_equity_snapshot(
