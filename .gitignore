@@ -30,3 +30,6 @@ bot/.venv/
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Neon + Codex Dev Loop raw runtime logs
+docs/dev_loop/*/logs/
