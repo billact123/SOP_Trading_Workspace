@@ -280,7 +280,8 @@ def test_r3_p1_5_and_6_cold_start_macro_guard_and_core_cash_freeing_clamp(
             return AccountSnapshot(self.equity, self.avail, 0.0, 9000.0, 1)
 
         def get_exchange_positions(self):
-            return {"QQQUSDT": {"qty": 18.0 - self.core_sold_qty, "entryPrice": 480.0}}
+            rem = 18.0 - self.core_sold_qty
+            return {"QQQUSDT": {"qty": rem, "entryPrice": 480.0}} if rem > 1e-8 else {}
 
         def get_24h_quote_volumes(self):
             return {"NVDAUSDT": 500_000_000.0, "QQQUSDT": 500_000_000.0}
@@ -335,6 +336,7 @@ def test_r3_p1_5_and_6_cold_start_macro_guard_and_core_cash_freeing_clamp(
     # 3) R3-P1-6b: 无 QQQ 补足且余额略低时按 maxAfford 截断放行而非整单被拒
     db.mark_position_closed("NVDAUSDT")
     db.mark_position_closed("QQQUSDT")
+    brk.core_sold_qty = 18.0
     brk.avail = 995.0
     brk.opened_by_sym.clear()
     cand_b = SignalCandidate(

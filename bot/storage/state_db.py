@@ -13,6 +13,18 @@ from typing import Any, Dict, List, Optional, Tuple
 from bot.core.models import PositionRecord, SignalCandidate
 
 
+def validate_runtime_mode(raw_mode: Any) -> str:
+    if not isinstance(raw_mode, str) or raw_mode not in ("paper", "semi_auto", "live"):
+        raise ValueError(f"无效运行模式 mode={raw_mode!r}，仅允许 paper、semi_auto、live")
+    return raw_mode
+
+
+def validate_us_venue(raw_venue: Any) -> str:
+    if not isinstance(raw_venue, str) or raw_venue not in ("equity_spot", "futures"):
+        raise ValueError(f"无效美股交易场所 venue={raw_venue!r}，仅允许 equity_spot、futures")
+    return raw_venue
+
+
 def _utc_now() -> str:
     return datetime.now(tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -1355,6 +1367,7 @@ class StateDB:
         fill_fee_usdt: Optional[float] = None,
         idempotency_key: Optional[str] = None,
         fill_category: str = "",
+        pending_sell_orders_json: Optional[str] = None,
     ) -> Tuple[bool, float]:
         """在单个 BEGIN IMMEDIATE 事务内原子完成持仓扣减/关仓、历史盈亏落库与滑点记录（防撕裂与幂等防重）。"""
         qty = float(filled_qty)
@@ -1442,6 +1455,13 @@ class StateDB:
                             now_iso, exit_date, pos.symbol, pos.engine, side_u, exp_px, exit_price,
                             slip_bps, qty, notional, f_fee, exit_reason, idempotency_key, direction, cat_u,
                         ),
+                    )
+                if pending_sell_orders_json is not None:
+                    # 在同一事务中推进未决卖单进度，防止重启后再次扣减同一笔成交。
+                    conn.execute(
+                        "INSERT INTO bot_state(key, value, updated_at) VALUES ('pending_sell_orders_json', ?, ?) "
+                        "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+                        (pending_sell_orders_json, now_iso),
                     )
                 conn.execute("COMMIT;")
                 return True, net_r
