@@ -93,6 +93,11 @@ def test_readonly_open_position_lock_and_real_offline_run(tmp_path: Path):
         ("CCL", "消费与零售"),
         ("RKT", "金融与投行"),
         ("MRNA", "医药与医疗"),
+        ("PANW", "软件与网络安全"),
+        ("SHOP", "消费与零售"),
+        ("ACN", "大型科技与云计算"),
+        ("SPOT", "通信与媒体"),
+        ("REGN", "医药与医疗"),
     ]:
         assert infer_sector(tk) == exp_sec
 
@@ -114,7 +119,8 @@ def test_readonly_open_position_lock_and_real_offline_run(tmp_path: Path):
         return
 
     res = run_screening(source="offline", scope="us_broad", us_db_path=str(db_p))
-    assert len(res["in_pool"]) >= 28
+    # 动态换池后离线 27 年静态 CSV 仅覆盖部分在池标的
+    assert len(res["in_pool"]) >= 20
     assert len(res["out_pool"]) > 20
     assert len(res["crypto"]) == 6
     assert "SOP 观察池量化体检与态势感知报告" in res["markdown"]

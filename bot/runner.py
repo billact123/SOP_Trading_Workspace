@@ -2442,7 +2442,7 @@ class SopBotEngine:
                 "/yield_undo — 撤销最近一笔手动生息补登\n"
                 "/rebalance [加密净值U] — 检查 65/35 跨赛道再平衡偏离度\n"
                 "/screen [fast|all] — 后台只读体检观察池与美股全盘替补（不改配置）\n"
-                "/deposit <金额> / /withdraw <金额> — 手动登记出入金\n"
+                "/deposit &lt;金额&gt; / /withdraw &lt;金额&gt; — 手动登记出入金\n"
                 "/flows — 查看最近外部资金划转流水\n"
                 "/pause — 紧急暂停新开仓（不影响已有止损）\n"
                 "/resume — 恢复新开仓\n"

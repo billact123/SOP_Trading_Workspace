@@ -1725,7 +1725,7 @@ class CryptoBotEngine:
                 "/yield [金额U] [YYYY-MM-DD] [备注] — 查看或补登 BFUSD/LDUSDT 生息\n"
                 "/yield_undo — 撤销最近一笔手动生息补登\n"
                 "/rebalance [美股净值U] — 检查 65/35 跨赛道再平衡偏离度\n"
-                "/deposit <金额> / /withdraw <金额> — 手动登记出入金\n"
+                "/deposit &lt;金额&gt; / /withdraw &lt;金额&gt; — 手动登记出入金\n"
                 "/flows — 查看最近外部资金划转流水\n"
                 "/pause / /resume — 暂停或恢复新开仓\n"
                 "/flatten — 二次确认一键全平全部加密持仓"
