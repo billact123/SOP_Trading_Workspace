@@ -1072,6 +1072,8 @@ class SopBotEngine:
 
         # 若此前已见到官方终态，直接复核双侧余额是否已收敛
         if state == "HIST_DONE_WAIT_BALANCE":
+            if not biz_id:
+                return False
             conv_ok, conv_info = self._verify_earn_op_balance_converged(pending)
             if conv_ok:
                 amt_rec = self._dec_money(pending.get("amount_str") or pending.get("amount", 0.0), ROUND_DOWN) if op_type == "REDEEM" else None
@@ -1092,29 +1094,19 @@ class SopBotEngine:
                     return True
             return False
 
-        consumed_ids = self._get_consumed_earn_biz_ids()
+        exp_amt = pending.get("amount_str") or pending.get("amount")
+        query = dict(asset=asset, product_id=pid, start_time_ms=max(0, created_ms - (60000 if biz_id else 5000)))
+        checks = dict(expected_amount=exp_amt, expected_wallet="FUNDING")
+        if not biz_id:
+            checks["exclude_biz_ids"] = self._get_consumed_earn_biz_ids()
         try:
-            if biz_id:
-                st = self.broker.get_simple_earn_op_status(
-                    op_type, biz_id, asset=asset, product_id=pid, start_time_ms=max(0, created_ms - 60000)
-                )
-            else:
-                exp_amt = pending.get("amount_str") or pending.get("amount")
-                try:
-                    st = self.broker.get_simple_earn_op_status(
-                        op_type,
-                        "",
-                        asset=asset,
-                        product_id=pid,
-                        start_time_ms=max(0, created_ms - 5000),
-                        expected_amount=exp_amt,
-                        expected_wallet="FUNDING",
-                        exclude_biz_ids=consumed_ids,
-                    )
-                except TypeError:
-                    st = self.broker.get_simple_earn_op_status(
-                        op_type, "", asset=asset, product_id=pid, start_time_ms=max(0, created_ms - 5000)
-                    )
+            try:
+                st = self.broker.get_simple_earn_op_status(op_type, biz_id, **query, **checks)
+            except TypeError:
+                # 仅兼容旧接口替身，真实适配器异常时不得降级到宽松查询。
+                if isinstance(self.broker, BinanceEquitySpotAdapter):
+                    raise
+                st = self.broker.get_simple_earn_op_status(op_type, biz_id, **query)
         except Exception as exc:
             logger.warning("查询 Simple Earn 在途单 %s(%s) 终态失败，维持冻结保护: %s", op_type, biz_id, exc)
             return False
@@ -1125,6 +1117,8 @@ class SopBotEngine:
 
         if st.get("terminal"):
             found_bid = str(st.get("biz_id", "") or biz_id).strip()
+            if not found_bid:
+                return False
             if st.get("ok"):
                 # 核对历史记录币种/钱包/金额
                 rec = st.get("record") or {}
@@ -1292,6 +1286,14 @@ class SopBotEngine:
             ),
         )
 
+        min_24h_vol = float((self.settings.get("liquidity") or {}).get("min_24h_vol_usdt", 5000000.0))
+        vols_24h = None
+        if ordered and min_24h_vol > 0 and hasattr(self.broker, "get_24h_quote_volumes"):
+            try:
+                vols_24h = self.broker.get_24h_quote_volumes()
+            except Exception as exc:
+                logger.warning("预赎回未取得 24h 成交额，沿用原需求估算: %s", exc)
+
         sat_need_total = 0.0
         for r in ordered:
             if r.get("status") != "PENDING":
@@ -1305,6 +1307,8 @@ class SopBotEngine:
             if anti_merge and sym in used_syms:
                 continue
             if (eng == "A" and cnt_a >= cap_a) or (eng == "B" and cnt_b >= cap_b) or (eng == "C" and cnt_c >= cap_c):
+                continue
+            if isinstance(vols_24h, dict) and float(vols_24h.get(sym, 0.0) or 0.0) < min_24h_vol:
                 continue
             px_est = float(r.get("signal_close", 0.0) or 0.0)
             sl_est = float(r.get("initial_sl", 0.0) or 0.0)
@@ -1369,6 +1373,7 @@ class SopBotEngine:
             pending_rows = self.db.get_pending_signals(exec_date)
             open_pos = self.db.get_open_positions()
             pre_pos_ver = self._position_version
+            pre_earn_epoch = int(self.db.get_state("simple_earn_op_epoch", "0") or 0)
             asset = str(self.earn_sweep_cfg.get("asset", "USDC")).strip().upper() or "USDC"
             pid = str(self.earn_sweep_cfg.get("product_id", "") or "").strip() or None
             raw_wait = float(self.earn_sweep_cfg.get("redeem_wait_sec", 10.0) or 0.0)
@@ -1458,6 +1463,17 @@ class SopBotEngine:
                     return None
                 if self._get_pending_earn_op() is not None:
                     return {"action": "PENDING_OP_ACTIVE"}
+                # B10: 锁外预检可能跨过另一笔完整申赎，旧余额和旧日额度均不可复用。
+                if int(self.db.get_state("simple_earn_op_epoch", "0") or 0) != pre_earn_epoch:
+                    return None
+                if max_manage > 0 and not allow_redeem_above:
+                    already_red_locked = self._get_daily_redeemed_amount(exec_date)
+                    rem_red_cap_locked = max(Decimal("0"), self._dec_money(max_manage, ROUND_DOWN) - already_red_locked)
+                    req_d = min(req_d, rem_red_cap_locked)
+                    if req_d < Decimal("0.01"):
+                        return None
+                    op_intent["amount"] = float(req_d)
+                    op_intent["amount_str"] = f"{req_d:.2f}"
                 self._set_pending_earn_op(op_intent)
 
             try:
@@ -1621,6 +1637,14 @@ class SopBotEngine:
                 ):
                     logger.warning("Simple Earn 产品资格不满足申购/可赎条件，跳过申购: %s", pinfo)
                     return None
+                min_p = BinanceEquitySpotAdapter.parse_min_purchase_amount(pinfo)
+                if min_p is None:
+                    logger.warning("Simple Earn 产品最低申购额缺失或无效，跳过申购")
+                    return None
+                eff_min_sub = max(min_sub_d, min_p)
+                if excess_d < eff_min_sub:
+                    logger.info("拟申购额 %s 低于有效最低申购额 %s，跳过申购", excess_d, eff_min_sub)
+                    return None
                 pid = str(pinfo.get("productId", "")).strip() or pid
                 left_q = self.broker.get_simple_earn_personal_left_quota(pid or "")
                 if excess_d > left_q:
@@ -1685,10 +1709,16 @@ class SopBotEngine:
                 # B06: 立即持久化 purchase_id（先于后续查历史与审计日志）
                 self._cas_update_pending_earn_op(op_id, op_intent)
                 try:
-                    st = self.broker.get_simple_earn_op_status(
-                        "SUBSCRIBE", purchase_id, asset=asset, product_id=res.get("product_id") or pid, start_time_ms=now_ms - 60000
-                    )
-                    if st.get("terminal") and st.get("ok"):
+                    query = dict(asset=asset, product_id=res.get("product_id") or pid, start_time_ms=now_ms - 60000)
+                    try:
+                        st = self.broker.get_simple_earn_op_status(
+                            "SUBSCRIBE", purchase_id, **query, expected_amount=excess_d, expected_wallet="FUNDING"
+                        )
+                    except TypeError:
+                        if isinstance(self.broker, BinanceEquitySpotAdapter):
+                            raise
+                        st = self.broker.get_simple_earn_op_status("SUBSCRIBE", purchase_id, **query)
+                    if purchase_id and st.get("terminal") and st.get("ok"):
                         op_intent["status"] = "HIST_DONE_WAIT_BALANCE"
                         self._cas_update_pending_earn_op(op_id, op_intent)
                         conv_ok, conv_info = self._verify_earn_op_balance_converged(op_intent)
@@ -1774,7 +1804,10 @@ class SopBotEngine:
             parsed = json.loads(macro_raw)
             if not isinstance(parsed, dict) or "regime" not in parsed:
                 return -99, 0.0
-            regime = int(parsed["regime"])
+            raw_regime = parsed["regime"]
+            if isinstance(raw_regime, bool) or not isinstance(raw_regime, int) or raw_regime not in (-1, 0, 1, 2):
+                return -99, 0.0
+            regime = raw_regime
         except Exception:
             return -99, 0.0
         if regime == 2:
@@ -3828,6 +3861,16 @@ class SopBotEngine:
         """处理单条白名单 Telegram 回调或文本指令（B08: 不在最外层长持 _op_lock，避免 /status 等慢查阻塞 15s 止损守护）。"""
         return self._handle_telegram_update_locked(upd)
 
+    def _active_flatten_prompt(self) -> Dict:
+        """仅接受仍在有效期内的全平确认，调用方持有 _op_lock。"""
+        try:
+            pf = json.loads(self.db.get_state("pending_flatten_json", "") or "{}")
+            if isinstance(pf, dict) and pf.get("token") and float(pf.get("expires_at", 0)) > time.time():
+                return pf
+        except (TypeError, ValueError, OverflowError):
+            pass
+        return {}
+
     def _handle_telegram_update_locked(self, upd: Dict) -> str:
         cb = upd.get("callback_query")
         if cb:
@@ -3907,22 +3950,23 @@ class SopBotEngine:
                     )
                     return "RESUMED"
                 if action in ("FLATTEN_CONFIRM", "FLATTEN_CANCEL"):
-                    raw_pf = self.db.get_state("pending_flatten_json", "")
-                    self.db.set_state("pending_flatten_json", "")
+                    with self._op_lock:
+                        pf = self._active_flatten_prompt()
+                        valid = bool(raw_id) and pf.get("token") == raw_id
+                        if valid:
+                            self.db.set_state("pending_flatten_json", "")
+                            if action == "FLATTEN_CANCEL" and pf.get("prev_paused") is False:
+                                self.db.set_paused(False)
                     if msg_id:
                         self.notifier.clear_inline_buttons(msg_id)
+                    if not valid:
+                        self.notifier.answer_callback_query(cb_id, "确认已过期")
+                        self.notifier.send_message("⚠️ 全平确认已失效或过期（5 分钟有效），请重新发送 /flatten。")
+                        return "FLATTEN_EXPIRED"
                     if action == "FLATTEN_CANCEL":
                         self.notifier.answer_callback_query(cb_id, "已取消全平")
                         self.notifier.send_message("❎ 已取消紧急全平操作，系统维持原状。")
                         return "FLATTEN_CANCELLED"
-                    try:
-                        pf = json.loads(raw_pf) if raw_pf else {}
-                    except Exception:
-                        pf = {}
-                    if pf.get("token") != raw_id or float(pf.get("expires_at", 0.0)) < time.time():
-                        self.notifier.answer_callback_query(cb_id, "确认已过期")
-                        self.notifier.send_message("⚠️ 全平确认已失效或过期（5 分钟有效），请重新发送 /flatten。")
-                        return "FLATTEN_EXPIRED"
                     self.notifier.answer_callback_query(cb_id, "正在执行紧急全平...")
                     self.flatten_all_positions("Telegram人工紧急全平")
                     return "FLATTENED"
@@ -3938,6 +3982,11 @@ class SopBotEngine:
         if cmd == "/pause":
             with self._op_lock:
                 self.db.set_paused(True)
+                # 确认窗内显式 /pause 优先，随后取消全平也不得解除这次暂停。
+                pf = self._active_flatten_prompt()
+                if pf.get("prev_paused") is False:
+                    pf["prev_paused"] = True
+                    self.db.set_state("pending_flatten_json", json.dumps(pf))
                 self._position_version += 1
                 pending_op = self._get_pending_earn_op()
                 pending_buys = self._get_pending_buy_orders()
@@ -4285,7 +4334,14 @@ class SopBotEngine:
                 self.notifier.send_message("📭 当前无任何持仓与活动挂单，无需平仓。")
                 return "FLATTEN_EMPTY"
             tok = secrets.token_hex(4)
-            self.db.set_state("pending_flatten_json", json.dumps({"token": tok, "expires_at": time.time() + 300.0}))
+            with self._op_lock:
+                prev_paused = self._active_flatten_prompt().get("prev_paused")
+                if not isinstance(prev_paused, bool):
+                    prev_paused = bool(self.db.is_paused())
+                self.db.set_paused(True)
+                self.db.set_state("pending_flatten_json", json.dumps({
+                    "token": tok, "expires_at": time.time() + 300.0, "prev_paused": prev_paused,
+                }))
             summary_lines = [f"当前待清空持仓 <b>{len(all_syms)}</b> 只 | 活动挂单/未决买单 <b>{len(ex_orders_cmd) + len(pending_buys_cmd)}</b> 笔："]
             for s in all_syms:
                 p = pos_map.get(s)

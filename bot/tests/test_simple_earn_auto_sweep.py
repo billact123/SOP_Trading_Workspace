@@ -9,6 +9,7 @@ import time
 from decimal import Decimal
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
+from unittest.mock import Mock
 
 import pytest
 
@@ -1685,11 +1686,19 @@ def test_r4_p0_b11_flatten_while_working_command_open_orders_and_pause_before_re
 
     def poll_with_flatten(oid, timeout_sec=10.0):
         flatten_ret.append(eng.flatten_all_positions("mid_order_flatten"))
-        return ("FILLED", placed[-1][1], 500.0)
+        # M01：撤单尚无终态，之后才真实记入模拟钱包，避免仅凭初始空仓假通过。
+        br.qqq_qty = placed[-1][1]
+        return ("FILLED", br.qqq_qty, 500.0)
 
     adp._poll_order_detail = poll_with_flatten  # type: ignore[method-assign]
     eng.run_market_open(exec_date_override="2026-12-14")
     assert flatten_ret and len(flatten_ret[0]["pending_orders"]) >= 1 and len(flatten_ret[0]["failed"]) >= 1
+    assert flatten_ret[0]["paused"] is True and flatten_ret[0]["closed"] == []
+    assert flatten_ret[0]["pending_orders"][0]["order_id"] == "O_WORK"
+    assert flatten_ret[0]["pending_orders"][0] in flatten_ret[0]["failed"]
+    assert len(placed) == 1 and placed[0][1] > 0
+    assert br.core_sells == [pytest.approx(placed[0][1] * br.qqq_px)]
+    assert br.qqq_qty == 0 and not eng._get_pending_buy_orders()
     assert db.is_paused() is True
     assert db.get_open_positions() == {}
 
@@ -1839,3 +1848,211 @@ def test_r4_p0_b15_malformed_capital_flow_dict_nan_and_missing_status_degrade(tm
         wd = eng.run_watchdog(skip_yield_sync=True)
         assert wd["tripped"] is False
         assert db.get_state("breaker_latched", "0") != "1"
+
+
+@pytest.mark.parametrize("initially_paused", [False, True])
+def test_r5_b11_flatten_prompt_and_cancel(tmp_path, initially_paused):
+    broker = FakeEquityEarnBroker(100, 0)
+    broker.get_open_orders = Mock(return_value=[{"symbol": "QQQUSDT", "orderId": "W1", "side": "BUY"}])
+    eng, db, _ = _make_engine(tmp_path, broker)
+    db.set_paused(initially_paused)
+
+    def prompt():
+        assert eng.handle_telegram_update({"message": {"text": "/flatten"}}) == "FLATTEN_PROMPTED"
+        assert db.is_paused()
+        return json.loads(db.get_state("pending_flatten_json"))
+
+    def cancel(token):
+        return eng.handle_telegram_update({"callback_query": {"data": f"FLATTEN_CANCEL:{token}"}})
+
+    first, second = prompt(), prompt()
+    assert second["prev_paused"] is initially_paused
+    assert cancel(first["token"]) == "FLATTEN_EXPIRED" and db.is_paused()
+    assert cancel(second["token"]) == "FLATTEN_CANCELLED"
+    assert db.is_paused() is initially_paused
+    third = prompt()
+    eng.handle_telegram_update({"message": {"text": "/pause"}})
+    assert cancel(third["token"]) == "FLATTEN_CANCELLED" and db.is_paused()
+    db.set_paused(False)
+    broker.get_open_orders = Mock(side_effect=TimeoutError("查单超时"))
+    expired = prompt()
+    db.set_state("pending_flatten_json", json.dumps(dict(expired, expires_at=0)))
+    assert cancel(expired["token"]) == "FLATTEN_EXPIRED" and db.is_paused()
+
+
+def _r5_redeem_row(**changes):
+    row = dict(asset="USDC", projectId="USDC001", redeemId="R1", amount="100.00",
+               destAccount="FUND", time=int(time.time() * 1000), status="FAILED")
+    return dict(row, **changes)
+
+
+def test_r5_b05_known_id_rejects_wrong_amount_and_wallet(tmp_path):
+    adp = BinanceEquitySpotAdapter([], api_key="k", api_secret="s")
+    eng, _, _ = _make_engine(tmp_path, adp)
+    eng._set_pending_earn_op(dict(op_id="op", op_type="REDEEM", biz_id="R1", asset="USDC",
+                                  product_id="USDC001", created_ms=int(time.time() * 1000),
+                                  amount_str="100.00", status="ACCEPTED"))
+    for row in (_r5_redeem_row(status="PAID", amount="1"), _r5_redeem_row(destAccount="SPOT"),
+                _r5_redeem_row(amount="1"), _r5_redeem_row(time=None)):
+        adp._signed_request = Mock(return_value={"rows": [row], "total": 1})
+        assert eng._reconcile_pending_earn_op() is False
+        assert eng._get_pending_earn_op()["status"] == "ACCEPTED"
+        adp._signed_request.assert_called_once()
+    adp._signed_request = Mock(return_value={"rows": [_r5_redeem_row()], "total": 1})
+    assert not adp.get_simple_earn_op_status("REDEEM", "R1", expected_wallet="SPOT")["terminal"]
+    assert eng._reconcile_pending_earn_op() and eng._get_pending_earn_op() is None
+
+
+@pytest.mark.parametrize("ok", [True, False])
+def test_r5_b05_no_id_never_finalizes(tmp_path, ok):
+    broker = FakeEquityEarnBroker(20, 80)
+    eng, _, _ = _make_engine(tmp_path, broker)
+    pending = dict(op_id="op", op_type="SUBSCRIBE", amount_str="80.00", status="SENT_UNKNOWN",
+                   created_ms=int(time.time() * 1000), baseline_funding=100, baseline_earn=0)
+    eng._set_pending_earn_op(pending)
+    broker.get_simple_earn_op_status = Mock(return_value=dict(terminal=True, ok=ok, biz_id=""))
+    assert not eng._reconcile_pending_earn_op()
+    assert eng._get_pending_earn_op() == pending
+
+
+def test_r5_b10_concurrent_redeem_epoch_and_locked_daily_cap(tmp_path, monkeypatch):
+    monkeypatch.setattr("bot.runner.is_us_settlement_blackout_now", lambda: False)
+    broker = FakeEquityEarnBroker(20, 4980)
+    eng, db, _ = _make_engine(tmp_path, broker, max_manage_usdt=100)
+    db.set_state("last_macro_json", '{"regime":2}')
+    day = "2026-12-14"
+    read_cap = eng._get_daily_redeemed_amount
+    ready, go = threading.Event(), threading.Event()
+    worker_reads = []
+
+    def read_while_racing(date):
+        value = read_cap(date)
+        if threading.current_thread() is worker:
+            worker_reads.append(value)
+            ready.set()
+            assert go.wait(5)
+        return value
+
+    eng._get_daily_redeemed_amount = read_while_racing
+    worker = threading.Thread(target=eng.run_pre_open_earn_redeem, kwargs={"exec_date_override": day})
+    worker.start()
+    try:
+        assert ready.wait(5)
+        eng.run_pre_open_earn_redeem(exec_date_override=day)
+    finally:
+        go.set()
+        worker.join(5)
+    assert not worker.is_alive()
+    assert broker.redeem_calls == [100.0] and read_cap(day) == Decimal("100.00")
+    # 旧预检因 epoch 变化直接退出，不应再次读取日额度。
+    assert worker_reads == [Decimal("0")]
+    assert not eng._get_pending_earn_op()
+
+
+def test_r5_b10_locked_cap_truncates_both_intent_and_post(tmp_path, monkeypatch):
+    monkeypatch.setattr("bot.runner.is_us_settlement_blackout_now", lambda: False)
+    broker = FakeEquityEarnBroker(20, 4980, redeem_never_settles=True)
+    eng, db, _ = _make_engine(tmp_path, broker, max_manage_usdt=100)
+    db.set_state("last_macro_json", '{"regime":2}')
+    eng._get_daily_redeemed_amount = Mock(side_effect=[Decimal("0"), Decimal("85.75")])
+    eng.run_pre_open_earn_redeem(exec_date_override="2026-12-14")
+    assert broker.redeem_calls == [14.25]
+    pending = eng._get_pending_earn_op()
+    assert pending["amount"] == 14.25 and pending["amount_str"] == "14.25"
+
+
+def test_r5_b12_invalid_macro_and_satellite_liquidity(tmp_path, monkeypatch):
+    monkeypatch.setattr("bot.runner.is_us_settlement_blackout_now", lambda: False)
+    broker = FakeEquityEarnBroker(20, 4980)
+    eng, db, _ = _make_engine(tmp_path, broker)
+    day = "2026-12-14"
+    for value in (True, False, 2.9, 2.0, "2", -2, 3):
+        db.set_state("last_macro_json", json.dumps({"regime": value}))
+        assert eng._get_core_shield_frac() == (-99, 0.0)
+    eng.core_cfg["enabled"] = False
+    signal = SignalCandidate(day, "NVDAUSDT", "英伟达", "tech_us", "A", 100, 90, 5, 5, 0.25, reason="突破")
+    db.save_pending_signals([signal], exec_date=day, approval_status="AUTO")
+    broker.get_24h_quote_volumes = Mock(return_value={"NVDAUSDT": 0})
+    eng.run_pre_open_earn_redeem(exec_date_override=day)
+    broker.get_24h_quote_volumes.assert_called_once()
+    assert broker.redeem_calls == []
+    broker.get_24h_quote_volumes.return_value = {"NVDAUSDT": 1000}
+    eng.run_pre_open_earn_redeem(exec_date_override=day)
+    assert len(broker.redeem_calls) == 1
+
+
+def _r5_product():
+    return dict(productId="USDC001", asset="USDC", canPurchase=True, canRedeem=True,
+                isSoldOut=False, status="PURCHASING", minPurchaseAmount="0.01")
+
+
+def test_r5_b18_minimum_and_b05_immediate_history(tmp_path):
+    adp = BinanceEquitySpotAdapter([], api_key="k", api_secret="s")
+    adp.get_account_snapshot = FakeEquityEarnBroker(100, 0).get_account_snapshot
+    adp.get_simple_earn_flexible_balance = Mock(return_value=0)
+    adp.get_simple_earn_personal_left_quota = Mock(return_value=Decimal("1000"))
+    adp._signed_request = Mock(return_value={"success": True, "purchaseId": "P1"})
+    eng, _, _ = _make_engine(tmp_path, adp)
+    for minimum in (None, "", "abc", "NaN", "Infinity", "-1", "0", "100"):
+        info = _r5_product()
+        if minimum is None:
+            del info["minPurchaseAmount"]
+        else:
+            info["minPurchaseAmount"] = minimum
+        adp.get_simple_earn_product_info = Mock(return_value=info)
+        direct = adp.subscribe_simple_earn_flexible("80")
+        assert direct["skipped"] and not direct["sent"]
+        assert eng._sweep_idle_cash_to_simple_earn("最低额") is None
+        assert adp.get_simple_earn_product_info.call_count == 2
+        assert not eng._get_pending_earn_op()
+        adp._signed_request.assert_not_called()
+    adp.get_simple_earn_product_info.return_value = dict(_r5_product(), minPurchaseAmount="80")
+    adp.get_simple_earn_op_status = Mock(return_value={"terminal": False})
+    eng._sweep_idle_cash_to_simple_earn("恰好达标")
+    adp._signed_request.assert_called_once()
+    assert adp._signed_request.call_args.args[2]["amount"] == "80.00"
+    call = adp.get_simple_earn_op_status.call_args
+    assert call.args == ("SUBSCRIBE", "P1")
+    assert call.kwargs["expected_wallet"] == "FUNDING" and call.kwargs["expected_amount"] == Decimal("80")
+
+
+def test_r5_b25_incomplete_candidate_and_total_drift():
+    adp = BinanceEquitySpotAdapter([], api_key="k", api_secret="s")
+
+    def status(*pages):
+        adp._signed_request = Mock(side_effect=pages)
+        result = adp.get_simple_earn_op_status("REDEEM", "", product_id="USDC001",
+                                               expected_amount=100, expected_wallet="FUNDING")
+        adp._signed_request.assert_called()
+        assert result["status"] == "UNKNOWN" and result["incomplete"] and not result["terminal"]
+
+    valid = _r5_redeem_row()
+    for changes in ({"redeemId": ""}, {"time": None}, {"time": "bad"}, {"time": -1},
+                    {"amount": None}, {"amount": "bad"}, {"amount": "0"}, {"amount": "NaN"}):
+        other = dict(_r5_redeem_row(redeemId="R2", status="PAID"), **changes)
+        status({"rows": [valid, other], "total": 2})
+    first = [valid] + [_r5_redeem_row(redeemId=str(i), amount="1") for i in range(99)]
+    for total in (101, "bad", None):
+        status({"rows": first, "total": 205}, {"rows": [_r5_redeem_row(redeemId="R2", amount="1")], "total": total})
+        assert adp._signed_request.call_count == 2
+
+
+def test_r5_b20_interrupt_during_subscription(capsys):
+    adp = Mock(spec=BinanceEquitySpotAdapter)
+    adp.check_api_restrictions.return_value = dict(checked=True, enableWithdrawals=False, enableSpotAndMarginTrading=True)
+    adp.get_simple_earn_product_info.return_value = _r5_product()
+    adp.get_simple_earn_personal_left_quota.return_value = 1000
+    adp._fetch_wallet_rows.return_value = [{"_wallet": "funding", "asset": "USDC", "free": "10"}]
+    adp._signed_request.return_value = []
+    adp.get_simple_earn_flexible_balance.return_value = 0.0
+    adp.get_capital_flows.return_value = []
+    adp.last_flow_fetch_had_error = False
+    adp.subscribe_simple_earn_flexible.side_effect = KeyboardInterrupt
+    with pytest.raises(KeyboardInterrupt):
+        run_micro_verification(amount=2.0, adapter=adp)
+    guide = capsys.readouterr().out.split("[中断恢复指引]", 1)[1]
+    for text in ("发起活期申购", "USDC001", "2.00 USDC", "purchaseId=未返回", "redeemId=未生成",
+                 "subscriptionRecord / redemptionRecord", "Funding/Earn", "请勿仅凭缺少业务号", "严禁盲目重试或补发"):
+        assert text in guide
+    adp.subscribe_simple_earn_flexible.assert_called_once()
+    adp.redeem_simple_earn_flexible.assert_not_called()

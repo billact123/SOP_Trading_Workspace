@@ -989,6 +989,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         if expected_amount is not None:
             exp_amt_d = self._quantize_money(expected_amount, ROUND_DOWN)
         exp_w = str(expected_wallet or "").strip().upper()
+        allowed_wallets = ("FUND", "FUNDING") if exp_w in ("FUND", "FUNDING") else (exp_w,)
 
         now_ms = int(time.time() * 1000) + self._time_offset_ms
         since = int(start_time_ms) if (start_time_ms and start_time_ms > 0) else (now_ms - 24 * 3600 * 1000)
@@ -1003,6 +1004,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         matches: List[Dict[str, Any]] = []
         seen_page_sigs: Set[Tuple[Tuple[str, str, str], ...]] = set()
         fetched = 0
+        first_total: Optional[int] = None
         expected_total: Optional[int] = None
         hit_max_full_page = False
         incomplete = False
@@ -1015,6 +1017,8 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             r_pid = str(rec.get("productId") or rec.get("projectId") or "").strip()
             if exp_pid and r_pid != exp_pid:
                 return False, f"product_mismatch({r_pid}!={exp_pid})"
+            if not str(rec.get(id_key, "") or "").strip():
+                return False, "missing_biz_id"
             raw_a = rec.get("amount")
             if raw_a is None or str(raw_a).strip() == "":
                 return False, "missing_amount"
@@ -1024,17 +1028,24 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 return False, f"invalid_amount({raw_a!r})"
             if (not r_amt_d.is_finite()) or r_amt_d <= Decimal("0"):
                 return False, f"non_positive_amount({raw_a!r})"
-            if exp_amt_d is not None and abs(r_amt_d - exp_amt_d) > Decimal("0.005"):
-                return False, f"amount_mismatch({r_amt_d}!={exp_amt_d})"
-            if exp_w:
-                r_w = str(rec.get(wallet_key, "") or "").strip().upper()
-                if (not r_w) or (r_w not in (exp_w, "FUND", "FUNDING")):
-                    return False, f"wallet_mismatch({r_w!r})"
             raw_t = rec.get("time")
             if raw_t is None or str(raw_t).strip() == "":
                 return False, "missing_time"
-            r_ts = _parse_binance_ts_ms(raw_t, -1)
-            if r_ts < 0 or r_ts < since:
+            try:
+                r_ts = _parse_binance_ts_ms(raw_t, -1)
+            except (ValueError, OverflowError):
+                return False, "invalid_time"
+            if r_ts < 0:
+                return False, "invalid_time"
+            if exp_w:
+                r_w = str(rec.get(wallet_key, "") or "").strip().upper()
+                if not r_w:
+                    return False, "missing_wallet"
+                if r_w not in allowed_wallets:
+                    return False, f"wallet_mismatch({r_w!r})"
+            if exp_amt_d is not None and abs(r_amt_d - exp_amt_d) > Decimal("0.005"):
+                return False, f"amount_mismatch({r_amt_d}!={exp_amt_d})"
+            if r_ts < since:
                 return False, f"time_before_since({r_ts}<{since})"
             return True, ""
 
@@ -1061,12 +1072,22 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 if "rows" not in data or not isinstance(data.get("rows"), list):
                     return {"status": "UNKNOWN", "terminal": False, "ok": False, "raw": data}
                 rows = data["rows"]
-                if data.get("total") is not None:
-                    expected_total = int(data["total"])
             elif isinstance(data, list):
                 rows = data
             else:
                 return {"status": "UNKNOWN", "terminal": False, "ok": False, "raw": data}
+            # 首次声明的总数不可被后页覆盖，缺失、非法或漂移均无法证明唯一性。
+            if first_total is not None or (isinstance(data, dict) and "total" in data):
+                try:
+                    page_total = int(str(data.get("total") if isinstance(data, dict) else None))
+                except ValueError:
+                    incomplete = True
+                    break
+                if page_total < 0 or (first_total is not None and page_total != first_total):
+                    incomplete = True
+                    break
+                if first_total is None:
+                    first_total = expected_total = page_total
             if not rows:
                 break
 
@@ -1096,8 +1117,11 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 else:
                     if rid and rid in excl:
                         continue
-                    ok_fields, _ = _row_matches_strict(r)
+                    ok_fields, bad_reason = _row_matches_strict(r)
                     if not ok_fields:
+                        # 资产和产品先行过滤。候选缺字段时不能把另一条失败记录当作唯一终态。
+                        if bad_reason.startswith(("missing_", "invalid_", "non_positive_amount")):
+                            incomplete = True
                         continue
                 matches.append(r)
                 if bid:
@@ -1117,7 +1141,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             if page == 20 and len(rows) >= 100:
                 hit_max_full_page = True
 
-        if expected_total is not None and fetched < expected_total:
+        if expected_total is not None and fetched != expected_total:
             incomplete = True
         if hit_max_full_page and expected_total is None:
             incomplete = True
@@ -1138,6 +1162,8 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         st = str(r.get("status", "")).strip().upper()
         amt = float(r.get("amount", 0.0) or 0.0)
         found_id = str(r.get(id_key, "") or "").strip()
+        if not found_id:
+            return {"status": "UNKNOWN", "terminal": False, "ok": False, "reason": "missing_biz_id", "record": r}
         if op == "SUBSCRIBE":
             if st == "SUCCESS":
                 return {"status": st, "terminal": True, "ok": True, "amount": amt, "biz_id": found_id, "record": r}
@@ -1149,6 +1175,15 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         if st in ("FAILED", "FAIL"):
             return {"status": st, "terminal": True, "ok": False, "amount": amt, "biz_id": found_id, "record": r}
         return {"status": st or "CREATED", "terminal": False, "ok": False, "amount": amt, "biz_id": found_id, "record": r}
+
+    @staticmethod
+    def parse_min_purchase_amount(info: Dict[str, Any]) -> Optional[Decimal]:
+        """自动与直接申购共用产品下限，缺失或非法时拒绝申购。"""
+        try:
+            minimum = Decimal(str(info.get("minPurchaseAmount")))
+        except InvalidOperation:
+            return None
+        return minimum if minimum.is_finite() and minimum > 0 else None
 
     def subscribe_simple_earn_flexible(
         self,
@@ -1185,7 +1220,9 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 or (info.get("canRedeem") is not True)
             ):
                 return {"success": False, "sent": False, "skipped": True, "reason": "product_not_purchasable_or_redeemable", "product": info}
-            min_p = Decimal(str(info.get("minPurchaseAmount", "0.01") or "0.01"))
+            min_p = self.parse_min_purchase_amount(info)
+            if min_p is None:
+                return {"success": False, "sent": False, "skipped": True, "reason": "invalid_min_purchase_amount"}
             if amt_d < min_p:
                 return {"success": False, "sent": False, "skipped": True, "reason": f"amount_below_product_min({min_p})", "amount": float(amt_d)}
             pid = str(info.get("productId", "")).strip()

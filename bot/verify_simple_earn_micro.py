@@ -246,18 +246,17 @@ def run_micro_verification(
         raise RuntimeError(f"Funding 可用 {a} ({before_w['funding_free']:.4f}) 小于测试金额 {amt:.2f}")
 
     # 4. 申购 Funding -> Simple Earn 并查官方终态 SUCCESS + 双侧变动（B19/B20）
-    sub_res = ex.subscribe_simple_earn_flexible(Decimal(f"{amt:.2f}"), asset=a, product_id=pid)
-    if not sub_res.get("success"):
-        raise RuntimeError(
-            f"Simple Earn 申购未成功（unknown_outcome={sub_res.get('unknown_outcome')}；若为 True 严禁盲目重试，请先查 subscriptionRecord 与 Funding/Earn 余额）: {sub_res}"
-        )
-    purchase_id = str(sub_res["purchase_id"])
+    purchase_id = ""
     redeem_id = ""
-    phase = "申购终态与双侧核验"
-    print(f"[4/6] 申购已受理: purchaseId={purchase_id}, amount={amt:.2f} {a}，正在核验官方终态 SUCCESS 与双侧变动...")
-
-    # B20: 申购受理后的全部阶段（含赎回预检/发起/终态核验/外部流水检查）均纳入统一中断恢复指引
+    phase = "发起活期申购"
     try:
+        sub_res = ex.subscribe_simple_earn_flexible(Decimal(f"{amt:.2f}"), asset=a, product_id=pid)
+        purchase_id = str(sub_res.get("purchase_id") or "").strip()
+        if not sub_res.get("success") or not purchase_id:
+            raise RuntimeError(f"Simple Earn 申购未成功或缺少业务号: {sub_res}")
+        phase = "申购终态与双侧核验"
+        print(f"[4/6] 申购已受理: purchaseId={purchase_id}, amount={amt:.2f} {a}，正在核验官方终态 SUCCESS 与双侧变动...")
+
         sub_ok = False
         sub_deadline = time.monotonic() + w_sec
         sub_st: Dict[str, Any] = {}
@@ -364,15 +363,16 @@ def run_micro_verification(
         if new_flow_ids:
             raise RuntimeError(f"检测到测试期间出现新增外部流水 ID（请人工核对是否为并发划转或 Simple Earn 衍生流水）: {new_flow_ids}")
     except BaseException as exc:
+        guide = (
+            f"[中断恢复指引] 阶段={phase}, 产品={pid}, 金额 {amt:.2f} {a}, "
+            f"purchaseId={purchase_id or '未返回'}, redeemId={redeem_id or '未生成'}。"
+            "请勿仅凭缺少业务号判定请求未发送。"
+            "请先查询 subscriptionRecord / redemptionRecord 与 Funding/Earn 余额核对实际状态，严禁盲目重试或补发。"
+        )
         if isinstance(exc, KeyboardInterrupt):
-            raise RuntimeError(
-                f"[中断恢复指引] 人工中断(phase={phase}, purchaseId={purchase_id}, redeemId={redeem_id or '未生成'}, 金额 {amt:.2f} {a})！"
-                f"严禁盲目重试，请先查询 subscriptionRecord / redemptionRecord 与 Funding/Earn 余额确认状态"
-            ) from exc
-        raise RuntimeError(
-            f"[中断恢复指引] 阶段={phase}, purchaseId={purchase_id}, redeemId={redeem_id or '未生成'}, 金额 {amt:.2f} {a}，"
-            f"请先查询 subscriptionRecord / redemptionRecord 与 Funding/Earn 余额再决定处置（切勿盲目重试）: {exc}"
-        ) from exc
+            print(guide, flush=True)
+            raise
+        raise RuntimeError(f"{guide} {exc}") from exc
 
     print("✅ Simple Earn 活期 USDC 严格按额微额闭环 6/6 全部通关（SUCCESS+PAID 逐字段核验、全钱包精确回归、零外部流水污染）！")
     return {
