@@ -504,6 +504,34 @@ class StateDB:
                 (key, value, _utc_now()),
             )
 
+    def crypto_intents(self) -> Dict[str, Dict[str, Any]]:
+        """以 clientOrderId 索引，重启后仍能逐笔查证。"""
+        with self._connect() as conn:
+            rows = conn.execute("SELECT value FROM bot_state WHERE key GLOB 'crypto_intent:*'").fetchall()
+        intents = [json.loads(row["value"]) for row in rows]
+        return {item["clientOrderId"]: item for item in intents}
+
+    def begin_crypto_intent(self, intent: Dict[str, Any]) -> None:
+        """发单前占用标的，增险还需在同一事务内复核暂停与降级锁。"""
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            pending = conn.execute("SELECT value FROM bot_state WHERE key GLOB 'crypto_intent:*'").fetchall()
+            if any(json.loads(row["value"])["symbol"] == intent["symbol"] for row in pending):
+                raise RuntimeError("该合约尚有待查订单")
+            if not intent["reduceOnly"]:
+                locked = conn.execute(
+                    "SELECT 1 FROM bot_state WHERE key IN ('paused','breaker_latched',"
+                    "'flow_sync_degraded','nav_snapshot_degraded','crypto_protection_blocked') AND value != '0'"
+                ).fetchone()
+                if pending or locked:
+                    raise RuntimeError("交易暂停、流水降级或仍有待查订单")
+            conn.execute("INSERT INTO bot_state(key,value,updated_at) VALUES (?,?,?)",
+                         ("crypto_intent:" + intent["clientOrderId"], json.dumps(intent, allow_nan=False), _utc_now()))
+
+    def finish_crypto_intent(self, cid: str) -> None:
+        with self._connect() as conn:
+            conn.execute("DELETE FROM bot_state WHERE key=?", ("crypto_intent:" + cid,))
+
     def is_paused(self) -> bool:
         return self.get_state("paused", "0") == "1"
 

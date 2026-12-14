@@ -23,25 +23,36 @@ def test_entry_sl_fail_triggers_emergency_flatten(monkeypatch):
 
     monkeypatch.setattr(adapter, "get_book_ticker", lambda sym: (149.9, 150.0))
 
+    state = {"flattened": False}
+
     def fake_signed(method: str, path: str, params: Optional[Dict] = None):
         p = dict(params or {})
         calls.append((method, path, p))
         if path == "/fapi/v1/order" and p.get("type") == "LIMIT":
-            return {"orderId": "1001", "executedQty": "1.0", "avgPrice": "150.0"}
+            return {"orderId": "1001", "status": "FILLED", "executedQty": "1.0", "avgPrice": "150.0"}
         if path in ("/fapi/v1/algoOrder", "/fapi/v1/order") and p.get("type") == "STOP_MARKET":
             raise RuntimeError("模拟交易所挂止损超时")
         if path == "/fapi/v1/order" and p.get("type") == "MARKET":
-            return {"orderId": "9999", "executedQty": "1.0", "avgPrice": "149.8"}
+            state["flattened"] = True
+            return {"orderId": "9999", "status": "FILLED", "executedQty": "1.0", "avgPrice": "149.8"}
+        if path == "/fapi/v2/positionRisk":
+            return [{
+                "symbol": "NVDAUSDT",
+                "positionAmt": "0" if state["flattened"] else "1.0",
+                "entryPrice": "0" if state["flattened"] else "150.0",
+            }]
         return {}
 
     monkeypatch.setattr(adapter, "_signed_request", fake_signed)
     res = adapter.open_position_with_protection("NVDAUSDT", "A", 1.0, 140.0, _spec())
     assert not res.success
     assert res.emergency_flattened is True
-    # 确认最后一次调用是市价减仓平仓
-    assert calls[-1][2]["type"] == "MARKET"
-    assert calls[-1][2]["side"] == "SELL"
-    assert calls[-1][2]["reduceOnly"] == "true"
+    # 确认最后一次下单是市价减仓平仓，且最后一次调用为 positionRisk 归零核验
+    order_calls = [c for c in calls if c[0] == "POST" and c[1] == "/fapi/v1/order"]
+    assert order_calls[-1][2]["type"] == "MARKET"
+    assert order_calls[-1][2]["side"] == "SELL"
+    assert order_calls[-1][2]["reduceOnly"] == "true"
+    assert calls[-1][1] == "/fapi/v2/positionRisk"
 
 
 def test_replace_sl_atomic_order_new_before_cancel(monkeypatch):
