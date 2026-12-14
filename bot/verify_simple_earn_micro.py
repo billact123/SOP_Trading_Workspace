@@ -65,6 +65,20 @@ def validate_wait_sec(wait_sec: float) -> float:
     return val
 
 
+def _parse_finite_nonneg(val: Any, field: str, required: bool = False) -> float:
+    if val is None or val == "":
+        if required:
+            raise RuntimeError(f"字段 {field} 缺失或为空: {val!r}")
+        return 0.0
+    try:
+        f = float(val)
+    except Exception as exc:
+        raise RuntimeError(f"字段 {field} 无法解析为数值: {val!r}") from exc
+    if (not math.isfinite(f)) or f < 0.0:
+        raise RuntimeError(f"字段 {field} 非法或非有限数: {val!r}")
+    return f
+
+
 def _snapshot_wallet_usdc(ex: BinanceEquitySpotAdapter) -> Dict[str, float]:
     rows = ex._fetch_wallet_rows()
     out = {
@@ -80,18 +94,18 @@ def _snapshot_wallet_usdc(ex: BinanceEquitySpotAdapter) -> Dict[str, float]:
             continue
         w = str(r.get("_wallet", "funding"))
         if w == "funding":
-            out["funding_free"] += float(r.get("free", 0.0) or 0.0)
-            out["funding_locked"] += float(r.get("locked", 0.0) or 0.0)
-            out["funding_freeze"] += float(r.get("freeze", 0.0) or 0.0)
+            out["funding_free"] += _parse_finite_nonneg(r.get("free"), "funding.free", required=True)
+            out["funding_locked"] += _parse_finite_nonneg(r.get("locked", 0.0), "funding.locked")
+            out["funding_freeze"] += _parse_finite_nonneg(r.get("freeze", 0.0), "funding.freeze")
         else:
-            out["spot_free"] += float(r.get("free", 0.0) or 0.0)
-            out["spot_locked"] += float(r.get("locked", 0.0) or 0.0)
-            out["spot_freeze"] += float(r.get("freeze", 0.0) or 0.0)
+            out["spot_free"] += _parse_finite_nonneg(r.get("free"), "spot.free", required=True)
+            out["spot_locked"] += _parse_finite_nonneg(r.get("locked", 0.0), "spot.locked")
+            out["spot_freeze"] += _parse_finite_nonneg(r.get("freeze", 0.0), "spot.freeze")
     return out
 
 
 def _snapshot_unsettled_usdc(ex: Any) -> float:
-    """B19: 读取未结算稳定币金额，若适配器支持且结构异常则报错拒绝假通过。"""
+    """B19: 读取未结算稳定币金额，若适配器支持且结构异常或数值非有限则报错拒绝假通过。"""
     if not hasattr(ex, "_signed_request"):
         return 0.0
     raw = ex._signed_request("GET", "/sapi/v1/equity/unsettled-balance")
@@ -106,7 +120,8 @@ def _snapshot_unsettled_usdc(ex: Any) -> float:
         if not isinstance(r, dict):
             raise RuntimeError(f"未结算余额包含非字典行: {r!r}")
         if str(r.get("asset", "")).upper() == ALLOWED_MICRO_ASSET:
-            tot += float(r.get("unsettledBalance", r.get("amount", r.get("balance", 0.0))) or 0.0)
+            raw_u = r.get("unsettledBalance") if "unsettledBalance" in r else (r.get("amount") if "amount" in r else r.get("balance"))
+            tot += _parse_finite_nonneg(raw_u, "unsettled.amount", required=True)
     return tot
 
 
@@ -118,36 +133,31 @@ def _verify_history_record_strict(
     expected_pid: str,
     expected_amt: float,
 ) -> None:
-    """B19: 逐字段核验官方历史回执（业务号、资产、产品、金额与 Funding 钱包），拒绝伪终态假通过。"""
+    """B19: 逐字段核验官方历史回执（业务号、资产、产品、有限金额与 Funding 钱包），拒绝空字段/NaN 伪终态假通过。"""
     rec = st.get("record")
     if not isinstance(rec, dict):
         raise RuntimeError(f"{op_type} 历史终态缺少 record 明细: {st}")
     id_key = "purchaseId" if op_type == "SUBSCRIBE" else "redeemId"
     wallet_key = "sourceAccount" if op_type == "SUBSCRIBE" else "destAccount"
     rec_id = str(rec.get(id_key, "") or "").strip()
-    if rec_id and rec_id != expected_biz_id:
-        raise RuntimeError(f"{op_type} 历史业务号不匹配: 期望 {expected_biz_id}, 实际 {rec_id}")
+    if (not rec_id) or rec_id != expected_biz_id:
+        raise RuntimeError(f"{op_type} 历史业务号缺失或不匹配: 期望 {expected_biz_id}, 实际 {rec_id!r}")
     rec_asset = str(rec.get("asset", "") or "").strip().upper()
     if rec_asset != expected_asset:
         raise RuntimeError(f"{op_type} 历史资产不匹配: 期望 {expected_asset}, 实际 {rec_asset!r} ({rec})")
     rec_pid = str(rec.get("productId") or rec.get("projectId") or "").strip()
-    if rec_pid and rec_pid != expected_pid:
-        raise RuntimeError(f"{op_type} 历史产品不匹配: 期望 {expected_pid}, 实际 {rec_pid!r} ({rec})")
-    try:
-        rec_amt = float(rec.get("amount", st.get("amount", 0.0)) or 0.0)
-    except Exception as exc:
-        raise RuntimeError(f"{op_type} 历史金额解析失败: {rec}") from exc
+    if (not rec_pid) or rec_pid != expected_pid:
+        raise RuntimeError(f"{op_type} 历史产品缺失或不匹配: 期望 {expected_pid}, 实际 {rec_pid!r} ({rec})")
+    rec_amt = _parse_finite_nonneg(rec.get("amount", st.get("amount")), f"{op_type}.amount", required=True)
     if abs(rec_amt - expected_amt) > 0.005:
         raise RuntimeError(f"{op_type} 历史金额不匹配: 期望 {expected_amt:.2f}, 实际 {rec_amt:.6f} ({rec})")
     rec_wallet = str(rec.get(wallet_key, "") or "").strip().upper()
     if rec_wallet not in ("FUNDING", "FUND"):
         raise RuntimeError(f"{op_type} 历史钱包非 FUNDING: {wallet_key}={rec_wallet!r} ({rec})")
     if op_type == "SUBSCRIBE" and rec.get("amtFromSpot") is not None:
-        try:
-            if float(rec.get("amtFromSpot") or 0.0) > 1e-8:
-                raise RuntimeError(f"申购意外动用 Spot 资金: amtFromSpot={rec.get('amtFromSpot')} ({rec})")
-        except ValueError as exc:
-            raise RuntimeError(f"amtFromSpot 字段异常: {rec}") from exc
+        spot_amt = _parse_finite_nonneg(rec.get("amtFromSpot"), "SUBSCRIBE.amtFromSpot")
+        if spot_amt > 1e-8:
+            raise RuntimeError(f"申购意外动用 Spot 资金: amtFromSpot={rec.get('amtFromSpot')} ({rec})")
 
 
 def _fetch_flow_ids_strict(ex: BinanceEquitySpotAdapter, start_time_ms: int) -> Set[str]:
@@ -242,8 +252,11 @@ def run_micro_verification(
             f"Simple Earn 申购未成功（unknown_outcome={sub_res.get('unknown_outcome')}；若为 True 严禁盲目重试，请先查 subscriptionRecord 与 Funding/Earn 余额）: {sub_res}"
         )
     purchase_id = str(sub_res["purchase_id"])
+    redeem_id = ""
+    phase = "申购终态与双侧核验"
     print(f"[4/6] 申购已受理: purchaseId={purchase_id}, amount={amt:.2f} {a}，正在核验官方终态 SUCCESS 与双侧变动...")
 
+    # B20: 申购受理后的全部阶段（含赎回预检/发起/终态核验/外部流水检查）均纳入统一中断恢复指引
     try:
         sub_ok = False
         sub_deadline = time.monotonic() + w_sec
@@ -260,7 +273,8 @@ def run_micro_verification(
             )
         _verify_history_record_strict("SUBSCRIBE", sub_st, purchase_id, a, pid, amt)
         mid_w = _snapshot_wallet_usdc(ex)
-        mid_earn = ex.get_simple_earn_flexible_balance(a, product_id=pid)
+        mid_earn = _parse_finite_nonneg(ex.get_simple_earn_flexible_balance(a, product_id=pid), "mid_earn", required=True)
+        mid_unsettled = _snapshot_unsettled_usdc(ex)
         earn_delta = mid_earn - before_earn
         funding_delta = mid_w["funding_free"] - before_w["funding_free"]
         if abs(earn_delta - amt) > 0.005 or abs(funding_delta + amt) > 0.005:
@@ -268,40 +282,39 @@ def run_micro_verification(
                 f"申购后双侧变动异常: 期望 ΔEarn=+{amt:.2f} / ΔFunding=-{amt:.2f}, "
                 f"实际 ΔEarn={earn_delta:+.6f} / ΔFunding={funding_delta:+.6f}"
             )
-        if abs(mid_w["funding_locked"] - before_w["funding_locked"]) > 0.005 or abs(mid_w["funding_freeze"] - before_w["funding_freeze"]) > 0.005:
-            raise RuntimeError(f"申购后 Funding locked/freeze 出现异常变化: before={before_w}, mid={mid_w}")
-        print(f"      申购终态 SUCCESS 及双侧核验通过: ΔEarn={earn_delta:+.6f}, ΔFunding={funding_delta:+.6f} {a}")
-    except Exception as exc:
-        raise RuntimeError(
-            f"[中断恢复指引] 申购已受理 purchaseId={purchase_id} (金额 {amt:.2f} {a}, 阶段=申购核验)，"
-            f"请先查询 subscriptionRecord 与 Simple Earn/Funding 余额再决定处置（切勿盲目重复申购或赎回）: {exc}"
-        ) from exc
-
-    # 5. 严格按额赎回 Simple Earn -> Funding（B20: wait_sec=0 受理后立刻打印 redeemId，再在脚本内轮询并逐字段核验）
-    red_res = ex.redeem_simple_earn_flexible(
-        Decimal(f"{amt:.2f}"),
-        asset=a,
-        product_id=pid,
-        redeem_all=False,
-        allow_redeem_all=False,
-        wait_sec=0.0,
-    )
-    if not red_res.get("success"):
-        if red_res.get("unknown_outcome"):
+        if any(
+            abs(mid_w[k] - before_w[k]) > 0.005
+            for k in ("funding_locked", "funding_freeze", "spot_free", "spot_locked", "spot_freeze")
+        ) or abs(mid_unsettled - before_unsettled) > 0.005:
             raise RuntimeError(
-                f"[中断恢复指引] 定额赎回结果未知 (purchaseId={purchase_id}, 金额 {amt:.2f} {a})！"
-                f"严禁手工补发赎回，请先查询 redemptionRecord 与 Funding/Earn 余额确认是否已执行: {red_res}"
+                f"申购后非目标字段(locked/freeze/spot/unsettled)出现异常变化: before={before_w}/{before_unsettled}, mid={mid_w}/{mid_unsettled}"
             )
-        raise RuntimeError(
-            f"[中断恢复指引] 定额赎回明确被拒 (purchaseId={purchase_id}, 预计 {amt:.2f} {a} 仍在活期中)，"
-            f"请先核查 redemptionRecord 与活期余额后再人工处置: {red_res}"
-        )
-    redeem_id = str(red_res["redeem_id"])
-    if red_res.get("redeem_all") is not False:
-        raise RuntimeError(f"安全红线异常：redeem_all 必须为 False，实际返回 {red_res}")
-    print(f"[5/6] 定额赎回已受理: redeemId={redeem_id}, amount={amt:.2f} {a}，正在核验官方终态 PAID 与双侧回归...")
+        print(f"      申购终态 SUCCESS 及双侧核验通过: ΔEarn={earn_delta:+.6f}, ΔFunding={funding_delta:+.6f} {a}")
 
-    try:
+        # 5. 严格按额赎回 Simple Earn -> Funding（B20: wait_sec=0 受理后立刻打印 redeemId，再在脚本内轮询并逐字段核验）
+        phase = "发起定额赎回"
+        red_res = ex.redeem_simple_earn_flexible(
+            Decimal(f"{amt:.2f}"),
+            asset=a,
+            product_id=pid,
+            redeem_all=False,
+            allow_redeem_all=False,
+            wait_sec=0.0,
+        )
+        if not red_res.get("success"):
+            if red_res.get("unknown_outcome"):
+                raise RuntimeError(
+                    f"定额赎回结果未知（严禁手工补发赎回，请先查询 redemptionRecord 与 Funding/Earn 余额确认是否已执行）: {red_res}"
+                )
+            raise RuntimeError(
+                f"定额赎回明确被拒（预计 {amt:.2f} {a} 仍在活期中，请先核查 redemptionRecord 与活期余额后再处置）: {red_res}"
+            )
+        redeem_id = str(red_res["redeem_id"])
+        if red_res.get("redeem_all") is not False:
+            raise RuntimeError(f"安全红线异常：redeem_all 必须为 False，实际返回 {red_res}")
+        print(f"[5/6] 定额赎回已受理: redeemId={redeem_id}, amount={amt:.2f} {a}，正在核验官方终态 PAID 与双侧回归...")
+
+        phase = "赎回终态与全字段回归核验"
         red_ok = False
         red_deadline = time.monotonic() + w_sec
         red_st: Dict[str, Any] = {}
@@ -318,7 +331,7 @@ def run_micro_verification(
         _verify_history_record_strict("REDEEM", red_st, redeem_id, a, pid, amt)
 
         after_w = _snapshot_wallet_usdc(ex)
-        after_earn = ex.get_simple_earn_flexible_balance(a, product_id=pid)
+        after_earn = _parse_finite_nonneg(ex.get_simple_earn_flexible_balance(a, product_id=pid), "after_earn", required=True)
         after_unsettled = _snapshot_unsettled_usdc(ex)
         diff_free = abs(after_w["funding_free"] - before_w["funding_free"])
         diff_locked = abs(after_w["funding_locked"] - before_w["funding_locked"])
@@ -338,22 +351,28 @@ def run_micro_verification(
                 f"全字段余额精确回归未达标(容差 0.005): ΔFree={diff_free:.6f}, ΔLocked={diff_locked:.6f}, "
                 f"ΔFreeze={diff_freeze:.6f}, ΔSpot={diff_spot:.6f}, ΔEarn={diff_earn:.6f}, ΔUnsettled={diff_unsettled:.6f}"
             )
-    except Exception as exc:
-        raise RuntimeError(
-            f"[中断恢复指引] 赎回已受理 redeemId={redeem_id} (purchaseId={purchase_id}, 金额 {amt:.2f} {a})，"
-            f"严禁盲目补发赎回！请先查询 redemptionRecord 与 Funding/Earn 余额核实状态: {exc}"
-        ) from exc
 
-    # 6. 外部资金流水严格零污染核验（即时 + 可选延迟复查）
-    after_flow_ids = _fetch_flow_ids_strict(ex, start_time_ms=start_ms - 3600 * 1000)
-    new_flow_ids = sorted(after_flow_ids - before_flow_ids)
-    if recheck_delay_sec > 0.0 and not new_flow_ids:
-        time.sleep(min(float(recheck_delay_sec), 10.0))
-        after_flow_ids2 = _fetch_flow_ids_strict(ex, start_time_ms=start_ms - 3600 * 1000)
-        new_flow_ids = sorted(after_flow_ids2 - before_flow_ids)
-    print(f"[6/6] 外部资金流水污染检查: 新增外部流水 ID={len(new_flow_ids)} 条 (期望 0)")
-    if new_flow_ids:
-        raise RuntimeError(f"检测到测试期间出现新增外部流水 ID（请人工核对是否为并发划转或 Simple Earn 衍生流水）: {new_flow_ids}")
+        # 6. 外部资金流水严格零污染核验（即时 + 可选延迟复查）
+        phase = "外部资金流水零污染核验"
+        after_flow_ids = _fetch_flow_ids_strict(ex, start_time_ms=start_ms - 3600 * 1000)
+        new_flow_ids = sorted(after_flow_ids - before_flow_ids)
+        if recheck_delay_sec > 0.0 and not new_flow_ids:
+            time.sleep(min(float(recheck_delay_sec), 10.0))
+            after_flow_ids2 = _fetch_flow_ids_strict(ex, start_time_ms=start_ms - 3600 * 1000)
+            new_flow_ids = sorted(after_flow_ids2 - before_flow_ids)
+        print(f"[6/6] 外部资金流水污染检查: 新增外部流水 ID={len(new_flow_ids)} 条 (期望 0)")
+        if new_flow_ids:
+            raise RuntimeError(f"检测到测试期间出现新增外部流水 ID（请人工核对是否为并发划转或 Simple Earn 衍生流水）: {new_flow_ids}")
+    except BaseException as exc:
+        if isinstance(exc, KeyboardInterrupt):
+            raise RuntimeError(
+                f"[中断恢复指引] 人工中断(phase={phase}, purchaseId={purchase_id}, redeemId={redeem_id or '未生成'}, 金额 {amt:.2f} {a})！"
+                f"严禁盲目重试，请先查询 subscriptionRecord / redemptionRecord 与 Funding/Earn 余额确认状态"
+            ) from exc
+        raise RuntimeError(
+            f"[中断恢复指引] 阶段={phase}, purchaseId={purchase_id}, redeemId={redeem_id or '未生成'}, 金额 {amt:.2f} {a}，"
+            f"请先查询 subscriptionRecord / redemptionRecord 与 Funding/Earn 余额再决定处置（切勿盲目重试）: {exc}"
+        ) from exc
 
     print("✅ Simple Earn 活期 USDC 严格按额微额闭环 6/6 全部通关（SUCCESS+PAID 逐字段核验、全钱包精确回归、零外部流水污染）！")
     return {

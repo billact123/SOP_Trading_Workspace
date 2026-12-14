@@ -14,7 +14,7 @@ import uuid
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_UP
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Union
 
 import requests
 
@@ -106,6 +106,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         self._yield_err_backoff_sec: float = 120.0
         self._last_yield_fetch_ts: float = 0.0
         self._last_yield_since_ms: Optional[int] = None
+        self._last_yield_covered_end_ms: int = 0
         self._cached_yield_rows: List[Dict] = []
         self._last_yield_err_ts: float = 0.0
         self._last_yield_err_msg: str = ""
@@ -343,6 +344,15 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         for attempt in range(1, max_loop + 1):
             try:
                 resp = self.session.request(method, url, timeout=req_timeout)
+                if resp.status_code >= 500:
+                    # B04: 5xx 属于不确定结果，绝不能按 -1021 重试（防止 POST 502 + body -1021 双发）
+                    try:
+                        data_5xx: Any = resp.json() if (resp.text and resp.text.strip()) else {}
+                    except Exception:
+                        data_5xx = {}
+                    code_5xx = int(data_5xx.get("code", resp.status_code)) if isinstance(data_5xx, dict) else resp.status_code
+                    msg_5xx = str(data_5xx.get("msg", resp.text[:200])) if isinstance(data_5xx, dict) else resp.text[:200]
+                    raise BinanceAPIError(code_5xx, msg_5xx, http_status=resp.status_code)
                 if not resp.text or not resp.text.strip():
                     data: Any = {}
                 else:
@@ -440,9 +450,18 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         return False
 
     @staticmethod
-    def _parse_finite_float(val: Any, field: str, allow_negative: bool = False) -> float:
+    def _parse_finite_float(
+        val: Any,
+        field: str,
+        allow_negative: bool = False,
+        required: bool = False,
+    ) -> float:
+        if val is None or val == "":
+            if required:
+                raise RuntimeError(f"必填数值字段 {field} 缺失或为空: {val!r}")
+            return 0.0
         try:
-            f = float(val if (val is not None and val != "") else 0.0)
+            f = float(val)
         except Exception as exc:
             raise RuntimeError(f"字段 {field} 无法解析为数值: {val!r}") from exc
         if (not math.isfinite(f)) or ((not allow_negative) and f < 0.0):
@@ -465,8 +484,8 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 for x in data:
                     if not isinstance(x, dict):
                         raise RuntimeError(f"钱包 {wallet_tag} 包含非字典行: {x!r}")
-                    # B07: 严格校验数值字段有限非负
-                    self._parse_finite_float(x.get("free", 0.0), f"{wallet_tag}.free")
+                    # B07: 严格校验数值字段有限非负（free 为必填，缺失不可静默按 0 处理）
+                    self._parse_finite_float(x.get("free"), f"{wallet_tag}.free", required=True)
                     self._parse_finite_float(x.get("locked", 0.0), f"{wallet_tag}.locked")
                     self._parse_finite_float(x.get("freeze", 0.0), f"{wallet_tag}.freeze")
                     item = dict(x)
@@ -576,7 +595,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                     raise RuntimeError(f"Simple Earn 持仓包含非字典行: {r!r}")
                 asset = str(r.get("asset", "")).upper()
                 pid = str(r.get("productId", "")).strip()
-                amt_v = self._parse_finite_float(r.get("totalAmount", 0.0), "simple_earn.totalAmount")
+                amt_v = self._parse_finite_float(r.get("totalAmount"), "simple_earn.totalAmount", required=True)
                 page_sig.append((asset, pid, f"{amt_v:.8f}"))
                 if asset in self.USD_CASH_ASSETS:
                     earn_total += amt_v
@@ -608,10 +627,10 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         try:
             earn_total = self._query_simple_earn_flexible_cash_once()
             prev_earn = self._last_simple_earn_cash
-            # B07: 若前值较大 (>1U) 且当前突降超 50%（含意外空列表 0.0），立即二次复核并校验钱包守恒
-            if prev_earn > 1.0 and earn_total < prev_earn * 0.50:
+            # B07: 降低突降复核阈值至 15%（严于 35% 熔断与 15% H1 降档），且严禁连续 3 次未解释蒸发后自动转信
+            if prev_earn > 1.0 and earn_total < prev_earn:
                 drop = prev_earn - earn_total
-                if drop > max(50.0, 0.25 * prev_earn):
+                if drop > max(50.0, 0.15 * prev_earn):
                     recheck = self._query_simple_earn_flexible_cash_once()
                     if abs(recheck - earn_total) > max(1.0, 0.01 * prev_earn):
                         logger.warning(
@@ -620,7 +639,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                         )
                         self.last_earn_query_degraded = True
                         return recheck, True
-                    # 校验 Funding+Spot 现金是否同步增加（正常赎回守恒直接放行，无故蒸发标记降级防误熔断）
+                    # 校验 Funding+Spot 现金是否同步增加（正常赎回守恒直接放行，无钱包对冲的蒸发始终标记 earn_degraded）
                     conserved_in_wallet = (
                         cur_wallet_cash is not None
                         and self._last_wallet_cash is not None
@@ -628,13 +647,12 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                     )
                     if not conserved_in_wallet:
                         self._earn_drop_confirm_streak += 1
-                        if self._earn_drop_confirm_streak < 3:
-                            logger.warning(
-                                "Simple Earn 活期余额无钱包对冲突降(%.2f -> %.2f, 连续第 %d/3 次)，暂标记 earn_degraded 冻结熔断",
-                                prev_earn, earn_total, self._earn_drop_confirm_streak,
-                            )
-                            self.last_earn_query_degraded = True
-                            return earn_total, True
+                        logger.warning(
+                            "Simple Earn 活期余额无钱包对冲突降(%.2f -> %.2f, 连续第 %d 次)，持续标记 earn_degraded 冻结峰值/熔断",
+                            prev_earn, earn_total, self._earn_drop_confirm_streak,
+                        )
+                        self.last_earn_query_degraded = True
+                        return earn_total, True
             self._earn_drop_confirm_streak = 0
             self._last_simple_earn_cash = earn_total
             self.last_earn_query_degraded = False
@@ -798,6 +816,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         asset: str = "USDC",
         product_id: Optional[str] = None,
         redeemable_only: bool = False,
+        timeout_override: Optional[float] = None,
     ) -> float:
         """完整分页查询同子账号 Simple Earn 活期余额（支持按 productId 过滤与扣除抵押占用）。"""
         if not self.api_key or not self.api_secret:
@@ -813,7 +832,12 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             params: Dict[str, Any] = {"asset": a, "current": page, "size": 100}
             if exp_pid:
                 params["productId"] = exp_pid
-            data = self._signed_request("GET", "/sapi/v1/simple-earn/flexible/position", params)
+            data = self._signed_request(
+                "GET",
+                "/sapi/v1/simple-earn/flexible/position",
+                params,
+                timeout_override=timeout_override,
+            )
             if isinstance(data, dict):
                 if "rows" not in data or not isinstance(data.get("rows"), list):
                     raise RuntimeError(f"Simple Earn 活期持仓响应异常: {data}")
@@ -832,7 +856,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                     raise RuntimeError(f"Simple Earn 活期持仓包含非字典行: {r!r}")
                 row_asset = str(r.get("asset", "")).upper()
                 row_pid = str(r.get("productId", "")).strip()
-                tot_amt = self._parse_finite_float(r.get("totalAmount", 0.0), "flexible.totalAmount")
+                tot_amt = self._parse_finite_float(r.get("totalAmount"), "flexible.totalAmount", required=True)
                 page_sig.append((row_asset, row_pid, f"{tot_amt:.8f}"))
                 if row_asset != a:
                     continue
@@ -901,6 +925,38 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         fetched = 0
         expected_total: Optional[int] = None
         hit_max_full_page = False
+        incomplete = False
+
+        def _row_matches_strict(rec: Dict[str, Any]) -> Tuple[bool, str]:
+            """B05: 无论是否有官方 ID，统一严校验 asset/productId/amount/wallet/time，杜绝空字段绕过。"""
+            r_asset = str(rec.get("asset", "") or "").strip().upper()
+            if r_asset != a:
+                return False, f"asset_mismatch({r_asset}!={a})"
+            r_pid = str(rec.get("productId") or rec.get("projectId") or "").strip()
+            if exp_pid and r_pid != exp_pid:
+                return False, f"product_mismatch({r_pid}!={exp_pid})"
+            raw_a = rec.get("amount")
+            if raw_a is None or str(raw_a).strip() == "":
+                return False, "missing_amount"
+            try:
+                r_amt_d = Decimal(str(raw_a).strip())
+            except Exception:
+                return False, f"invalid_amount({raw_a!r})"
+            if (not r_amt_d.is_finite()) or r_amt_d <= Decimal("0"):
+                return False, f"non_positive_amount({raw_a!r})"
+            if exp_amt_d is not None and abs(r_amt_d - exp_amt_d) > Decimal("0.005"):
+                return False, f"amount_mismatch({r_amt_d}!={exp_amt_d})"
+            if exp_w:
+                r_w = str(rec.get(wallet_key, "") or "").strip().upper()
+                if (not r_w) or (r_w not in (exp_w, "FUND", "FUNDING")):
+                    return False, f"wallet_mismatch({r_w!r})"
+            raw_t = rec.get("time")
+            if raw_t is None or str(raw_t).strip() == "":
+                return False, "missing_time"
+            r_ts = _parse_binance_ts_ms(raw_t, -1)
+            if r_ts < 0 or r_ts < since:
+                return False, f"time_before_since({r_ts}<{since})"
+            return True, ""
 
         for page in range(1, 21):
             params: Dict[str, Any] = {
@@ -937,6 +993,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             page_sig: List[Tuple[str, str, str]] = []
             for r in rows:
                 if not isinstance(r, dict):
+                    incomplete = True
                     continue
                 rid = str(r.get(id_key, "") or "").strip()
                 r_amt_raw = r.get("amount", "")
@@ -946,31 +1003,22 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 if bid:
                     if rid != bid:
                         continue
+                    ok_fields, bad_reason = _row_matches_strict(r)
+                    if not ok_fields:
+                        return {
+                            "status": "FIELD_MISMATCH",
+                            "terminal": False,
+                            "ok": False,
+                            "biz_id": bid,
+                            "reason": bad_reason,
+                            "record": r,
+                        }
                 else:
                     if rid and rid in excl:
                         continue
-                    r_asset = str(r.get("asset", "") or "").strip().upper()
-                    if r_asset and r_asset != a:
+                    ok_fields, _ = _row_matches_strict(r)
+                    if not ok_fields:
                         continue
-                    r_pid = str(r.get("productId") or r.get("projectId") or "").strip()
-                    if exp_pid and r_pid and r_pid != exp_pid:
-                        continue
-                    if exp_amt_d is not None:
-                        try:
-                            r_amt_d = Decimal(str(r_amt_raw).strip())
-                        except Exception:
-                            continue
-                        if abs(r_amt_d - exp_amt_d) > Decimal("0.005"):
-                            continue
-                    if exp_w:
-                        r_w = str(r.get(wallet_key, "") or "").strip().upper()
-                        if r_w and r_w not in (exp_w, "FUND", "FUNDING"):
-                            continue
-                    raw_t = r.get("time")
-                    if raw_t is not None and raw_t != "":
-                        r_ts = _parse_binance_ts_ms(raw_t, now_ms)
-                        if r_ts < since:
-                            continue
                 matches.append(r)
                 if bid:
                     break
@@ -989,10 +1037,19 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             if page == 20 and len(rows) >= 100:
                 hit_max_full_page = True
 
+        if expected_total is not None and fetched < expected_total:
+            incomplete = True
+        if hit_max_full_page and expected_total is None:
+            incomplete = True
+
         if not matches:
-            if hit_max_full_page and expected_total is None:
+            if incomplete:
                 return {"status": "UNKNOWN", "terminal": False, "ok": False, "incomplete": True}
             return {"status": "NOT_FOUND", "terminal": False, "ok": False}
+
+        # B25: 无 ID 兜底匹配若历史分页不完整/含畸形行，严禁当作唯一匹配放行
+        if (not bid) and incomplete:
+            return {"status": "UNKNOWN", "terminal": False, "ok": False, "incomplete": True}
 
         if (not bid) and len(matches) > 1:
             return {"status": "AMBIGUOUS", "terminal": False, "ok": False, "match_count": len(matches)}
@@ -1018,38 +1075,54 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         amount: Union[Decimal, float, str],
         asset: str = "USDC",
         product_id: Optional[str] = None,
+        skip_precheck: bool = False,
     ) -> Dict:
-        """从 Funding 资金钱包自动申购 Simple Earn 活期赚币（B04/B06/B18/B24: 新鲜预检、个人额度、sent 语义、5xx/-1006/-1007 未知态）。"""
+        """从 Funding 资金钱包自动申购 Simple Earn 活期赚币（B04/B06/B11/B18/B24: 新鲜预检、个人额度、sent 语义、5xx/-1006/-1007 未知态）。"""
         if not self.api_key or not self.api_secret:
             return {"success": False, "sent": False, "skipped": True, "reason": "no_credentials"}
         a = str(asset or "USDC").strip().upper()
         amt_d = self._quantize_money(amount, ROUND_DOWN)
         if amt_d < Decimal("0.01"):
             return {"success": False, "sent": False, "skipped": True, "reason": "amount_below_min", "amount": float(amt_d)}
-        info = self.get_simple_earn_product_info(a, product_id=product_id, force_refresh=True)
-        if not info:
-            return {"success": False, "sent": False, "skipped": True, "reason": "product_not_found", "asset": a}
-        if (
-            str(info.get("status", "")).upper() != "PURCHASING"
-            or (info.get("canPurchase") is not True)
-            or (info.get("isSoldOut") is not False)
-            or (info.get("canRedeem") is not True)
-        ):
-            return {"success": False, "sent": False, "skipped": True, "reason": "product_not_purchasable_or_redeemable", "product": info}
-        min_p = Decimal(str(info.get("minPurchaseAmount", "0.01") or "0.01"))
-        if amt_d < min_p:
-            return {"success": False, "sent": False, "skipped": True, "reason": f"amount_below_product_min({min_p})", "amount": float(amt_d)}
-        pid = str(info.get("productId", "")).strip()
-        left_quota = self.get_simple_earn_personal_left_quota(pid)
-        if amt_d > left_quota:
-            return {
-                "success": False,
-                "sent": False,
-                "skipped": True,
-                "reason": f"exceeds_personal_left_quota({left_quota})",
-                "amount": float(amt_d),
-                "product_id": pid,
-            }
+        if skip_precheck:
+            pid = str(product_id or "").strip()
+            if not pid:
+                raise ValueError("skip_precheck=True 时必须提供已校验的 product_id")
+        else:
+            try:
+                info = self.get_simple_earn_product_info(a, product_id=product_id, force_refresh=True)
+            except ValueError:
+                raise
+            except Exception as exc:
+                return {"success": False, "sent": False, "unknown_outcome": False, "skipped": True, "reason": f"precheck_error:{exc}"}
+            if not info:
+                return {"success": False, "sent": False, "skipped": True, "reason": "product_not_found", "asset": a}
+            if (
+                str(info.get("status", "")).upper() != "PURCHASING"
+                or (info.get("canPurchase") is not True)
+                or (info.get("isSoldOut") is not False)
+                or (info.get("canRedeem") is not True)
+            ):
+                return {"success": False, "sent": False, "skipped": True, "reason": "product_not_purchasable_or_redeemable", "product": info}
+            min_p = Decimal(str(info.get("minPurchaseAmount", "0.01") or "0.01"))
+            if amt_d < min_p:
+                return {"success": False, "sent": False, "skipped": True, "reason": f"amount_below_product_min({min_p})", "amount": float(amt_d)}
+            pid = str(info.get("productId", "")).strip()
+            try:
+                left_quota = self.get_simple_earn_personal_left_quota(pid)
+            except ValueError:
+                raise
+            except Exception as exc:
+                return {"success": False, "sent": False, "unknown_outcome": False, "skipped": True, "reason": f"quota_precheck_error:{exc}"}
+            if amt_d > left_quota:
+                return {
+                    "success": False,
+                    "sent": False,
+                    "skipped": True,
+                    "reason": f"exceeds_personal_left_quota({left_quota})",
+                    "amount": float(amt_d),
+                    "product_id": pid,
+                }
         try:
             res = self._signed_request(
                 "POST",
@@ -1092,8 +1165,10 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         redeem_all: bool = False,
         allow_redeem_all: bool = False,
         wait_sec: float = 6.0,
+        skip_precheck: bool = False,
+        baseline_earn_total: Optional[float] = None,
     ) -> Dict:
-        """从 Simple Earn 活期赚币严格按额赎回至 Funding（B03/B04/B06/B18/B24: 新鲜预检、sent 语义、5xx/-1006/-1007 未知态、PAID+双侧余额收敛）。"""
+        """从 Simple Earn 活期赚币严格按额赎回至 Funding（B03/B04/B06/B11/B18/B24: 新鲜预检、sent 语义、5xx/-1006/-1007 未知态、PAID+双侧余额收敛）。"""
         if not self.api_key or not self.api_secret:
             return {"success": False, "sent": False, "skipped": True, "reason": "no_credentials", "redeemed": 0.0}
         if not math.isfinite(float(wait_sec)):
@@ -1103,29 +1178,55 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             raise ValueError("严格按额模式禁止全额赎回 (allow_redeem_all=False)")
 
         a = str(asset or "USDC").strip().upper()
-        info = self.get_simple_earn_product_info(a, product_id=product_id, force_refresh=True)
-        if not info:
-            return {"success": False, "sent": False, "skipped": True, "reason": "product_not_found", "redeemed": 0.0}
-        if info.get("canRedeem") is not True:
-            return {"success": False, "sent": False, "skipped": True, "reason": "product_not_redeemable", "redeemed": 0.0}
-        pid = str(info.get("productId", "")).strip()
-
-        earn_bal = self.get_simple_earn_flexible_balance(a, product_id=pid, redeemable_only=True)
-        earn_bal_d = self._quantize_money(earn_bal, ROUND_DOWN)
-        if earn_bal_d < Decimal("0.01"):
-            return {"success": False, "sent": False, "skipped": True, "reason": "empty_earn_balance", "redeemed": 0.0}
-
-        if redeem_all and allow_redeem_all:
-            use_all = True
-            expected_d = earn_bal_d
+        before_earn_total: Optional[float] = baseline_earn_total
+        if skip_precheck:
+            pid = str(product_id or "").strip()
+            if not pid:
+                raise ValueError("skip_precheck=True 时必须提供已校验的 product_id")
+            if redeem_all and allow_redeem_all:
+                use_all = True
+                expected_d = self._quantize_money(amount, ROUND_UP)
+            else:
+                req_d = self._quantize_money(amount, ROUND_UP)
+                if req_d < Decimal("0.01"):
+                    return {"success": False, "sent": False, "skipped": True, "reason": "amount_below_min", "redeemed": 0.0}
+                use_all = False
+                expected_d = req_d
         else:
-            req_d = self._quantize_money(amount, ROUND_UP)
-            if req_d < Decimal("0.01"):
-                return {"success": False, "sent": False, "skipped": True, "reason": "amount_below_min", "redeemed": 0.0}
-            use_all = bool(allow_redeem_all) and (req_d >= earn_bal_d - Decimal("0.01"))
-            expected_d = earn_bal_d if use_all else min(req_d, earn_bal_d)
-            if (not use_all) and expected_d < Decimal("0.01"):
-                return {"success": False, "sent": False, "skipped": True, "reason": "amount_below_min", "redeemed": 0.0}
+            try:
+                info = self.get_simple_earn_product_info(a, product_id=product_id, force_refresh=True)
+            except ValueError:
+                raise
+            except Exception as exc:
+                return {"success": False, "sent": False, "unknown_outcome": False, "skipped": True, "reason": f"precheck_error:{exc}", "redeemed": 0.0}
+            if not info:
+                return {"success": False, "sent": False, "skipped": True, "reason": "product_not_found", "redeemed": 0.0}
+            if info.get("canRedeem") is not True:
+                return {"success": False, "sent": False, "skipped": True, "reason": "product_not_redeemable", "redeemed": 0.0}
+            pid = str(info.get("productId", "")).strip()
+            try:
+                earn_bal = self.get_simple_earn_flexible_balance(a, product_id=pid, redeemable_only=True)
+                if eff_wait > 0 and before_earn_total is None:
+                    before_earn_total = self.get_simple_earn_flexible_balance(a, product_id=pid, redeemable_only=False)
+            except ValueError:
+                raise
+            except Exception as exc:
+                return {"success": False, "sent": False, "unknown_outcome": False, "skipped": True, "reason": f"balance_precheck_error:{exc}", "redeemed": 0.0}
+            earn_bal_d = self._quantize_money(earn_bal, ROUND_DOWN)
+            if earn_bal_d < Decimal("0.01"):
+                return {"success": False, "sent": False, "skipped": True, "reason": "empty_earn_balance", "redeemed": 0.0}
+
+            if redeem_all and allow_redeem_all:
+                use_all = True
+                expected_d = earn_bal_d
+            else:
+                req_d = self._quantize_money(amount, ROUND_UP)
+                if req_d < Decimal("0.01"):
+                    return {"success": False, "sent": False, "skipped": True, "reason": "amount_below_min", "redeemed": 0.0}
+                use_all = bool(allow_redeem_all) and (req_d >= earn_bal_d - Decimal("0.01"))
+                expected_d = earn_bal_d if use_all else min(req_d, earn_bal_d)
+                if (not use_all) and expected_d < Decimal("0.01"):
+                    return {"success": False, "sent": False, "skipped": True, "reason": "amount_below_min", "redeemed": 0.0}
 
         start_ms = int(time.time() * 1000) + self._time_offset_ms
         before_free = self.get_funding_asset_free(a, timeout_override=min(5.0, eff_wait or 5.0)) if eff_wait > 0 else 0.0
@@ -1181,9 +1282,19 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                         rem2 = deadline - time.monotonic()
                         if rem2 > 0:
                             cur_free = self.get_funding_asset_free(a, timeout_override=max(0.5, min(5.0, rem2)))
-                            cur_earn = self.get_simple_earn_flexible_balance(a, product_id=pid, redeemable_only=False)
-                            funding_ok = cur_free >= before_free + actual_paid_amt - 0.01
-                            earn_ok = cur_earn <= float(earn_bal_d) - actual_paid_amt + max(0.05, actual_paid_amt * 0.001)
+                            cur_earn = self.get_simple_earn_flexible_balance(
+                                a,
+                                product_id=pid,
+                                redeemable_only=False,
+                                timeout_override=max(0.5, min(5.0, rem2)),
+                            )
+                            base_e = float(before_earn_total) if before_earn_total is not None else float(expected_d)
+                            delta_f = cur_free - before_free
+                            delta_e = cur_earn - base_e
+                            tol_f = max(0.02, actual_paid_amt * 0.001)
+                            tol_e = max(0.05, actual_paid_amt * 0.002)
+                            funding_ok = abs(delta_f - actual_paid_amt) <= tol_f
+                            earn_ok = abs(delta_e + actual_paid_amt) <= tol_e
                             if funding_ok and earn_ok:
                                 settled = True
                                 break
@@ -1278,8 +1389,13 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                     raise RuntimeError(f"unsettled-balance 包含非字典行: {ur!r}")
                 u_asset = str(ur.get("asset", "")).upper()
                 if u_asset in self.USD_CASH_ASSETS:
-                    raw_u = ur.get("unsettledBalance", ur.get("amount", ur.get("balance", 0.0)))
-                    amt = self._parse_finite_float(raw_u, "unsettled.amount")
+                    if "unsettledBalance" in ur:
+                        raw_u = ur.get("unsettledBalance")
+                    elif "amount" in ur:
+                        raw_u = ur.get("amount")
+                    else:
+                        raw_u = ur.get("balance")
+                    amt = self._parse_finite_float(raw_u, "unsettled.amount", required=True)
                     unsettled_cash_total += amt
                     total_cash += amt
         except Exception as exc:
@@ -1379,6 +1495,8 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                         continue
                     for r in rows:
                             if not isinstance(r, dict):
+                                self.last_flow_fetch_had_error = True
+                                logger.warning("子账号划转历史包含非字典行: %r", r)
                                 continue
                             asset = str(r.get("asset", "")).upper()
                             if asset not in usd_assets:
@@ -1420,6 +1538,8 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                     continue
                 for r in d_rows:
                         if not isinstance(r, dict):
+                            self.last_flow_fetch_had_error = True
+                            logger.warning("充值历史包含非字典行: %r", r)
                             continue
                         if "status" in r and r.get("status") is not None:
                             try:
@@ -1468,6 +1588,8 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                     continue
                 for r in w_rows:
                         if not isinstance(r, dict):
+                            self.last_flow_fetch_had_error = True
+                            logger.warning("提现历史包含非字典行: %r", r)
                             continue
                         if "status" in r and r.get("status") is not None:
                             try:
@@ -1653,8 +1775,13 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         self._last_yield_err_msg = ""
         self._last_yield_fetch_ts = time.monotonic()
         self._last_yield_since_ms = since
+        self._last_yield_covered_end_ms = now_ms
         self._cached_yield_rows = list(out)
         return out
+
+    def get_last_yield_covered_end_ms(self) -> int:
+        """B21: 返回最近一次真实远端拉取生息流水覆盖到的毫秒时间戳（命中 TTL 缓存不推进）。"""
+        return int(self._last_yield_covered_end_ms or 0)
 
     def get_open_orders(self, symbol: Optional[str] = None) -> List[Dict]:
         data = self._signed_request("GET", "/sapi/v1/equity/order/open-orders")
@@ -1884,11 +2011,13 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 total += float(r.get("free", 0.0) or 0.0) + float(r.get("locked", 0.0) or 0.0)
         return total
 
-    def _cancel_order(self, order_id: str) -> None:
+    def _cancel_order(self, order_id: str) -> bool:
         try:
             self._signed_request("POST", "/sapi/v1/equity/order/cancel", {"orderId": order_id})
+            return True
         except Exception as exc:
             logger.warning("撤单 %s 异常（可能已成交）: %s", order_id, exc)
+            return False
 
     @staticmethod
     def _is_tradable_rem(rem: float, price: float, spec: ContractSpec) -> bool:
@@ -1914,6 +2043,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         direction: int = 1,
         max_notional_budget: Optional[float] = None,
         max_cash_budget: Optional[float] = None,
+        pre_submit_check: Optional[Callable[[], bool]] = None,
     ) -> ExecutionResult:
         rth = is_nyse_rth_now()
         session = "RTH" if rth else "24H"
@@ -1968,6 +2098,9 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 rem = min(rem, max_q_cash)
             if rem < spec.min_qty or (rem * limit_px) < spec.min_notional:
                 break
+            if pre_submit_check is not None and not pre_submit_check():
+                logger.warning("下单前最终门禁检查未通过，中止买入 %s (tier=%d)", symbol, idx + 1)
+                break
             oid = self._place_equity_order(
                 symbol=symbol,
                 side="BUY",
@@ -1979,9 +2112,11 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             )
             last_oid = oid
             st, fq, apx = self._poll_order_detail(oid, timeout_sec=10.0)
-            if st != "FILLED":
+            st_final = str(st or "").upper()
+            if st_final != "FILLED":
                 self._cancel_order(oid)
-                _, fq, apx = self._poll_order_detail(oid, timeout_sec=2.0)
+                st_after, fq, apx = self._poll_order_detail(oid, timeout_sec=2.0)
+                st_final = str(st_after or "").upper()
             if fq <= 0 and pre_wallet_qty is not None:
                 cur_wq = self._get_funding_symbol_qty(symbol)
                 if cur_wq is not None:
@@ -1997,6 +2132,15 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 filled_total += fq
                 weighted_notional += fq * (apx if apx > 0 else limit_px)
             if filled_total >= target_qty * 0.99:
+                break
+            # B09: 严禁在一档订单未确认终态（如撤单超时仍为 NEW/PARTIALLY_FILLED/UNKNOWN）时继续补发二档
+            if st_final not in ("FILLED", "CANCELED", "REJECTED", "EXPIRED"):
+                logger.warning(
+                    "美股现货买入 %s 订单 %s 撤单后仍非确定终态(status=%s)，中止二档以防双单超预算",
+                    symbol,
+                    oid,
+                    st_final,
+                )
                 break
 
         if filled_total < spec.min_qty:

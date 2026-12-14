@@ -494,6 +494,35 @@ class StateDB:
     def is_paused(self) -> bool:
         return self.get_state("paused", "0") == "1"
 
+    def set_states_atomic(self, kv: Dict[str, str]) -> None:
+        """B03/B23: 在单事务 BEGIN IMMEDIATE 内原子写入多条 bot_state 键值，杜绝清意图与写冷却/版本号之间崩溃撕裂。"""
+        if not kv:
+            return
+        now_iso = _utc_now()
+        with self._lock:
+            conn = sqlite3.connect(str(self.db_path), timeout=15.0, isolation_level=None)
+            try:
+                conn.execute("PRAGMA journal_mode=WAL;")
+                conn.execute("BEGIN IMMEDIATE;")
+                for k, v in kv.items():
+                    conn.execute(
+                        """
+                        INSERT INTO bot_state(key, value, updated_at)
+                        VALUES (?, ?, ?)
+                        ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at
+                        """,
+                        (str(k), str(v), now_iso),
+                    )
+                conn.execute("COMMIT;")
+            except Exception:
+                try:
+                    conn.execute("ROLLBACK;")
+                except Exception:
+                    pass
+                raise
+            finally:
+                conn.close()
+
     def set_paused(self, paused: bool) -> None:
         self.set_state("paused", "1" if paused else "0")
 

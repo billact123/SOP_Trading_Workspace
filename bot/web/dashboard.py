@@ -84,10 +84,17 @@ def _read_db_overview(db_path: Path) -> Dict[str, Any]:
         except sqlite3.OperationalError:
             m_fund = []
         try:
-            m_yield = conn.execute(
-                "SELECT * FROM passive_yield WHERE yield_date LIKE ? AND COALESCE(note, '') NOT IN ('BASELINE_PRE_INIT', 'ARCHIVED_PREV_EPOCH')",
-                (f"{ym}%",),
-            ).fetchall()
+            y_cols = {r["name"] for r in conn.execute("PRAGMA table_info(passive_yield)").fetchall()}
+            if "matched_external_id" in y_cols:
+                m_yield = conn.execute(
+                    "SELECT * FROM passive_yield WHERE yield_date LIKE ? AND COALESCE(matched_external_id, '') = '' AND COALESCE(note, '') NOT IN ('BASELINE_PRE_INIT', 'ARCHIVED_PREV_EPOCH', 'RECONCILED_BY_OFFICIAL')",
+                    (f"{ym}%",),
+                ).fetchall()
+            else:
+                m_yield = conn.execute(
+                    "SELECT * FROM passive_yield WHERE yield_date LIKE ? AND COALESCE(note, '') NOT IN ('BASELINE_PRE_INIT', 'ARCHIVED_PREV_EPOCH', 'RECONCILED_BY_OFFICIAL')",
+                    (f"{ym}%",),
+                ).fetchall()
         except sqlite3.OperationalError:
             m_yield = []
         real_fills = [r for r in m_fills if "[估算]" not in str(r["note"] or "")]

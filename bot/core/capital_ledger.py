@@ -107,7 +107,6 @@ def sync_capital_and_nav(
         yield_sync_ran_ok = False
         yield_covered_start_ms = 0
         yield_covered_end_ms = 0
-        earn_in_flight = bool(str(db.get_state("simple_earn_pending_op_json", "") or "").strip())
         if mode != "paper":
             # 先拉外部流水再取净值快照，消除“余额先变、流水未到”导致的假亏损/假收益瞬时错位
             lookback_ms = 48 * 3600 * 1000
@@ -139,7 +138,7 @@ def sync_capital_and_nav(
                 pf_err = prefetched_yield[1]
                 if len(prefetched_yield) >= 4:
                     yield_covered_start_ms = int(prefetched_yield[2] or yield_since_ms)
-                    yield_covered_end_ms = int(prefetched_yield[3] or pre_now_ms)
+                    yield_covered_end_ms = int(prefetched_yield[3] or 0)
                 if pf_err is not None:
                     logger.warning("拉取闲置生息流水失败（仅影响生息分账，不影响主净值与熔断守护）: %s", pf_err)
                     raw_yield = []
@@ -155,7 +154,12 @@ def sync_capital_and_nav(
             elif sync_passive_yield and hasattr(broker, "get_passive_yield_records"):
                 try:
                     raw_yield = broker.get_passive_yield_records(start_time_ms=yield_since_ms) or []
-                    yield_covered_end_ms = _now_ms()
+                    cov_end = (
+                        int(broker.get_last_yield_covered_end_ms() or 0)
+                        if hasattr(broker, "get_last_yield_covered_end_ms")
+                        else 0
+                    )
+                    yield_covered_end_ms = cov_end if cov_end > 0 else _now_ms()
                     yield_sync_ran_ok = True
                     if db.get_state("yield_sync_degraded", "0") != "0":
                         db.set_state("yield_sync_degraded", "0")
@@ -167,12 +171,43 @@ def sync_capital_and_nav(
                     if not db.get_state("yield_sync_pending_since_ms", ""):
                         db.set_state("yield_sync_pending_since_ms", str(yield_since_ms))
 
-        acc = broker.get_account_snapshot()
+        # B03: 快照读取期间用持久单调 epoch 校验 Simple Earn 是否并发发生状态切换，防跨钱包撕裂读
+        def _read_earn_epoch_and_flight() -> Tuple[str, bool]:
+            ep = str(db.get_state("simple_earn_op_epoch", "0") or "0")
+            infl = bool(str(db.get_state("simple_earn_pending_op_json", "") or "").strip())
+            return ep, infl
+
+        acc = None
+        earn_in_flight = False
+        earn_epoch_snapshot = "0"
+        earn_torn_read = False
+        for _attempt in range(3):
+            ep_before, infl_before = _read_earn_epoch_and_flight()
+            acc = broker.get_account_snapshot()
+            ep_after, infl_after = _read_earn_epoch_and_flight()
+            earn_epoch_snapshot = ep_after
+            earn_in_flight = bool(infl_before or infl_after)
+            if ep_after != ep_before:
+                if (not infl_after) and _attempt < 2:
+                    logger.info(
+                        "检测到 Simple Earn 在快照读取期间发生状态切换(epoch %s->%s)，丢弃撕裂快照并重读",
+                        ep_before,
+                        ep_after,
+                    )
+                    continue
+                earn_torn_read = True
+                break
+            earn_torn_read = False
+            break
         cur_eq = float(acc.total_margin_balance)
         valuation_fallback = bool(getattr(acc, "valuation_fallback", False))
         earn_degraded = bool(getattr(acc, "earn_degraded", False))
         unsettled_degraded = bool(getattr(acc, "unsettled_degraded", False))
-        snapshot_untrusted = bool(valuation_fallback or earn_degraded or unsettled_degraded or earn_in_flight)
+        snapshot_untrusted = bool(
+            valuation_fallback or earn_degraded or unsettled_degraded or earn_in_flight or earn_torn_read
+        )
+        # B15: 实盘流水降级时同样禁止份额化残缺流水、覆盖基线状态或放行新风险
+        ledger_untrusted = bool(snapshot_untrusted or (mode != "paper" and flow_sync_degraded))
         now_ms = _now_ms()
 
         if mode != "paper":
@@ -267,8 +302,8 @@ def sync_capital_and_nav(
         fresh_flows: List[Dict[str, Any]] = []
 
         if mode != "paper":
-            # 1) 过滤、基线归档与手工一对一绑定（若当前快照不可信或在途，延后外部流水份额化，防止用错位 NAV 折算份额）
-            for f in ([] if snapshot_untrusted else raw_flows):
+            # 1) 过滤、基线归档与手工一对一绑定（B15: 若当前快照不可信或在途或流水降级，延后外部流水份额化，防止残缺流水/错位 NAV 折算份额）
+            for f in ([] if ledger_untrusted else raw_flows):
                 ext_id = str(f.get("external_id", ""))
                 amt_f = float(f.get("amount_usdt", 0.0) or 0.0)
                 if not ext_id or abs(amt_f) <= 1e-8 or db.has_capital_flow(ext_id):
@@ -314,14 +349,15 @@ def sync_capital_and_nav(
                     continue
                 fresh_flows.append(f)
 
-            # B14: 当快照与流水均恢复可信时，统一在同一可信基线核销此前挂起的手工出入金登记
+            # B14: 当快照与流水均恢复可信时，统一在同一可信基线核销此前挂起的手工出入金登记（同时做库内与同批内存 1-to-1 去重）
             clear_pending_manual_flows = False
-            if (not snapshot_untrusted) and (not flow_sync_degraded):
+            if not ledger_untrusted:
                 raw_pmf = str(db.get_state("pending_manual_flows_json", "") or "").strip()
                 if raw_pmf:
                     try:
                         pmf_list = json.loads(raw_pmf)
                         if isinstance(pmf_list, list):
+                            matched_batch_indices: set[int] = set()
                             for pmf in pmf_list:
                                 if not isinstance(pmf, dict):
                                     continue
@@ -332,6 +368,32 @@ def sync_capital_and_nav(
                                     continue
                                 p_dir = "DEPOSIT" if p_amt > 0 else "WITHDRAW"
                                 if hasattr(db, "find_similar_official_flow") and db.find_similar_official_flow(p_dir, p_amt, p_ts, window_sec=48 * 3600) is not None:
+                                    continue
+                                matched_in_batch = False
+                                for idx_f, bf in enumerate(fresh_flows):
+                                    if idx_f in matched_batch_indices:
+                                        continue
+                                    if str(bf.get("source", "") or "") == "MANUAL":
+                                        continue
+                                    bf_amt = float(bf.get("amount_usdt", 0.0) or 0.0)
+                                    bf_dir = "DEPOSIT" if bf_amt > 0 else "WITHDRAW"
+                                    bf_ts = int(bf.get("ts_ms") or now_ms)
+                                    if (
+                                        bf_dir == p_dir
+                                        and abs(bf_amt - p_amt) <= max(1.0, abs(p_amt) * 0.01)
+                                        and abs(bf_ts - p_ts) <= 48 * 3600 * 1000
+                                    ):
+                                        matched_batch_indices.add(idx_f)
+                                        matched_in_batch = True
+                                        logger.info(
+                                            "挂起手工流水(%s %+.2fU)与同批官方流水(%s %+.2fU)命中去重，跳过重复份额化",
+                                            p_eid,
+                                            p_amt,
+                                            bf.get("external_id", ""),
+                                            bf_amt,
+                                        )
+                                        break
+                                if matched_in_batch:
                                     continue
                                 fresh_flows.append(
                                     {
@@ -504,7 +566,10 @@ def sync_capital_and_nav(
                     if not db.get_state("yield_sync_pending_since_ms", ""):
                         db.set_state("yield_sync_pending_since_ms", str(yield_covered_start_ms or pre_now_ms))
             if yield_sync_ran_ok and (not yield_sync_degraded):
-                db.set_state("last_yield_sync_ms", str(yield_covered_end_ms or now_ms))
+                if yield_covered_end_ms > 0:
+                    prev_y_ms = int(db.get_state("last_yield_sync_ms", "0") or 0)
+                    if yield_covered_end_ms > prev_y_ms:
+                        db.set_state("last_yield_sync_ms", str(yield_covered_end_ms))
                 if db.get_state("yield_sync_pending_since_ms", ""):
                     db.set_state("yield_sync_pending_since_ms", "")
 
@@ -604,8 +669,23 @@ def sync_capital_and_nav(
         if mode != "paper" and locals().get("clear_pending_manual_flows", False):
             nav_extra["pending_manual_flows_json"] = ""
 
-        # B15: 快照不可信（在途/降级/休市回退）时，绝不覆盖最后可信基线（last_equity / nav_last_unit / peak_nav / shares）
-        if (not snapshot_untrusted) or (not was_initialized):
+        # B03: 落盘前二次校验 Simple Earn epoch，若计算期间发生并发状态切换则撤销落盘并标为不可信
+        ep_commit, infl_commit = _read_earn_epoch_and_flight()
+        if ep_commit != earn_epoch_snapshot or infl_commit:
+            earn_in_flight = bool(earn_in_flight or infl_commit)
+            snapshot_untrusted = True
+            ledger_untrusted = True
+            tripped = False
+            allow_new_risk = False
+            logger.warning(
+                "净值落盘前检测到 Simple Earn 状态并发切换(epoch %s->%s, in_flight=%s)，跳过本轮落盘",
+                earn_epoch_snapshot,
+                ep_commit,
+                infl_commit,
+            )
+
+        # B15: 快照或实盘流水不可信（在途/降级/休市回退）时，绝不覆盖最后可信基线（last_equity / nav_last_unit / peak_nav / shares）
+        if (not ledger_untrusted) or (not was_initialized):
             if hasattr(db, "save_nav_state_atomic"):
                 committed = db.save_nav_state_atomic(
                     shares=shares,
