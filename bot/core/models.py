@@ -65,6 +65,7 @@ class AccountSnapshot:
     unsettled_degraded: bool = False
     funding_asset_free_complete: bool = False
     unsettled_cash_total: float = 0.0
+    earn_drop_suspicious: bool = False
 
 
 @dataclass
@@ -179,6 +180,10 @@ class ExecutionResult:
     emergency_flattened: bool = False
     is_partial: bool = False
     requested_qty: float = 0.0
+    order_status: str = ""
+    unresolved_qty: float = 0.0
+    unresolved_notional: float = 0.0
+    client_order_id: str = ""
 
 
 @dataclass

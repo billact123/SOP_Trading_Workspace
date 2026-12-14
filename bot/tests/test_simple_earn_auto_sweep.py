@@ -49,6 +49,9 @@ class DummyNotifier:
     def clear_inline_buttons(self, msg_id: int) -> None:
         return None
 
+    def send_flatten_confirmation(self, token: str, summary_lines: List[str]) -> None:
+        self.messages.append(f"FLATTEN_CONFIRM:{token}\n" + "\n".join(summary_lines))
+
 
 class FakeEquityEarnBroker(BrokerAdapter):
     """可控的美股现货 + Simple Earn 对抗式模拟器（支持延迟到账、卫星真实市值估值、多币种 Funding 与慢轮询）。"""
@@ -1376,3 +1379,463 @@ def test_r3_p1_p2_b04_b05_b06_b10_b12_b15_b16_b19_b20_b21_b22_b23_b25(tmp_path: 
     assert "BIZ_ATOMIC" in eng_cas._get_consumed_earn_biz_ids()
     assert int(eng_cas.db.get_state("simple_earn_reverse_cooldown_until_ms", "0") or 0) > 0
     assert int(eng_cas.db.get_state("simple_earn_op_epoch", "0") or 0) > ep_before
+
+
+# ==============================================================================
+# 四审八项 P0 独立对抗式回归测试（B01 / B03 / B07 / B08 / B09 / B11 / B14 / B15）
+# ==============================================================================
+
+
+def test_r4_p0_b01_late_flow_degrade_before_final_submit_blocks_buy(tmp_path: Path, monkeypatch) -> None:
+    """R4 P0-B01: 适配器最后读价期间并发同步写入 flow_sync_degraded=1 时，最终门禁必须拦截买单（0 笔提交）。"""
+    monkeypatch.setattr("bot.runner.is_us_settlement_blackout_now", lambda: False)
+    br = FakeEquityEarnBroker(funding_cash=5000.0, earn_cash=0.0)
+    adp = BinanceEquitySpotAdapter(universe=[], api_key="k", api_secret="s")
+    placed: List[tuple] = []
+    adp._get_funding_symbol_qty = lambda sym: 0.0  # type: ignore[method-assign]
+    adp._cancel_order = lambda oid: False  # type: ignore[method-assign]
+    adp._place_equity_order = lambda **kw: (placed.append((kw["symbol"], kw["qty"], kw["price"])), "O1")[1]  # type: ignore[method-assign]
+    adp._poll_order_detail = lambda oid, timeout_sec=10.0: ("FILLED", 1.0, 500.0)  # type: ignore[method-assign]
+    br.open_position_with_protection = adp.open_position_with_protection  # type: ignore[method-assign]
+
+    eng, db, _ = _make_engine(tmp_path / "r4_b01", br, mode="live", earn_enabled=False, capital_cap_usdt=1000.0)
+    db.ensure_nav_initialized(5000.0, now_ms=1000)
+    db.set_state("last_macro_json", json.dumps({"regime": 2}))
+
+    def degrading_quote(sym: str):
+        def broken_flows(*a, **kw):
+            br.last_flow_fetch_had_error = True
+            return []
+        br.get_capital_flows = broken_flows  # type: ignore[method-assign]
+        st = eng._sync_nav_status(notify_flows=False, sync_passive_yield=False)
+        assert st.flow_sync_degraded is True
+        assert db.get_state("flow_sync_degraded") == "1"
+        return (500.0, 500.0)
+
+    adp.get_book_ticker = degrading_quote  # type: ignore[method-assign]
+    eng.run_market_open(exec_date_override="2026-12-14")
+    assert placed == []
+    assert db.get_open_positions() == {}
+
+
+def test_r4_p0_b03_stale_after_finalize_and_wallet_first_no_permanent_freeze(tmp_path: Path, monkeypatch) -> None:
+    """R4 P0-B03: 申购结案后单侧旧钱包读绝不拉高 peak_nav 误熔断；赎回在途先见钱包到账后结案，恢复后 4 次真实快照均应可信。"""
+    monkeypatch.setattr("bot.runner.is_us_settlement_blackout_now", lambda: False)
+    now_ms = int(time.time() * 1000)
+    info = {
+        "productId": "USDC001", "asset": "USDC", "canRedeem": True,
+        "canPurchase": True, "isSoldOut": False, "status": "PURCHASING", "minPurchaseAmount": "0.01",
+    }
+
+    # 1) B03a: 申购 4980 结案 (20 / 4980) 后，下轮 Funding 暂返旧 5000 (合成 9980)，绝不写 1.996 假峰值
+    adp1 = BinanceEquitySpotAdapter(universe=[], api_key="k", api_secret="s")
+    adp1.get_simple_earn_product_info = lambda *a, **kw: info  # type: ignore[method-assign]
+    adp1.get_simple_earn_personal_left_quota = lambda pid: Decimal("10000")  # type: ignore[method-assign]
+    wallet = [5000.0, 0.0]
+    stale = {"on": False}
+
+    def wire1(m, path, p=None, **kw):
+        if path.endswith("get-funding-asset"):
+            return [{"asset": "USDC", "free": str(5000.0 if stale["on"] else wallet[0])}]
+        if path.endswith("/position"):
+            return {"rows": [{**info, "totalAmount": str(wallet[1])}], "total": 1}
+        if path.endswith("/subscribe"):
+            paid = float(p["amount"])
+            wallet[0] -= paid
+            wallet[1] += paid
+            return {"success": True, "purchaseId": 21}
+        if path.endswith("subscriptionRecord"):
+            return {"rows": [{"amount": "4980", "status": "SUCCESS", "asset": "USDC", "productId": "USDC001", "sourceAccount": "FUNDING", "purchaseId": 21, "time": now_ms}], "total": 1}
+        return []
+
+    adp1._signed_request = wire1  # type: ignore[method-assign]
+    eng1, db1, _ = _make_engine(tmp_path / "r4_b03a", adp1, mode="live", earn_enabled=True, capital_cap_usdt=0.0)
+    db1.ensure_nav_initialized(5000.0, now_ms=1000)
+    sub_res = eng1._sweep_idle_cash_to_simple_earn("test")
+    assert sub_res is not None and eng1._get_pending_earn_op() is None
+    stale["on"] = True
+    st_stale = eng1._sync_nav_status(notify_flows=False, sync_passive_yield=False)
+    assert st_stale.snapshot_untrusted is True
+    assert db1.get_nav_state()["peak_nav"] == pytest.approx(1.0, abs=1e-6)
+    stale["on"] = False
+    wd1 = eng1.run_watchdog(skip_yield_sync=True)
+    assert wd1["tripped"] is False
+    assert wd1["dd_pct"] == pytest.approx(0.0, abs=1e-4)
+    assert db1.get_state("breaker_latched", "0") != "1"
+
+    # 2) B03b (2.4 到账仍冻结): 赎回 4000 在途时先读到 Funding=4020/Earn=4980，结案后 4 次 (4020/980) 必须全为可信
+    adp2 = BinanceEquitySpotAdapter(universe=[], api_key="k", api_secret="s")
+    state2 = {"f": 20.0, "e": 4980.0}
+
+    def wire2(m, path, p=None, **kw):
+        if path.endswith("get-funding-asset"):
+            return [{"asset": "USDC", "free": str(state2["f"])}]
+        if path.endswith("/position"):
+            return {"rows": [{**info, "totalAmount": str(state2["e"])}], "total": 1}
+        return []
+
+    adp2._signed_request = wire2  # type: ignore[method-assign]
+    eng2, db2, _ = _make_engine(tmp_path / "r4_b03b", adp2, mode="live", earn_enabled=True, capital_cap_usdt=1000.0)
+    db2.ensure_nav_initialized(5000.0, now_ms=1000)
+    st0 = eng2._sync_nav_status(notify_flows=False, sync_passive_yield=False)
+    assert st0.snapshot_untrusted is False
+    eng2._set_pending_earn_op({
+        "op_id": "op_b03b", "op_type": "REDEEM", "asset": "USDC", "product_id": "USDC001",
+        "amount": 4000.0, "amount_str": "4000.00", "status": "HIST_DONE_WAIT_BALANCE",
+        "biz_id": "R1", "created_ms": now_ms, "baseline_funding": 20.0, "baseline_earn": 4980.0,
+    })
+    state2["f"] = 4020.0
+    st_mid = eng2._sync_nav_status(notify_flows=False, sync_passive_yield=False)
+    assert st_mid.snapshot_untrusted is True
+    state2["e"] = 980.0
+    assert eng2._reconcile_pending_earn_op() is True
+    assert eng2._get_pending_earn_op() is None
+    for _ in range(4):
+        st_ok = eng2._sync_nav_status(notify_flows=False, sync_passive_yield=False)
+        assert st_ok.real_equity == pytest.approx(5000.0, abs=1e-4)
+        assert st_ok.snapshot_untrusted is False
+        assert st_ok.tripped is False
+
+
+def test_r4_p0_b07_restart_empty_page_gradual_drop_and_real_loss_control(tmp_path: Path, monkeypatch) -> None:
+    """R4 P0-B07: 重启首读 Earn 空页、分段小跌 (4980->4300->3700->3200) 均禁误熔断；真实持仓暴跌 40% 仍正常熔断；真实官方提现正常折算份额。"""
+    monkeypatch.setattr("bot.runner.is_us_settlement_blackout_now", lambda: False)
+    now_ms = int(time.time() * 1000)
+
+    def mk_adp(fund_seq, earn_seq, sub_flows=None):
+        adp = BinanceEquitySpotAdapter(universe=[], api_key="k", api_secret="s")
+        fs, es = list(fund_seq), list(earn_seq)
+
+        def wire(m, path, p=None, **kw):
+            if path.endswith("get-funding-asset"):
+                return [{"asset": "USDC", "free": str(fs.pop(0) if len(fs) > 1 else fs[0])}]
+            if path.endswith("/position"):
+                v = es.pop(0) if len(es) > 1 else es[0]
+                return {"rows": [{"asset": "USDC", "productId": "USDC001", "totalAmount": str(v)}]} if v else {"rows": []}
+            if path.endswith("subUserHistory") and sub_flows is not None:
+                return list(sub_flows)
+            return []
+
+        adp._signed_request = wire  # type: ignore[method-assign]
+        return adp
+
+    # 1) 重启首读空页：重建适配器后 Earn=0，持久化基线拦截 99.6% 虚跌
+    eng, db, _ = _make_engine(tmp_path / "r4_b07_restart", mk_adp([20], [4980]), mode="live", earn_enabled=True)
+    db.ensure_nav_initialized(5000.0, now_ms=1000)
+    s0 = eng._sync_nav_status(notify_flows=False, sync_passive_yield=False)
+    assert s0.snapshot_untrusted is False
+    eng.broker = mk_adp([20], [0])
+    s1 = eng._sync_nav_status(notify_flows=False, sync_passive_yield=False)
+    assert s1.snapshot_untrusted is True and s1.tripped is False
+    wd = eng.run_watchdog(skip_yield_sync=True)
+    assert wd["tripped"] is False and db.get_state("breaker_latched", "0") != "1"
+
+    # 2) 分段小跌：4980 -> 4300 -> 3700 -> 3200，绝不绕过保护触发熔断
+    eng2, db2, _ = _make_engine(tmp_path / "r4_b07_gradual", mk_adp([20], [4980, 4300, 4300, 3700, 3700, 3200, 3200]), mode="live", earn_enabled=True)
+    db2.ensure_nav_initialized(5000.0, now_ms=1000)
+    res_seq = [eng2._sync_nav_status(notify_flows=False, sync_passive_yield=False) for _ in range(4)]
+    assert res_seq[0].snapshot_untrusted is False
+    assert all(r.snapshot_untrusted is True and r.tripped is False for r in res_seq[1:])
+
+    # 3) 对照组 A：真实股票持仓亏损 40%（Earn 未减少）仍必须触发 35% 熔断
+    br_loss = FakeEquityEarnBroker(funding_cash=20.0, earn_cash=0.0, qqq_qty=10.0, qqq_px=498.0)
+    eng3, db3, _ = _make_engine(tmp_path / "r4_b07_real_loss", br_loss, mode="live", earn_enabled=False)
+    db3.ensure_nav_initialized(5000.0, now_ms=1000)
+    assert eng3._sync_nav_status(notify_flows=False, sync_passive_yield=False).tripped is False
+    br_loss.qqq_px = 300.0  # 权益 5000 -> 3020, dd=39.6%
+    st_loss = eng3._sync_nav_status(notify_flows=False, sync_passive_yield=False)
+    assert st_loss.snapshot_untrusted is False
+    assert st_loss.tripped is True
+
+    # 4) 对照组 B：真实外部提现 4000（Earn 4980 -> 980 且有官方 SUB:-4000 流水）应正常折算份额且不熔断
+    adp_wd = mk_adp([20], [4980])
+    eng4, db4, _ = _make_engine(tmp_path / "r4_b07_real_wd", adp_wd, mode="live", earn_enabled=True)
+    db4.ensure_nav_initialized(5000.0, now_ms=1000)
+    assert eng4._sync_nav_status(notify_flows=False, sync_passive_yield=False).snapshot_untrusted is False
+    eng4.broker = mk_adp([20], [980], sub_flows=[{"tranId": "WD4000", "asset": "USDC", "qty": "4000", "type": 2, "time": now_ms}])
+    st_wd = eng4._sync_nav_status(notify_flows=False, sync_passive_yield=False)
+    assert st_wd.snapshot_untrusted is False
+    assert st_wd.tripped is False
+    assert st_wd.nav == pytest.approx(1.0, abs=1e-4)
+    assert st_wd.shares == pytest.approx(1000.0, abs=1e-4)
+
+
+def test_r4_p0_b08_stale_flatten_sell_pending_cancel_and_post_close_lock(tmp_path: Path, monkeypatch) -> None:
+    """R4 P0-B08: 全平取锁后重查实时仓防旧数双卖；卖单撤单仍 NEW 时 RTH/延长时段均禁发二单；盘后慢快照不持 _op_lock。"""
+    # 1) sell RTH & extended: 撤单失败且仍 NEW 时只发 1 笔卖单
+    spec = ContractSpec("NVDAUSDT", "TRADING", "EQUITY_SPOT", 0.01, 0.0001, 0.0001, 5.0, 2, 4)
+    for rth in (True, False):
+        adp = BinanceEquitySpotAdapter(universe=[], api_key="k", api_secret="s")
+        orders: List[tuple] = []
+        adp._get_funding_symbol_qty = lambda s: 5.0  # type: ignore[method-assign]
+        adp.cancel_all_orders = lambda s: None  # type: ignore[method-assign]
+        adp._cancel_order = lambda oid: False  # type: ignore[method-assign]
+        adp.get_book_ticker = lambda s: (100.0, 100.0)  # type: ignore[method-assign]
+        adp._place_equity_order = lambda **kw: (orders.append((kw["order_type"], kw["qty"], kw.get("price"))), "S1")[1]  # type: ignore[method-assign]
+        adp._poll_order_detail = lambda oid, timeout_sec=10.0: ("NEW", 0.0, 0.0)  # type: ignore[method-assign]
+        monkeypatch.setattr("bot.exchange.binance_equity_spot.is_nyse_rth_now", lambda _r=rth: _r)
+        res = adp.close_position_protective("NVDAUSDT", 5.0, spec)
+        assert len(orders) == 1
+        assert res.action == "EQUITY_CLOSE_PENDING_CANCEL"
+        assert res.success is False
+
+    # 2) stale flatten: flatten 在 get_contract_specs 停住期间 SL 守护已卖完，flatten 恢复后不得再次卖出
+    br = FakeEquityEarnBroker(funding_cash=4600.0, earn_cash=0.0, nvda_px=80.0)
+    br.sat_qtys["NVDAUSDT"] = 5.0
+    eng, db, _ = _make_engine(tmp_path / "r4_b08_stale", br, mode="live", earn_enabled=False)
+    db.open_new_position(PositionRecord("NVDAUSDT", "NVDA", "A", 5.0, 100.0, 90.0, 90.0, None, 100.0, "CLIENT", "", "2026-12-14", 1))
+    ready, go = threading.Event(), threading.Event()
+    orig_specs = br.get_contract_specs
+    def slow_specs(*a, **kw):
+        if threading.current_thread().name == "flatten":
+            ready.set()
+            assert go.wait(4.0)
+        return orig_specs(*a, **kw)
+    br.get_contract_specs = slow_specs  # type: ignore[method-assign]
+    sells: List[tuple] = []
+    orig_close = br.close_position_protective
+    def tracked_close(sym, q, *a, **kw):
+        sells.append((threading.current_thread().name, sym, q))
+        return orig_close(sym, q, *a, **kw)
+    br.close_position_protective = tracked_close  # type: ignore[method-assign]
+    out_f: List[Dict] = []
+    t = threading.Thread(target=lambda: out_f.append(eng.flatten_all_positions()), name="flatten")
+    t.start()
+    assert ready.wait(3.0)
+    eng.run_client_sl_guard(force_session_open=True)
+    go.set()
+    t.join(5.0)
+    assert len(sells) == 1
+    assert out_f[0]["failed"] == []
+
+    # 3) post close lock: 盘后末尾慢快照期间 _op_lock 必须可立即获取（不阻塞 15s 止损守护）
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    br_pc = FakeEquityEarnBroker(funding_cash=5000.0, earn_cash=0.0)
+    eng_pc, db_pc, _ = _make_engine(tmp_path / "r4_b08_pc", br_pc, mode="live", earn_enabled=False)
+    eng_pc.strategy.evaluate_post_close = Mock(return_value=SimpleNamespace(
+        signal_date="2026-12-14", trailing_updates=[], exit_plans=[], new_candidates=[],
+        macro=SimpleNamespace(regime=0, regime_text="test", qqq_close=400, vix_close=32),
+    ))
+    eng_pc.fetcher = Mock()
+    eng_pc.fetcher.fetch_universe_daily.return_value = ([], [], [], {}, {})
+    pc_ready, pc_go = threading.Event(), threading.Event()
+    orig_snap = br_pc.get_account_snapshot
+    def slow_pc_snap():
+        if db_pc.get_state("last_post_close_date") == "2026-12-14":
+            pc_ready.set()
+            assert pc_go.wait(4.0)
+        return orig_snap()
+    br_pc.get_account_snapshot = slow_pc_snap  # type: ignore[method-assign]
+    t_pc = threading.Thread(target=eng_pc.run_post_close)
+    t_pc.start()
+    assert pc_ready.wait(3.0)
+    got = eng_pc._op_lock.acquire(timeout=0.15)
+    if got:
+        eng_pc._op_lock.release()
+    pc_go.set()
+    t_pc.join(5.0)
+    assert got is True
+
+
+def test_r4_p0_b09_unresolved_buy_blocks_next_symbol_and_qqq_budget_exceed(tmp_path: Path, monkeypatch) -> None:
+    """R4 P0-B09: 卫星 NVDA 买单撤单超时仍为 NEW 时，必须持久化未决买单并阻断 QQQ/后续买单，总限价名义额严禁超过 1000 封顶。"""
+    monkeypatch.setattr("bot.runner.is_us_settlement_blackout_now", lambda: False)
+    br = FakeEquityEarnBroker(funding_cash=5000.0, earn_cash=0.0)
+    adp = BinanceEquitySpotAdapter(universe=[], api_key="k", api_secret="s")
+    placed: List[tuple] = []
+    adp._get_funding_symbol_qty = lambda s: 0.0  # type: ignore[method-assign]
+    adp._cancel_order = lambda oid: False  # type: ignore[method-assign]
+    adp.get_book_ticker = br.get_book_ticker  # type: ignore[method-assign]
+    adp._place_equity_order = lambda **kw: (placed.append((kw["symbol"], kw["qty"], kw["price"])), str(len(placed)))[1]  # type: ignore[method-assign]
+    adp._poll_order_detail = lambda oid, timeout_sec=10.0: ("NEW", 0.0, 0.0)  # type: ignore[method-assign]
+    br.open_position_with_protection = adp.open_position_with_protection  # type: ignore[method-assign]
+
+    eng, db, _ = _make_engine(tmp_path / "r4_b09", br, mode="live", earn_enabled=False, capital_cap_usdt=1000.0)
+    db.ensure_nav_initialized(5000.0, now_ms=1000)
+    db.set_state("last_macro_json", json.dumps({"regime": 2}))
+    db.save_pending_signals(
+        [SignalCandidate("2026-12-13", "NVDAUSDT", "NVDA", "tech_us", "A", 100.0, 90.0, 5.0, 5.0, 0.2)],
+        "2026-12-14",
+    )
+    eng.run_market_open(exec_date_override="2026-12-14")
+    tot_notional = sum(q * p for _, q, p in placed)
+    assert len(placed) == 1 and placed[0][0] == "NVDAUSDT"
+    assert tot_notional <= 1000.0 + 1e-6
+    assert eng._has_unresolved_buy_orders() is True
+
+
+def test_r4_p0_b11_flatten_while_working_command_open_orders_and_pause_before_redeem(tmp_path: Path, monkeypatch) -> None:
+    """R4 P0-B11: 买单查单途中全平必报未决且晚到成交自动二次全平；/flatten 查挂单不返空；读 Funding 途中 /pause 或超时绝不发赎回 POST。"""
+    monkeypatch.setattr("bot.runner.is_us_settlement_blackout_now", lambda: False)
+
+    # 1) flatten while working: QQQ 买单等待查单期间调用 flatten_all_positions
+    br = FakeEquityEarnBroker(funding_cash=5000.0, earn_cash=0.0)
+    adp = BinanceEquitySpotAdapter(universe=[], api_key="k", api_secret="s")
+    placed: List[tuple] = []
+    flatten_ret: List[Dict] = []
+    adp._get_funding_symbol_qty = lambda s: 0.0  # type: ignore[method-assign]
+    adp._cancel_order = lambda oid: False  # type: ignore[method-assign]
+    adp.get_book_ticker = br.get_book_ticker  # type: ignore[method-assign]
+    adp._place_equity_order = lambda **kw: (placed.append((kw["symbol"], kw["qty"], kw["price"])), "O_WORK")[1]  # type: ignore[method-assign]
+    br.open_position_with_protection = adp.open_position_with_protection  # type: ignore[method-assign]
+    eng, db, _ = _make_engine(tmp_path / "r4_b11_work", br, mode="live", earn_enabled=False, capital_cap_usdt=1000.0)
+    db.ensure_nav_initialized(5000.0, now_ms=1000)
+    db.set_state("last_macro_json", json.dumps({"regime": 2}))
+
+    def poll_with_flatten(oid, timeout_sec=10.0):
+        flatten_ret.append(eng.flatten_all_positions("mid_order_flatten"))
+        return ("FILLED", placed[-1][1], 500.0)
+
+    adp._poll_order_detail = poll_with_flatten  # type: ignore[method-assign]
+    eng.run_market_open(exec_date_override="2026-12-14")
+    assert flatten_ret and len(flatten_ret[0]["pending_orders"]) >= 1 and len(flatten_ret[0]["failed"]) >= 1
+    assert db.is_paused() is True
+    assert db.get_open_positions() == {}
+
+    # 2) /flatten 指令在空仓但存在活动买单时必须提示确认，不得返回 FLATTEN_EMPTY
+    br2 = FakeEquityEarnBroker(funding_cash=5000.0, earn_cash=0.0)
+    br2.get_open_orders = lambda symbol=None: [{"symbol": "QQQUSDT", "side": "BUY", "status": "NEW", "orderId": "W1"}]  # type: ignore[method-assign]
+    eng2, _, _ = _make_engine(tmp_path / "r4_b11_cmd", br2, mode="live", earn_enabled=False)
+    assert eng2.handle_telegram_update({"message": {"text": "/flatten"}}) == "FLATTEN_PROMPTED"
+
+    # 3) 赎回读 Funding 时超时或被 /pause，POST /redeem 必须为 0 且不残留 SENT_UNKNOWN
+    info = {
+        "productId": "USDC001", "asset": "USDC", "canRedeem": True,
+        "canPurchase": True, "isSoldOut": False, "status": "PURCHASING", "minPurchaseAmount": "0.01",
+    }
+    for case in ("fail", "pause"):
+        adp3 = BinanceEquitySpotAdapter(universe=[], api_key="k", api_secret="s")
+        adp3.get_simple_earn_product_info = lambda *a, **kw: info  # type: ignore[method-assign]
+        adp3.get_simple_earn_flexible_balance = lambda *a, **kw: 4980.0  # type: ignore[method-assign]
+        writes: List[str] = []
+
+        def wire3(m, path, p=None, **kw):
+            if path.endswith("get-funding-asset"):
+                return [{"asset": "USDC", "free": "20"}]
+            if path.endswith("/position"):
+                return {"rows": [{**info, "totalAmount": "4980"}], "total": 1}
+            if path.endswith("/redeem"):
+                writes.append(str(p.get("amount")))
+                return {"success": True, "redeemId": 123}
+            return []
+
+        adp3._signed_request = wire3  # type: ignore[method-assign]
+        eng3, db3, _ = _make_engine(tmp_path / f"r4_b11_{case}", adp3, mode="live", earn_enabled=True, capital_cap_usdt=1000.0)
+        eng3.earn_sweep_cfg["redeem_wait_sec"] = 10.0
+        db3.ensure_nav_initialized(5000.0, now_ms=1000)
+        db3.set_state("last_macro_json", json.dumps({"regime": 2}))
+
+        def funding_gate(*a, _c=case, _e=eng3, **kw):
+            if _c == "fail":
+                raise TimeoutError("last funding")
+            _e.handle_telegram_update({"message": {"text": "/pause"}})
+            return 20.0
+
+        adp3.get_funding_asset_free = funding_gate  # type: ignore[method-assign]
+        eng3.run_pre_open_earn_redeem(exec_date_override="2026-12-14")
+        assert writes == []
+        assert eng3._get_pending_earn_op() is None
+        if case == "pause":
+            assert db3.is_paused() is True
+
+
+def test_r4_p0_b14_manual_deposit_torn_read_and_nan_rejected(tmp_path: Path, monkeypatch) -> None:
+    """R4 P0-B14: 手工 /deposit 跨越完整申购时 epoch 拦截撕裂读重读（峰值保持 1、无误熔断）；/deposit NaN 被拒绝且不污染账本。"""
+    monkeypatch.setattr("bot.runner.is_us_settlement_blackout_now", lambda: False)
+    now_ms = int(time.time() * 1000)
+    info = {
+        "productId": "USDC001", "asset": "USDC", "canRedeem": True,
+        "canPurchase": True, "isSoldOut": False, "status": "PURCHASING", "minPurchaseAmount": "0.01",
+    }
+
+    # 1) B14a: /deposit 100 读完钱包 5100 停住，另一线程完成 5080 申购后恢复，必须重读得到份额 5100、峰值 1.0、回撤 0
+    adp = BinanceEquitySpotAdapter(universe=[], api_key="k", api_secret="s")
+    adp.get_simple_earn_product_info = lambda *a, **kw: info  # type: ignore[method-assign]
+    adp.get_simple_earn_personal_left_quota = lambda pid: Decimal("10000")  # type: ignore[method-assign]
+    wallet = [5100.0, 0.0]
+    ready, go = threading.Event(), threading.Event()
+
+    def wire(m, path, p=None, **kw):
+        if path.endswith("get-funding-asset"):
+            return [{"asset": "USDC", "free": str(wallet[0])}]
+        if path.endswith("/position"):
+            if threading.current_thread().name == "manual_dep" and not ready.is_set():
+                ready.set()
+                assert go.wait(4.0)
+            return {"rows": [{**info, "totalAmount": str(wallet[1])}], "total": 1}
+        if path.endswith("/subscribe"):
+            paid = float(p["amount"])
+            wallet[0] -= paid
+            wallet[1] += paid
+            return {"success": True, "purchaseId": 21}
+        if path.endswith("subscriptionRecord"):
+            return {"rows": [{"amount": "5080", "status": "SUCCESS", "asset": "USDC", "productId": "USDC001", "sourceAccount": "FUNDING", "purchaseId": 21, "time": now_ms}], "total": 1}
+        return []
+
+    adp._signed_request = wire  # type: ignore[method-assign]
+    eng, db, _ = _make_engine(tmp_path / "r4_b14a", adp, mode="live", earn_enabled=True, capital_cap_usdt=0.0)
+    db.ensure_nav_initialized(5000.0, now_ms=1000)
+    dep_res: List[str] = []
+    t = threading.Thread(
+        target=lambda: dep_res.append(eng.handle_telegram_update({"message": {"text": "/deposit 100", "message_id": 99}})),
+        name="manual_dep",
+    )
+    t.start()
+    assert ready.wait(3.0)
+    eng._sweep_idle_cash_to_simple_earn("test")
+    go.set()
+    t.join(5.0)
+    assert dep_res == ["DEPOSIT"]
+    assert db.get_nav_state()["peak_nav"] == pytest.approx(1.0, abs=1e-6)
+    assert db.get_nav_state()["shares"] == pytest.approx(5100.0, abs=1e-4)
+    wd = eng.run_watchdog(skip_yield_sync=True)
+    assert wd["tripped"] is False and db.get_state("breaker_latched", "0") != "1"
+
+    # 2) B14b: /deposit NaN 必须被入口与账本/事务底线拒绝
+    br_nan = FakeEquityEarnBroker(funding_cash=5100.0, earn_cash=0.0)
+    eng_n, db_n, _ = _make_engine(tmp_path / "r4_b14b", br_nan, mode="live", earn_enabled=False)
+    db_n.ensure_nav_initialized(5000.0, now_ms=1000)
+    assert eng_n.handle_telegram_update({"message": {"text": "/deposit NaN", "message_id": 81}}) == "FLOW_ERROR"
+    assert db_n.get_nav_state()["net_principal"] == pytest.approx(5000.0)
+    assert db_n.get_nav_state()["shares"] == pytest.approx(5000.0)
+    with pytest.raises(ValueError):
+        db_n.save_nav_state_atomic(shares=float("nan"), peak_nav=1.0, net_principal=5000.0, last_equity=5000.0)
+
+
+def test_r4_p0_b15_malformed_capital_flow_dict_nan_and_missing_status_degrade(tmp_path: Path, monkeypatch) -> None:
+    """R4 P0-B15: 主子划转缺 qty、qty=NaN、充提缺 status 均必须置 flow_sync_degraded=True 保持旧基线不误熔断。"""
+    monkeypatch.setattr("bot.runner.is_us_settlement_blackout_now", lambda: False)
+    now_ms = int(time.time() * 1000)
+
+    for case in ("missing_qty", "nan_qty", "dep_missing_status", "wd_missing_status"):
+        adp = BinanceEquitySpotAdapter(universe=[], api_key="k", api_secret="s")
+
+        def wire(m, path, p=None, _c=case, **kw):
+            if path.endswith("get-funding-asset"):
+                return [{"asset": "USDC", "free": "3000"}]
+            if path.endswith("/position"):
+                return {"rows": []}
+            if path.endswith("subUserHistory"):
+                if _c == "missing_qty":
+                    return [{"asset": "USDC", "type": 2, "time": now_ms, "tranId": 71}]
+                if _c == "nan_qty":
+                    return [{"asset": "USDC", "qty": "NaN", "type": 2, "time": now_ms, "tranId": 72}]
+                return []
+            if path.endswith("hisrec") and _c == "dep_missing_status":
+                return [{"id": "D1", "coin": "USDC", "amount": "500", "insertTime": now_ms}]
+            if path.endswith("withdraw/history") and _c == "wd_missing_status":
+                return [{"id": "W1", "coin": "USDC", "amount": "2000", "applyTime": now_ms}]
+            return []
+
+        adp._signed_request = wire  # type: ignore[method-assign]
+        eng, db, _ = _make_engine(tmp_path / f"r4_b15_{case}", adp, mode="live", earn_enabled=False)
+        db.ensure_nav_initialized(5000.0, now_ms=1000)
+        st = eng._sync_nav_status(notify_flows=False, sync_passive_yield=False)
+        assert st.flow_sync_degraded is True, f"{case} 未标记 flow_sync_degraded"
+        assert st.tripped is False
+        assert math.isfinite(db.get_nav_state()["net_principal"])
+        assert db.get_nav_state()["last_equity"] == pytest.approx(5000.0)
+        wd = eng.run_watchdog(skip_yield_sync=True)
+        assert wd["tripped"] is False
+        assert db.get_state("breaker_latched", "0") != "1"

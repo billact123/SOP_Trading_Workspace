@@ -77,6 +77,164 @@ def _ms_to_iso(ts_ms: int) -> tuple[str, str]:
     return dt.strftime("%Y-%m-%dT%H:%M:%SZ"), dt.strftime("%Y-%m-%d")
 
 
+def _require_finite(
+    val: Any,
+    name: str,
+    positive: bool = False,
+    non_negative: bool = False,
+) -> float:
+    """B14/B15: 严格校验数值有限性与符号边界，拦截 NaN/Inf/bool。"""
+    if isinstance(val, bool) or val is None:
+        raise ValueError(f"{name} 非法数值: {val!r}")
+    f = float(val)
+    if not math.isfinite(f):
+        raise ValueError(f"{name} 必须为有限数值，收到 {val!r}")
+    if positive and f <= 0.0:
+        raise ValueError(f"{name} 必须大于 0，收到 {val!r}")
+    if non_negative and f < 0.0:
+        raise ValueError(f"{name} 不能为负数，收到 {val!r}")
+    return f
+
+
+def _read_earn_epoch_and_flight(db: Any) -> Tuple[str, bool]:
+    ep = str(db.get_state("simple_earn_op_epoch", "0") or "0")
+    infl = bool(str(db.get_state("simple_earn_pending_op_json", "") or "").strip())
+    return ep, infl
+
+
+def _read_json_state(db: Any, key: str) -> Optional[Dict[str, Any]]:
+    raw = str(db.get_state(key, "") or "").strip()
+    if not raw:
+        return None
+    try:
+        obj = json.loads(raw)
+        return obj if isinstance(obj, dict) else None
+    except Exception:
+        return None
+
+
+def _snapshot_cash_parts(acc: Any) -> Tuple[float, float, float, float]:
+    cur_eq = float(getattr(acc, "total_margin_balance", 0.0) or 0.0)
+    cur_notional = float(getattr(acc, "total_notional", 0.0) or 0.0)
+    cur_earn = float(getattr(acc, "earn_balance_total", 0.0) or 0.0)
+    cur_wallet = max(0.0, cur_eq - cur_notional - cur_earn)
+    return cur_eq, cur_notional, cur_earn, cur_wallet
+
+
+def _sync_broker_cash_baseline(
+    broker: Any,
+    wallet_cash: Optional[float],
+    earn_cash: Optional[float],
+) -> None:
+    fn = getattr(broker, "sync_trusted_cash_baseline", None)
+    if callable(fn):
+        try:
+            fn(wallet_cash=wallet_cash, earn_cash=earn_cash)
+        except Exception:
+            pass
+
+
+def _check_cash_baseline_integrity(
+    db: Any,
+    acc: Any,
+    unseen_flows: List[Dict[str, Any]],
+    now_ms: int,
+    extra_expected_flow: float = 0.0,
+) -> Tuple[bool, bool, str]:
+    """B03/B07: 基于持久化可信资金组成与最近结案基线校验单腿旧读、重启首读空页及分段慢跌。
+
+    返回: (baseline_contradicted, earn_drop_explained_by_ledger, reason)
+    """
+    cur_eq, cur_notional, cur_earn, cur_wallet = _snapshot_cash_parts(acc)
+    if not all(math.isfinite(v) for v in (cur_eq, cur_notional, cur_earn, cur_wallet)):
+        return True, False, "non_finite_snapshot_components"
+
+    base = _read_json_state(db, "trusted_cash_baseline_json")
+    settled = _read_json_state(db, "simple_earn_last_settled_json")
+    if base is None and settled is None:
+        return False, False, ""
+
+    inflow_explained = max(0.0, float(extra_expected_flow))
+    outflow_explained = max(0.0, -float(extra_expected_flow))
+    for f in unseen_flows:
+        try:
+            af = float(f.get("amount_usdt", 0.0) or 0.0)
+            if math.isfinite(af):
+                if af > 0.0:
+                    inflow_explained += af
+                elif af < 0.0:
+                    outflow_explained += -af
+        except Exception:
+            continue
+
+    base_notional = float(base.get("notional", 0.0) or 0.0) if base else 0.0
+    notional_gain = max(0.0, cur_notional - base_notional)
+    notional_drop = max(0.0, base_notional - cur_notional)
+
+    # 1) B03a: 结案后单侧旧读矛盾检测（防 SUBSCRIBE 结案后钱包暂返旧值双算假峰值，或 REDEEM 结案后旧腿错位）
+    if settled is not None:
+        s_ms = int(settled.get("settled_ms", 0) or 0)
+        if s_ms <= 0 or (now_ms - s_ms) <= 3600_000:
+            s_type = str(settled.get("op_type", "") or "").upper()
+            s_amt = float(settled.get("amount", 0.0) or 0.0)
+            s_f = float(settled.get("settled_funding", 0.0) or 0.0)
+            s_e = float(settled.get("settled_earn", 0.0) or 0.0)
+            if s_amt > 1.0:
+                jump_thr = min(s_amt * 0.5, max(50.0, 0.15 * max(s_f + s_e, 1.0)))
+                leg_tol = max(5.0, s_amt * 0.05)
+                if s_type == "SUBSCRIBE":
+                    unexp_w_jump = (cur_wallet - s_f) - inflow_explained - notional_drop
+                    if unexp_w_jump >= jump_thr and cur_earn >= (s_e - leg_tol):
+                        return True, False, f"stale_wallet_after_subscribe(w={cur_wallet:.2f},settled_f={s_f:.2f},e={cur_earn:.2f})"
+                elif s_type == "REDEEM":
+                    unexp_e_jump = (cur_earn - s_e) - inflow_explained - notional_drop
+                    if unexp_e_jump >= jump_thr and cur_wallet >= (s_f - leg_tol):
+                        return True, False, f"stale_earn_after_redeem(e={cur_earn:.2f},settled_e={s_e:.2f},w={cur_wallet:.2f})"
+                    unexp_w_drop = (s_f - cur_wallet) - outflow_explained - notional_gain
+                    if unexp_w_drop >= jump_thr and cur_earn <= (s_e + leg_tol):
+                        return True, False, f"stale_wallet_undercount_after_redeem(w={cur_wallet:.2f},settled_f={s_f:.2f},e={cur_earn:.2f})"
+
+    # 2) B07: 持久化活期基线守恒检测（覆盖重启首读空页与分段小跌，同时放行有官方提现/钱包/买股解释的真实下降）
+    ref_earn = float(base.get("earn", 0.0) or 0.0) if base else (float(settled.get("settled_earn", 0.0) or 0.0) if settled else 0.0)
+    ref_wallet = float(base.get("wallet", 0.0) or 0.0) if base else (float(settled.get("settled_funding", 0.0) or 0.0) if settled else 0.0)
+    earn_drop_explained = False
+    if ref_earn > 1.0 and cur_earn < ref_earn:
+        earn_drop = ref_earn - cur_earn
+        wallet_gain = max(0.0, cur_wallet - ref_wallet)
+        unexp_earn_drop = earn_drop - (wallet_gain + notional_gain + outflow_explained)
+        if unexp_earn_drop > max(50.0, 0.05 * ref_earn):
+            return True, False, f"unexplained_earn_drop(ref={ref_earn:.2f},cur={cur_earn:.2f},unexp={unexp_earn_drop:.2f})"
+        if unexp_earn_drop <= max(2.0, 0.005 * ref_earn):
+            earn_drop_explained = True
+
+    return False, earn_drop_explained, ""
+
+
+def _build_trusted_cash_baseline_json(
+    acc: Any,
+    prev_base: Optional[Dict[str, Any]],
+    earn_drop_explained: bool,
+    now_ms: int,
+) -> str:
+    cur_eq, cur_notional, cur_earn, cur_wallet = _snapshot_cash_parts(acc)
+    prev_earn = float(prev_base.get("earn", 0.0) or 0.0) if prev_base else 0.0
+    # 严禁未解释的小幅活期下滑拉低持久化锚点
+    if prev_earn > 1.0 and cur_earn < prev_earn and (not earn_drop_explained) and (prev_earn - cur_earn) > 1.0:
+        saved_earn = prev_earn
+    else:
+        saved_earn = cur_earn
+    payload = {
+        "earn": round(max(0.0, saved_earn), 6),
+        "wallet": round(max(0.0, cur_wallet), 6),
+        "unsettled": round(max(0.0, float(getattr(acc, "unsettled_cash_total", 0.0) or 0.0)), 6),
+        "notional": round(max(0.0, cur_notional), 6),
+        "total_equity": round(max(0.0, cur_eq), 6),
+        "open_positions_count": int(getattr(acc, "open_positions_count", 0) or 0),
+        "updated_ms": int(now_ms),
+    }
+    return json.dumps(payload, ensure_ascii=False)
+
+
 def sync_capital_and_nav(
     db: Any,
     broker: Any,
@@ -122,6 +280,27 @@ def sync_capital_and_nav(
                     raw_flows = broker.get_capital_flows(start_time_ms=query_since_ms) or []
                     if bool(getattr(broker, "last_flow_fetch_had_error", False)):
                         flow_sync_degraded = True
+                    # B15: 账本入口二次校验流水元素与数值有限性，防止任何适配器透传 NaN/畸形行
+                    if not isinstance(raw_flows, list):
+                        flow_sync_degraded = True
+                        raw_flows = []
+                    else:
+                        for _rf in raw_flows:
+                            if not isinstance(_rf, dict):
+                                flow_sync_degraded = True
+                                break
+                            _eid = str(_rf.get("external_id", "") or "").strip()
+                            _amt_raw = _rf.get("amount_usdt")
+                            if (not _eid) or isinstance(_amt_raw, bool) or _amt_raw is None:
+                                flow_sync_degraded = True
+                                break
+                            try:
+                                if not math.isfinite(float(_amt_raw)):
+                                    flow_sync_degraded = True
+                                    break
+                            except Exception:
+                                flow_sync_degraded = True
+                                break
                 except Exception as exc:
                     logger.warning("拉取外部出入金流水失败（降级保护，本轮禁更 peak_nav 与禁触发熔断）: %s", exc)
                     raw_flows = []
@@ -172,19 +351,14 @@ def sync_capital_and_nav(
                         db.set_state("yield_sync_pending_since_ms", str(yield_since_ms))
 
         # B03: 快照读取期间用持久单调 epoch 校验 Simple Earn 是否并发发生状态切换，防跨钱包撕裂读
-        def _read_earn_epoch_and_flight() -> Tuple[str, bool]:
-            ep = str(db.get_state("simple_earn_op_epoch", "0") or "0")
-            infl = bool(str(db.get_state("simple_earn_pending_op_json", "") or "").strip())
-            return ep, infl
-
         acc = None
         earn_in_flight = False
         earn_epoch_snapshot = "0"
         earn_torn_read = False
         for _attempt in range(3):
-            ep_before, infl_before = _read_earn_epoch_and_flight()
+            ep_before, infl_before = _read_earn_epoch_and_flight(db)
             acc = broker.get_account_snapshot()
-            ep_after, infl_after = _read_earn_epoch_and_flight()
+            ep_after, infl_after = _read_earn_epoch_and_flight(db)
             earn_epoch_snapshot = ep_after
             earn_in_flight = bool(infl_before or infl_after)
             if ep_after != ep_before:
@@ -199,16 +373,50 @@ def sync_capital_and_nav(
                 break
             earn_torn_read = False
             break
+        now_ms = _now_ms()
         cur_eq = float(acc.total_margin_balance)
         valuation_fallback = bool(getattr(acc, "valuation_fallback", False))
         earn_degraded = bool(getattr(acc, "earn_degraded", False))
+        earn_drop_suspicious = bool(getattr(acc, "earn_drop_suspicious", False))
         unsettled_degraded = bool(getattr(acc, "unsettled_degraded", False))
-        snapshot_untrusted = bool(
-            valuation_fallback or earn_degraded or unsettled_degraded or earn_in_flight or earn_torn_read
+
+        # B03/B07: 校验持久化资金组成与结案基线（覆写重启空页、分段慢跌与结案后旧腿双算，同时放行有官方提现解释的真实下降）
+        prev_cash_base = _read_json_state(db, "trusted_cash_baseline_json")
+        unseen_candidate_flows: List[Dict[str, Any]] = []
+        if mode != "paper" and (not flow_sync_degraded):
+            for _rf in raw_flows:
+                _eid = str(_rf.get("external_id", "") or "")
+                if _eid and not db.has_capital_flow(_eid):
+                    unseen_candidate_flows.append(_rf)
+        baseline_contradicted, earn_drop_explained, baseline_reason = _check_cash_baseline_integrity(
+            db, acc, unseen_candidate_flows, now_ms
         )
+        if earn_degraded and earn_drop_suspicious and (not flow_sync_degraded) and earn_drop_explained and (not baseline_contradicted):
+            logger.info("Simple Earn 活期下降已由官方提现/钱包/持仓守恒解释，解除本次 earn_degraded 标记")
+            earn_degraded = False
+        if baseline_contradicted:
+            logger.warning("B03/B07: 账户快照与持久化可信资金基线矛盾(%s)，标记 snapshot_untrusted 冻结峰值/熔断", baseline_reason)
+
+        snapshot_untrusted = bool(
+            valuation_fallback
+            or earn_degraded
+            or unsettled_degraded
+            or earn_in_flight
+            or earn_torn_read
+            or baseline_contradicted
+            or (not math.isfinite(cur_eq))
+        )
+        # B03b: 在途或不可信快照严禁污染适配器内存基线缓存，立即回正为持久化可信基线
+        if snapshot_untrusted and prev_cash_base is not None:
+            _sync_broker_cash_baseline(
+                broker,
+                wallet_cash=float(prev_cash_base.get("wallet", 0.0) or 0.0),
+                earn_cash=float(prev_cash_base.get("earn", 0.0) or 0.0),
+            )
+        # B01: 实时持久化快照可信标记，供并发下单最终门禁立刻感知
+        db.set_state("nav_snapshot_degraded", "1" if snapshot_untrusted else "0")
         # B15: 实盘流水降级时同样禁止份额化残缺流水、覆盖基线状态或放行新风险
         ledger_untrusted = bool(snapshot_untrusted or (mode != "paper" and flow_sync_degraded))
-        now_ms = _now_ms()
 
         if mode != "paper":
             if flow_sync_degraded:
@@ -670,19 +878,38 @@ def sync_capital_and_nav(
             nav_extra["pending_manual_flows_json"] = ""
 
         # B03: 落盘前二次校验 Simple Earn epoch，若计算期间发生并发状态切换则撤销落盘并标为不可信
-        ep_commit, infl_commit = _read_earn_epoch_and_flight()
+        ep_commit, infl_commit = _read_earn_epoch_and_flight(db)
         if ep_commit != earn_epoch_snapshot or infl_commit:
             earn_in_flight = bool(earn_in_flight or infl_commit)
             snapshot_untrusted = True
             ledger_untrusted = True
             tripped = False
             allow_new_risk = False
+            db.set_state("nav_snapshot_degraded", "1")
             logger.warning(
                 "净值落盘前检测到 Simple Earn 状态并发切换(epoch %s->%s, in_flight=%s)，跳过本轮落盘",
                 earn_epoch_snapshot,
                 ep_commit,
                 infl_commit,
             )
+
+        # B14/B15: 落盘前底线校验全部净值与份额数值有限性
+        if not all(
+            math.isfinite(v) for v in (cur_eq, shares, peak_nav, net_principal, cur_nav, eq_peak_adjusted)
+        ) or shares < 0.0 or peak_nav <= 0.0:
+            snapshot_untrusted = True
+            ledger_untrusted = True
+            tripped = False
+            allow_new_risk = False
+            db.set_state("nav_snapshot_degraded", "1")
+            logger.error("净值计算出现非有限或非法值，已拒绝落盘并冻结风控")
+
+        if not ledger_untrusted:
+            nav_extra["trusted_cash_baseline_json"] = _build_trusted_cash_baseline_json(
+                acc, prev_cash_base, earn_drop_explained, now_ms
+            )
+            if fresh_flows:
+                nav_extra["simple_earn_last_settled_json"] = ""
 
         # B15: 快照或实盘流水不可信（在途/降级/休市回退）时，绝不覆盖最后可信基线（last_equity / nav_last_unit / peak_nav / shares）
         if (not ledger_untrusted) or (not was_initialized):
@@ -722,6 +949,9 @@ def sync_capital_and_nav(
                     last_sync_ms=sync_ms_to_save,
                 )
                 db.set_state("peak_equity", f"{eq_peak_adjusted:.6f}")
+            if (not ledger_untrusted) and earn_drop_explained:
+                _, _, _ce, _cw = _snapshot_cash_parts(acc)
+                _sync_broker_cash_baseline(broker, wallet_cash=_cw, earn_cash=_ce)
 
         if new_flows and notify_flows and notifier is not None:
             cap_desc = "全额自动复利" if (not capital_cap_usdt or capital_cap_usdt <= 0) else f"封顶 {capital_cap_usdt:.0f}U"
@@ -775,9 +1005,9 @@ def apply_manual_capital_flow(
     external_id_override: Optional[str] = None,
 ) -> Dict[str, Any]:
     """通过 /deposit 或 /withdraw 手动登记外部出入金（支持 paper 模拟盘与 live 纠偏）。"""
-    amt = float(signed_amount)
-    if abs(amt) <= 1e-8:
-        raise ValueError("金额必须大于 0")
+    amt = _require_finite(signed_amount, "signed_amount")
+    if abs(amt) <= 1e-8 or abs(amt) > 1e12:
+        raise ValueError("金额必须为有限正数且在合理范围内")
 
     with _LEDGER_LOCK:
         if external_id_override and hasattr(db, "has_capital_flow") and db.has_capital_flow(external_id_override):
@@ -791,54 +1021,98 @@ def apply_manual_capital_flow(
                     f"48小时内已存在相似官方流水 ({dup['external_id']} {float(dup['amount_usdt']):+.2f}U @ {dup['flow_date']})，请勿重复手工登记"
                 )
 
+        def _queue_manual_flow(reason_tag: str) -> Dict[str, Any]:
+            ext_id_q = external_id_override or f"MANUAL:{now_ms}:{amt:+.4f}"
+            raw_q = str(db.get_state("pending_manual_flows_json", "") or "").strip()
+            q_list: List[Dict[str, Any]] = []
+            if raw_q:
+                try:
+                    parsed_q = json.loads(raw_q)
+                    if isinstance(parsed_q, list):
+                        q_list = parsed_q
+                except Exception:
+                    q_list = []
+            if not any(str(x.get("external_id", "")) == ext_id_q for x in q_list if isinstance(x, dict)):
+                q_list.append(
+                    {
+                        "external_id": ext_id_q,
+                        "ts_ms": now_ms,
+                        "direction": direction,
+                        "amount_usdt": amt,
+                        "asset": "USDT",
+                        "note": note,
+                    }
+                )
+                db.set_state("pending_manual_flows_json", json.dumps(q_list, ensure_ascii=False))
+            return {
+                "queued": True,
+                "direction": direction,
+                "amount_usdt": round(amt, 2),
+                "external_id": ext_id_q,
+                "reason": reason_tag,
+            }
+
         was_init = db.get_state("nav_initialized", "") == "1"
         was_dormant = db.get_state("nav_dormant", "0") == "1"
-        acc_before = broker.get_account_snapshot()
-        eq_cur = float(acc_before.total_margin_balance)
+        earn_epoch_snapshot = "0"
+        earn_in_flight_m = False
+        earn_torn_read_m = False
+        acc_before = None
+        if mode != "paper":
+            # B14a: 与主账复用相同的读前/读后 simple_earn_op_epoch 撕裂读重试校验
+            for _attempt in range(3):
+                ep_before, infl_before = _read_earn_epoch_and_flight(db)
+                acc_before = broker.get_account_snapshot()
+                ep_after, infl_after = _read_earn_epoch_and_flight(db)
+                earn_epoch_snapshot = ep_after
+                earn_in_flight_m = bool(infl_before or infl_after)
+                if ep_after != ep_before:
+                    if (not infl_after) and _attempt < 2:
+                        logger.info(
+                            "B14: 手工出入金读取快照期间检测到 Simple Earn epoch 切换(%s->%s)，丢弃撕裂快照并重读",
+                            ep_before,
+                            ep_after,
+                        )
+                        continue
+                    earn_torn_read_m = True
+                    break
+                earn_torn_read_m = False
+                break
+        else:
+            acc_before = broker.get_account_snapshot()
+
+        eq_cur = _require_finite(acc_before.total_margin_balance, "equity_current", non_negative=True)
         open_cnt = int(getattr(acc_before, "open_positions_count", 0) or 0)
         is_dormant = False
+        prev_cash_base_m = _read_json_state(db, "trusted_cash_baseline_json")
+        earn_drop_explained_m = False
 
-        # B14: 实盘在途/降级/休市不可信期间禁止立即按错位净值折算份额，先挂起队列待恢复可信后统一核销
+        # B14: 实盘在途/降级/休市/撕裂读/基线矛盾期间禁止立即按错位净值折算份额，先挂起队列待恢复可信后统一核销
         if mode != "paper":
-            earn_in_flight_m = bool(str(db.get_state("simple_earn_pending_op_json", "") or "").strip())
             flow_deg_m = db.get_state("flow_sync_degraded", "0") == "1"
+            base_bad_m, earn_drop_explained_m, _ = _check_cash_baseline_integrity(
+                db, acc_before, [], now_ms, extra_expected_flow=amt
+            )
+            earn_deg_m = bool(getattr(acc_before, "earn_degraded", False))
+            if earn_deg_m and bool(getattr(acc_before, "earn_drop_suspicious", False)) and earn_drop_explained_m and (not base_bad_m):
+                earn_deg_m = False
             snap_untrusted_m = bool(
                 getattr(acc_before, "valuation_fallback", False)
-                or getattr(acc_before, "earn_degraded", False)
+                or earn_deg_m
                 or getattr(acc_before, "unsettled_degraded", False)
                 or earn_in_flight_m
+                or earn_torn_read_m
                 or flow_deg_m
+                or base_bad_m
             )
             if snap_untrusted_m:
-                ext_id_q = external_id_override or f"MANUAL:{now_ms}:{amt:+.4f}"
-                raw_q = str(db.get_state("pending_manual_flows_json", "") or "").strip()
-                q_list: List[Dict[str, Any]] = []
-                if raw_q:
-                    try:
-                        parsed_q = json.loads(raw_q)
-                        if isinstance(parsed_q, list):
-                            q_list = parsed_q
-                    except Exception:
-                        q_list = []
-                if not any(str(x.get("external_id", "")) == ext_id_q for x in q_list if isinstance(x, dict)):
-                    q_list.append(
-                        {
-                            "external_id": ext_id_q,
-                            "ts_ms": now_ms,
-                            "direction": direction,
-                            "amount_usdt": amt,
-                            "asset": "USDT",
-                            "note": note,
-                        }
+                if prev_cash_base_m is not None:
+                    _sync_broker_cash_baseline(
+                        broker,
+                        wallet_cash=float(prev_cash_base_m.get("wallet", 0.0) or 0.0),
+                        earn_cash=float(prev_cash_base_m.get("earn", 0.0) or 0.0),
                     )
-                    db.set_state("pending_manual_flows_json", json.dumps(q_list, ensure_ascii=False))
-                return {
-                    "queued": True,
-                    "direction": direction,
-                    "amount_usdt": round(amt, 2),
-                    "external_id": ext_id_q,
-                    "reason": "snapshot_untrusted_or_in_flight",
-                }
+                return _queue_manual_flow("snapshot_untrusted_or_in_flight")
 
         if mode == "paper":
             st = db.ensure_nav_initialized(eq_cur, now_ms=now_ms)
@@ -922,6 +1196,19 @@ def apply_manual_capital_flow(
         if (not is_dormant) and cur_nav > peak_nav:
             peak_nav = cur_nav
 
+        # B14: 落盘前再次校验全部折算数值有限性以及 Simple Earn epoch/in-flight 状态
+        _require_finite(nav_before, "nav_before", positive=True)
+        _require_finite(shares_delta, "shares_delta")
+        _require_finite(new_shares, "new_shares", non_negative=True)
+        _require_finite(new_principal, "new_principal")
+        _require_finite(eq_after, "equity_after", non_negative=True)
+        _require_finite(cur_nav, "cur_nav", non_negative=True)
+        _require_finite(peak_nav, "peak_nav", positive=True)
+        if mode != "paper":
+            ep_commit_m, infl_commit_m = _read_earn_epoch_and_flight(db)
+            if ep_commit_m != earn_epoch_snapshot or infl_commit_m:
+                return _queue_manual_flow("earn_epoch_changed_before_commit")
+
         ts_iso, flow_date = _ms_to_iso(now_ms)
         ext_id = external_id_override or f"MANUAL:{now_ms}:{amt:+.4f}"
         flow_row = {
@@ -937,7 +1224,14 @@ def apply_manual_capital_flow(
             "equity_after": eq_after,
             "note": note,
         }
-        manual_extra = {"nav_dormant": "1" if is_dormant else "0", "nav_last_unit": f"{cur_nav:.8f}"}
+        manual_extra = {
+            "nav_dormant": "1" if is_dormant else "0",
+            "nav_last_unit": f"{cur_nav:.8f}",
+            "trusted_cash_baseline_json": _build_trusted_cash_baseline_json(
+                acc_before, prev_cash_base_m, earn_drop_explained_m, now_ms
+            ),
+            "simple_earn_last_settled_json": "",
+        }
         if hasattr(db, "save_nav_state_atomic"):
             db.save_nav_state_atomic(
                 shares=new_shares,
@@ -959,6 +1253,9 @@ def apply_manual_capital_flow(
                 last_sync_ms=now_ms,
             )
             db.set_state("peak_equity", f"{peak_nav * new_shares:.6f}")
+        if mode != "paper":
+            _, _, _ce_m, _cw_m = _snapshot_cash_parts(acc_before)
+            _sync_broker_cash_baseline(broker, wallet_cash=_cw_m, earn_cash=_ce_m)
 
     return {
         "direction": direction,

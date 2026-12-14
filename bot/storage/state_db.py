@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 import threading
 from datetime import datetime, timedelta, timezone
@@ -622,6 +623,28 @@ class StateDB:
         archive_prior_yield: bool = False,
     ) -> List[Dict[str, Any]]:
         """在单个 BEGIN IMMEDIATE 原子事务内一次性写入出入金流水、手工绑定与 NAV 状态，消除并发撕裂。"""
+        # B14/B15: 事务入口底线校验，严禁 NaN/Inf 或非法份额/峰值写入账本
+        for _fname, _fval in (
+            ("shares", shares),
+            ("peak_nav", peak_nav),
+            ("net_principal", net_principal),
+            ("last_equity", last_equity),
+        ):
+            if isinstance(_fval, bool) or not math.isfinite(float(_fval)):
+                raise ValueError(f"save_nav_state_atomic 拒绝非有限数值 {_fname}={_fval!r}")
+        if float(shares) < 0.0:
+            raise ValueError(f"save_nav_state_atomic 拒绝负份额 shares={shares!r}")
+        if float(peak_nav) <= 0.0:
+            raise ValueError(f"save_nav_state_atomic 拒绝非法峰值 peak_nav={peak_nav!r}")
+        if peak_equity is not None and (isinstance(peak_equity, bool) or not math.isfinite(float(peak_equity))):
+            raise ValueError(f"save_nav_state_atomic 拒绝非有限 peak_equity={peak_equity!r}")
+        for _fl in flows_to_insert or []:
+            if not isinstance(_fl, dict):
+                raise ValueError(f"save_nav_state_atomic 拒绝非字典流水记录: {_fl!r}")
+            for _fk in ("amount_usdt", "nav_before", "shares_delta", "equity_after"):
+                _fv = _fl.get(_fk)
+                if isinstance(_fv, bool) or _fv is None or not math.isfinite(float(_fv)):
+                    raise ValueError(f"save_nav_state_atomic 拒绝流水非有限字段 {_fk}={_fv!r}")
         now_iso = _utc_now()
         inserted_flows: List[Dict[str, Any]] = []
         kv_pairs = [

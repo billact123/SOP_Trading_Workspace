@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import hmac
+import inspect
 import logging
 import math
 import threading
@@ -55,6 +56,63 @@ def _parse_binance_ts_ms(val: Any, fallback_ms: int) -> int:
         return fallback_ms
 
 
+def _parse_binance_ts_ms_strict(val: Any) -> Optional[int]:
+    """B15: 严格解析币安 SAPI 毫秒时间戳或 UTC 日期字符串（缺失/布尔/非有限/<=0/非法返回 None，绝不静默回退 now_ms）。"""
+    if val is None or val == "" or isinstance(val, bool):
+        return None
+    if isinstance(val, (int, float)):
+        fv = float(val)
+        if not math.isfinite(fv) or fv <= 0.0:
+            return None
+        iv = int(fv)
+        return iv * 1000 if 0 < iv < 10**11 else iv
+    s = str(val).strip()
+    if not s:
+        return None
+    if s.isdigit():
+        iv = int(s)
+        if iv <= 0:
+            return None
+        return iv * 1000 if 0 < iv < 10**11 else iv
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%d %H:%M:%S.%f"):
+        try:
+            dt = datetime.strptime(s, fmt).replace(tzinfo=timezone.utc)
+            ms = int(dt.timestamp() * 1000)
+            return ms if ms > 0 else None
+        except ValueError:
+            continue
+    try:
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        ms = int(dt.timestamp() * 1000)
+        return ms if ms > 0 else None
+    except Exception:
+        return None
+
+
+def _parse_strict_int(val: Any) -> Optional[int]:
+    """B15: 严格解析整数枚举（拒绝 None、空串、bool、小数与非法字符串）。"""
+    if val is None or val == "" or isinstance(val, bool):
+        return None
+    if isinstance(val, int):
+        return val
+    if isinstance(val, float):
+        if (not math.isfinite(val)) or (not val.is_integer()):
+            return None
+        return int(val)
+    s = str(val).strip()
+    if not s:
+        return None
+    if s.startswith(("+", "-")):
+        if len(s) <= 1 or not s[1:].isdigit():
+            return None
+        return int(s)
+    if not s.isdigit():
+        return None
+    return int(s)
+
+
 class BinanceEquitySpotAdapter(BrokerAdapter):
     """币安普通美股现货 REST API 适配器（强制 tokenize=false，零杠杆，配合客户端 15 秒止损守护）。"""
 
@@ -98,6 +156,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         self._last_simple_earn_cash: float = 0.0
         self._last_wallet_cash: Optional[float] = None
         self._earn_drop_confirm_streak: int = 0
+        self._last_earn_drop_only_unconserved: bool = False
         self.last_earn_query_degraded: bool = False
         self._earn_product_id_cache: Dict[str, str] = {}
         self._earn_product_info_cache: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
@@ -616,21 +675,40 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             raise RuntimeError("Simple Earn 活期持仓达到 20 页上限且缺少 total 证明完整，标记降级")
         return earn_total
 
+    def sync_trusted_cash_baseline(
+        self,
+        wallet_cash: Optional[float] = None,
+        earn_cash: Optional[float] = None,
+    ) -> None:
+        """B03/B07: 由账本或结案流程原子对齐适配器可信现金基线，防止在途读污染缓存或结案后永久冻结。"""
+        if wallet_cash is not None and (not isinstance(wallet_cash, bool)) and math.isfinite(float(wallet_cash)):
+            self._last_wallet_cash = max(0.0, float(wallet_cash))
+        if earn_cash is not None and (not isinstance(earn_cash, bool)) and math.isfinite(float(earn_cash)):
+            self._last_simple_earn_cash = max(0.0, float(earn_cash))
+        self._earn_drop_confirm_streak = 0
+        self._last_earn_drop_only_unconserved = False
+
     def _fetch_simple_earn_flexible_cash_with_status(
         self,
         cur_wallet_cash: Optional[float] = None,
     ) -> Tuple[float, bool]:
-        """B07/B25: 线程安全返回 (earn_cash, earn_degraded)；大额突降/意外空列表复核守恒，绝不跨线程踩踏。"""
+        """B07/B25: 线程安全返回 (earn_cash, earn_degraded)；大额突降/累计小跌/意外空列表复核守恒，绝不滑移基线。"""
+        self._last_earn_drop_only_unconserved = False
         if not self.api_key or not self.api_secret:
             self.last_earn_query_degraded = False
             return 0.0, False
         try:
             earn_total = self._query_simple_earn_flexible_cash_once()
             prev_earn = self._last_simple_earn_cash
-            # B07: 降低突降复核阈值至 15%（严于 35% 熔断与 15% H1 降档），且严禁连续 3 次未解释蒸发后自动转信
+            # B07: 活期余额无钱包对冲时严禁向下滑移 _last_simple_earn_cash；累计降幅 > max(50U, 5%) 立即标 earn_degraded
             if prev_earn > 1.0 and earn_total < prev_earn:
                 drop = prev_earn - earn_total
-                if drop > max(50.0, 0.15 * prev_earn):
+                conserved_in_wallet = (
+                    cur_wallet_cash is not None
+                    and self._last_wallet_cash is not None
+                    and (cur_wallet_cash - self._last_wallet_cash) >= drop * 0.80 - 1.0
+                )
+                if drop > max(50.0, 0.05 * prev_earn):
                     recheck = self._query_simple_earn_flexible_cash_once()
                     if abs(recheck - earn_total) > max(1.0, 0.01 * prev_earn):
                         logger.warning(
@@ -638,27 +716,29 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                             earn_total, recheck, prev_earn,
                         )
                         self.last_earn_query_degraded = True
+                        self._last_earn_drop_only_unconserved = False
                         return recheck, True
-                    # 校验 Funding+Spot 现金是否同步增加（正常赎回守恒直接放行，无钱包对冲的蒸发始终标记 earn_degraded）
-                    conserved_in_wallet = (
-                        cur_wallet_cash is not None
-                        and self._last_wallet_cash is not None
-                        and (cur_wallet_cash - self._last_wallet_cash) >= drop * 0.80 - 1.0
-                    )
                     if not conserved_in_wallet:
                         self._earn_drop_confirm_streak += 1
                         logger.warning(
-                            "Simple Earn 活期余额无钱包对冲突降(%.2f -> %.2f, 连续第 %d 次)，持续标记 earn_degraded 冻结峰值/熔断",
-                            prev_earn, earn_total, self._earn_drop_confirm_streak,
+                            "Simple Earn 活期余额无钱包对冲下降(%.2f -> %.2f, 累计降幅 %.2f, 连续第 %d 次)，持续标记 earn_degraded 冻结峰值/熔断",
+                            prev_earn, earn_total, drop, self._earn_drop_confirm_streak,
                         )
                         self.last_earn_query_degraded = True
+                        self._last_earn_drop_only_unconserved = True
                         return earn_total, True
+                elif (not conserved_in_wallet) and drop > 1.0:
+                    # 累计小跌防绕过：虽未达单次 5% 阈值，但未见钱包对冲，绝不向下移动基准锚点 prev_earn
+                    self._earn_drop_confirm_streak = 0
+                    self.last_earn_query_degraded = False
+                    return earn_total, False
             self._earn_drop_confirm_streak = 0
             self._last_simple_earn_cash = earn_total
             self.last_earn_query_degraded = False
             return earn_total, False
         except Exception as exc:
             self.last_earn_query_degraded = True
+            self._last_earn_drop_only_unconserved = False
             if self._last_simple_earn_cash > 1.0:
                 raise RuntimeError(
                     f"美股现货读取 Simple Earn 活期余额异常(前值={self._last_simple_earn_cash:.2f}U)，中止快照防误触熔断: {exc}"
@@ -1076,6 +1156,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         asset: str = "USDC",
         product_id: Optional[str] = None,
         skip_precheck: bool = False,
+        pre_submit_check: Optional[Callable[[], bool]] = None,
     ) -> Dict:
         """从 Funding 资金钱包自动申购 Simple Earn 活期赚币（B04/B06/B11/B18/B24: 新鲜预检、个人额度、sent 语义、5xx/-1006/-1007 未知态）。"""
         if not self.api_key or not self.api_secret:
@@ -1123,6 +1204,8 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                     "amount": float(amt_d),
                     "product_id": pid,
                 }
+        if pre_submit_check is not None and not pre_submit_check():
+            return {"success": False, "sent": False, "unknown_outcome": False, "skipped": True, "reason": "aborted_by_pre_submit_check", "product_id": pid, "asset": a, "amount": float(amt_d)}
         try:
             res = self._signed_request(
                 "POST",
@@ -1167,6 +1250,8 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         wait_sec: float = 6.0,
         skip_precheck: bool = False,
         baseline_earn_total: Optional[float] = None,
+        baseline_funding_free: Optional[float] = None,
+        pre_submit_check: Optional[Callable[[], bool]] = None,
     ) -> Dict:
         """从 Simple Earn 活期赚币严格按额赎回至 Funding（B03/B04/B06/B11/B18/B24: 新鲜预检、sent 语义、5xx/-1006/-1007 未知态、PAID+双侧余额收敛）。"""
         if not self.api_key or not self.api_secret:
@@ -1229,7 +1314,17 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                     return {"success": False, "sent": False, "skipped": True, "reason": "amount_below_min", "redeemed": 0.0}
 
         start_ms = int(time.time() * 1000) + self._time_offset_ms
-        before_free = self.get_funding_asset_free(a, timeout_override=min(5.0, eff_wait or 5.0)) if eff_wait > 0 else 0.0
+        if baseline_funding_free is not None:
+            before_free = float(baseline_funding_free)
+        elif eff_wait > 0:
+            try:
+                before_free = self.get_funding_asset_free(a, timeout_override=min(5.0, eff_wait or 5.0))
+            except Exception as exc:
+                return {"success": False, "sent": False, "unknown_outcome": False, "skipped": True, "product_id": pid, "asset": a, "redeemed": 0.0, "requested": float(expected_d), "reason": f"pre_submit_funding_read_error:{exc}"}
+        else:
+            before_free = 0.0
+        if pre_submit_check is not None and not pre_submit_check():
+            return {"success": False, "sent": False, "unknown_outcome": False, "skipped": True, "product_id": pid, "asset": a, "redeemed": 0.0, "requested": float(expected_d), "reason": "aborted_by_pre_submit_check"}
         params: Dict[str, Any] = {"productId": pid, "destAccount": "FUND"}
         if use_all:
             params["redeemAll"] = "true"
@@ -1440,6 +1535,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             unsettled_degraded=unsettled_degraded,
             funding_asset_free_complete=True,
             unsettled_cash_total=unsettled_cash_total,
+            earn_drop_suspicious=bool(earn_degraded and self._last_earn_drop_only_unconserved),
         )
 
     @staticmethod
@@ -1494,31 +1590,56 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                         logger.warning("子账号划转历史返回非列表结构: %s", rows)
                         continue
                     for r in rows:
-                            if not isinstance(r, dict):
-                                self.last_flow_fetch_had_error = True
-                                logger.warning("子账号划转历史包含非字典行: %r", r)
-                                continue
-                            asset = str(r.get("asset", "")).upper()
-                            if asset not in usd_assets:
-                                continue
-                            qty = float(r.get("qty", 0.0) or 0.0)
-                            if qty <= 0:
-                                continue
-                            t_type = int(r.get("type", 0) or 0)
-                            signed_amt = qty if t_type == 1 else (-qty if t_type == 2 else 0.0)
-                            if abs(signed_amt) <= 1e-8:
-                                continue
-                            tid = str(r.get("tranId") or f"{r.get('time', 0)}:{signed_amt}")
-                            _append_unique(
-                                {
-                                    "external_id": f"SUB:{tid}",
-                                    "ts_ms": int(r.get("time", 0) or 0),
-                                    "amount_usdt": signed_amt,
-                                    "asset": asset,
-                                    "source": "BINANCE_SUB_TRANSFER",
-                                    "note": "主子账号划转",
-                                }
-                            )
+                        if not isinstance(r, dict):
+                            self.last_flow_fetch_had_error = True
+                            logger.warning("子账号划转历史包含非字典行: %r", r)
+                            continue
+                        asset = str(r.get("asset", "") or "").strip().upper()
+                        if not asset:
+                            self.last_flow_fetch_had_error = True
+                            logger.warning("子账号划转历史缺失 asset 字段: %r", r)
+                            continue
+                        if asset not in usd_assets:
+                            continue
+                        try:
+                            raw_qty = r.get("qty")
+                            if isinstance(raw_qty, bool):
+                                raise RuntimeError(f"非法布尔 qty: {raw_qty!r}")
+                            qty = self._parse_finite_float(raw_qty, "sub_transfer.qty", required=True)
+                        except Exception as exc:
+                            self.last_flow_fetch_had_error = True
+                            logger.warning("子账号划转历史缺失或非法 qty(%r): %s", r, exc)
+                            continue
+                        if qty <= 0.0:
+                            self.last_flow_fetch_had_error = True
+                            logger.warning("子账号划转历史非正 qty(%r)", r)
+                            continue
+                        t_type = _parse_strict_int(r.get("type"))
+                        if t_type not in (1, 2):
+                            self.last_flow_fetch_had_error = True
+                            logger.warning("子账号划转历史缺失或非法 type(%r)", r)
+                            continue
+                        ts_ms = _parse_binance_ts_ms_strict(r.get("time"))
+                        if ts_ms is None:
+                            self.last_flow_fetch_had_error = True
+                            logger.warning("子账号划转历史缺失或非法 time(%r)", r)
+                            continue
+                        tid = str(r.get("tranId", "") or "").strip()
+                        if not tid:
+                            self.last_flow_fetch_had_error = True
+                            logger.warning("子账号划转历史缺失 tranId(%r)", r)
+                            continue
+                        signed_amt = qty if t_type == 1 else -qty
+                        _append_unique(
+                            {
+                                "external_id": f"SUB:{tid}",
+                                "ts_ms": ts_ms,
+                                "amount_usdt": signed_amt,
+                                "asset": asset,
+                                "source": "BINANCE_SUB_TRANSFER",
+                                "note": "主子账号划转",
+                            }
+                        )
             except Exception as exc:
                 self.last_flow_fetch_had_error = True
                 logger.warning("读取子账号划转历史失败: %s", exc)
@@ -1537,39 +1658,57 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                     logger.warning("充值历史返回非列表结构: %s", d_rows)
                     continue
                 for r in d_rows:
-                        if not isinstance(r, dict):
-                            self.last_flow_fetch_had_error = True
-                            logger.warning("充值历史包含非字典行: %r", r)
-                            continue
-                        if "status" in r and r.get("status") is not None:
-                            try:
-                                d_status = int(r["status"])
-                            except Exception as exc:
-                                self.last_flow_fetch_had_error = True
-                                logger.warning("解析充值记录状态异常(%s): %s", r.get("status"), exc)
-                                continue
-                            if d_status not in (1, 6):
-                                continue
-                        else:
-                            d_status = 1
-                        asset = str(r.get("coin", "")).upper()
-                        if asset not in usd_assets:
-                            continue
-                        amt = float(r.get("amount", 0.0) or 0.0)
-                        if amt <= 0:
-                            continue
-                        ts_ms = _parse_binance_ts_ms(r.get("insertTime"), now_ms)
-                        did = str(r.get("id") or r.get("txId") or f"{ts_ms}:{amt}")
-                        _append_unique(
-                            {
-                                "external_id": f"DEP:{did}",
-                                "ts_ms": ts_ms,
-                                "amount_usdt": amt,
-                                "asset": asset,
-                                "source": "BINANCE_DEPOSIT",
-                                "note": "充值已入账(待区块解锁)" if d_status == 6 else "充值入金",
-                            }
-                        )
+                    if not isinstance(r, dict):
+                        self.last_flow_fetch_had_error = True
+                        logger.warning("充值历史包含非字典行: %r", r)
+                        continue
+                    asset = str(r.get("coin", "") or "").strip().upper()
+                    if not asset:
+                        self.last_flow_fetch_had_error = True
+                        logger.warning("充值历史缺失 coin 字段: %r", r)
+                        continue
+                    if asset not in usd_assets:
+                        continue
+                    d_status = _parse_strict_int(r.get("status"))
+                    if d_status is None:
+                        self.last_flow_fetch_had_error = True
+                        logger.warning("充值历史缺失或非法 status(%r)", r)
+                        continue
+                    if d_status not in (1, 6):
+                        continue
+                    try:
+                        raw_amt = r.get("amount")
+                        if isinstance(raw_amt, bool):
+                            raise RuntimeError(f"非法布尔 amount: {raw_amt!r}")
+                        amt = self._parse_finite_float(raw_amt, "deposit.amount", required=True)
+                    except Exception as exc:
+                        self.last_flow_fetch_had_error = True
+                        logger.warning("充值历史缺失或非法 amount(%r): %s", r, exc)
+                        continue
+                    if amt <= 0.0:
+                        self.last_flow_fetch_had_error = True
+                        logger.warning("充值历史非正 amount(%r)", r)
+                        continue
+                    ts_ms = _parse_binance_ts_ms_strict(r.get("insertTime"))
+                    if ts_ms is None:
+                        self.last_flow_fetch_had_error = True
+                        logger.warning("充值历史缺失或非法 insertTime(%r)", r)
+                        continue
+                    did = str(r.get("id") or r.get("txId") or "").strip()
+                    if not did:
+                        self.last_flow_fetch_had_error = True
+                        logger.warning("充值历史缺失业务号 id/txId(%r)", r)
+                        continue
+                    _append_unique(
+                        {
+                            "external_id": f"DEP:{did}",
+                            "ts_ms": ts_ms,
+                            "amount_usdt": amt,
+                            "asset": asset,
+                            "source": "BINANCE_DEPOSIT",
+                            "note": "充值已入账(待区块解锁)" if d_status == 6 else "充值入金",
+                        }
+                    )
         except Exception as exc:
             self.last_flow_fetch_had_error = True
             logger.warning("读取充值历史失败: %s", exc)
@@ -1587,47 +1726,69 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                     logger.warning("提现历史返回非列表结构: %s", w_rows)
                     continue
                 for r in w_rows:
-                        if not isinstance(r, dict):
+                    if not isinstance(r, dict):
+                        self.last_flow_fetch_had_error = True
+                        logger.warning("提现历史包含非字典行: %r", r)
+                        continue
+                    asset = str(r.get("coin", "") or "").strip().upper()
+                    if not asset:
+                        self.last_flow_fetch_had_error = True
+                        logger.warning("提现历史缺失 coin 字段: %r", r)
+                        continue
+                    if asset not in usd_assets:
+                        continue
+                    w_status = _parse_strict_int(r.get("status"))
+                    if w_status not in (0, 1, 2, 3, 4, 5, 6):
+                        self.last_flow_fetch_had_error = True
+                        logger.warning("提现历史缺失或非法 status(%r)", r)
+                        continue
+                    try:
+                        raw_amt = r.get("amount")
+                        if isinstance(raw_amt, bool):
+                            raise RuntimeError(f"非法布尔 amount: {raw_amt!r}")
+                        amt = self._parse_finite_float(raw_amt, "withdraw.amount", required=True)
+                    except Exception as exc:
+                        self.last_flow_fetch_had_error = True
+                        logger.warning("提现历史缺失或非法 amount(%r): %s", r, exc)
+                        continue
+                    if amt <= 0.0:
+                        self.last_flow_fetch_had_error = True
+                        logger.warning("提现历史非正 amount(%r)", r)
+                        continue
+                    apply_ms = _parse_binance_ts_ms_strict(r.get("applyTime") or r.get("completeTime"))
+                    comp_ms = _parse_binance_ts_ms_strict(r.get("completeTime") or r.get("updateTime") or r.get("applyTime"))
+                    wid = str(r.get("id") or r.get("txId") or "").strip()
+                    if not wid:
+                        self.last_flow_fetch_had_error = True
+                        logger.warning("提现历史缺失业务号 id/txId(%r)", r)
+                        continue
+                    if w_status in (0, 2, 4, 6):
+                        if apply_ms is None:
                             self.last_flow_fetch_had_error = True
-                            logger.warning("提现历史包含非字典行: %r", r)
+                            logger.warning("提现历史缺失或非法 applyTime/completeTime(%r)", r)
                             continue
-                        if "status" in r and r.get("status") is not None:
-                            try:
-                                w_status = int(r["status"])
-                            except Exception as exc:
-                                self.last_flow_fetch_had_error = True
-                                logger.warning("解析提现记录状态异常(%s): %s", r.get("status"), exc)
-                                continue
-                        else:
-                            w_status = 6
-                        asset = str(r.get("coin", "")).upper()
-                        if asset not in usd_assets:
+                        _append_unique(
+                            {
+                                "external_id": f"WD:{wid}",
+                                "ts_ms": apply_ms,
+                                "amount_usdt": -amt,
+                                "asset": asset,
+                                "source": "BINANCE_WITHDRAW",
+                                "note": "提现出金" if w_status == 6 else f"提现在途(status={w_status})",
+                            }
+                        )
+                    elif w_status in (1, 3, 5):
+                        if comp_ms is None:
+                            self.last_flow_fetch_had_error = True
+                            logger.warning("提现回冲历史缺失或非法时间(%r)", r)
                             continue
-                        amt = float(r.get("amount", 0.0) or 0.0)
-                        if amt <= 0:
-                            continue
-                        apply_ms = _parse_binance_ts_ms(r.get("applyTime") or r.get("completeTime"), now_ms)
-                        comp_ms = _parse_binance_ts_ms(r.get("completeTime") or r.get("updateTime"), now_ms)
-                        wid = str(r.get("id") or r.get("txId") or f"{apply_ms}:{amt}")
-                        if w_status in (0, 2, 4, 6):
-                            _append_unique(
-                                {
-                                    "external_id": f"WD:{wid}",
-                                    "ts_ms": apply_ms,
-                                    "amount_usdt": -amt,
-                                    "asset": asset,
-                                    "source": "BINANCE_WITHDRAW",
-                                    "note": "提现出金" if w_status == 6 else f"提现在途(status={w_status})",
-                                }
-                            )
-                        elif w_status in (1, 3, 5):
-                            _append_unique(
-                                {
-                                    "external_id": f"WD_REV:{wid}",
-                                    "reverses_external_id": f"WD:{wid}",
-                                    "ts_ms": comp_ms,
-                                    "amount_usdt": amt,
-                                    "asset": asset,
+                        _append_unique(
+                            {
+                                "external_id": f"WD_REV:{wid}",
+                                "reverses_external_id": f"WD:{wid}",
+                                "ts_ms": comp_ms,
+                                "amount_usdt": amt,
+                                "asset": asset,
                                     "source": "BINANCE_WITHDRAW_REVERSAL",
                                     "note": f"提现退回回冲(status={w_status})",
                                 }
@@ -1819,6 +1980,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         price: Optional[float] = None,
         time_in_force: str = "DAY",
         trading_session: str = "RTH",
+        client_order_id: Optional[str] = None,
     ) -> str:
         params: Dict[str, Any] = {
             "symbol": self._equity_ticker(symbol),
@@ -1828,7 +1990,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             "timeInForce": time_in_force,
             "tradingSession": trading_session,
             "tokenize": "true" if self.tokenize else "false",
-            "clientOrderId": uuid.uuid4().hex,
+            "clientOrderId": str(client_order_id).strip() if client_order_id else uuid.uuid4().hex,
         }
         if order_type.upper() == "LIMIT" and price is not None:
             params["price"] = self._fmt_price(price)
@@ -2044,6 +2206,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         max_notional_budget: Optional[float] = None,
         max_cash_budget: Optional[float] = None,
         pre_submit_check: Optional[Callable[[], bool]] = None,
+        on_order_submitted: Optional[Callable[[Dict[str, Any]], None]] = None,
     ) -> ExecutionResult:
         rth = is_nyse_rth_now()
         session = "RTH" if rth else "24H"
@@ -2051,6 +2214,11 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         filled_total = 0.0
         weighted_notional = 0.0
         last_oid = ""
+        last_cid = ""
+        unresolved_qty = 0.0
+        unresolved_notional = 0.0
+        unresolved_status = ""
+        unresolved_cid = ""
         pre_wallet_qty = self._get_funding_symbol_qty(symbol)
 
         for idx, slip in enumerate((entry_slippage_pct, retry_slippage_pct)):
@@ -2101,16 +2269,41 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             if pre_submit_check is not None and not pre_submit_check():
                 logger.warning("下单前最终门禁检查未通过，中止买入 %s (tier=%d)", symbol, idx + 1)
                 break
-            oid = self._place_equity_order(
-                symbol=symbol,
-                side="BUY",
-                order_type="LIMIT",
-                qty=rem,
-                price=limit_px,
-                time_in_force="DAY",
-                trading_session=session,
-            )
+            cid = uuid.uuid4().hex
+            place_kw: Dict[str, Any] = {
+                "symbol": symbol,
+                "side": "BUY",
+                "order_type": "LIMIT",
+                "qty": rem,
+                "price": limit_px,
+                "time_in_force": "DAY",
+                "trading_session": session,
+            }
+            try:
+                p_params = inspect.signature(self._place_equity_order).parameters
+                if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in p_params.values()) or "client_order_id" in p_params:
+                    place_kw["client_order_id"] = cid
+            except Exception:
+                pass
+            oid = self._place_equity_order(**place_kw)
             last_oid = oid
+            last_cid = cid
+            if on_order_submitted is not None:
+                try:
+                    on_order_submitted(
+                        {
+                            "symbol": symbol,
+                            "engine": engine,
+                            "order_id": str(oid),
+                            "client_order_id": cid,
+                            "qty": float(rem),
+                            "limit_price": float(limit_px),
+                            "reserved_notional": round(float(rem) * float(limit_px), 6),
+                            "status": "NEW",
+                        }
+                    )
+                except Exception as exc:
+                    logger.warning("on_order_submitted 回调异常(%s, %s): %s", symbol, oid, exc)
             st, fq, apx = self._poll_order_detail(oid, timeout_sec=10.0)
             st_final = str(st or "").upper()
             if st_final != "FILLED":
@@ -2131,24 +2324,48 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             if fq > 0:
                 filled_total += fq
                 weighted_notional += fq * (apx if apx > 0 else limit_px)
-            if filled_total >= target_qty * 0.99:
-                break
-            # B09: 严禁在一档订单未确认终态（如撤单超时仍为 NEW/PARTIALLY_FILLED/UNKNOWN）时继续补发二档
+            # B09: 严禁在一档订单未确认终态（如撤单超时仍为 NEW/PARTIALLY_FILLED/UNKNOWN）时继续补发二档，且必须保留未决敞口
             if st_final not in ("FILLED", "CANCELED", "REJECTED", "EXPIRED"):
+                unfilled_on_order = max(0.0, float(rem) - float(fq))
+                if unfilled_on_order > 1e-9:
+                    unresolved_qty = unfilled_on_order
+                    unresolved_notional = round(unfilled_on_order * float(limit_px), 6)
+                    unresolved_status = st_final or "UNKNOWN"
+                    unresolved_cid = cid
                 logger.warning(
-                    "美股现货买入 %s 订单 %s 撤单后仍非确定终态(status=%s)，中止二档以防双单超预算",
+                    "美股现货买入 %s 订单 %s 撤单后仍非确定终态(status=%s, 未决=%.4f股/%.2fU)，中止二档并保留组合预算预留",
                     symbol,
                     oid,
                     st_final,
+                    unresolved_qty,
+                    unresolved_notional,
                 )
+                break
+            if filled_total >= target_qty * 0.99:
                 break
 
         if filled_total < spec.min_qty:
+            if unresolved_qty > 0.0:
+                return ExecutionResult(
+                    success=False,
+                    symbol=symbol,
+                    action="EQUITY_OPEN_PENDING_UNKNOWN",
+                    order_id=last_oid,
+                    requested_qty=target_qty,
+                    order_status=unresolved_status,
+                    unresolved_qty=unresolved_qty,
+                    unresolved_notional=unresolved_notional,
+                    client_order_id=unresolved_cid or last_cid,
+                    message=f"[美股现货] 保护性限价买单未成交且撤单未确认终态({unresolved_status}, {symbol})",
+                )
             return ExecutionResult(
                 success=False,
                 symbol=symbol,
                 action="EQUITY_OPEN_UNFILLED",
                 order_id=last_oid,
+                requested_qty=target_qty,
+                order_status="CANCELED",
+                client_order_id=last_cid,
                 message=f"[美股现货] 保护性限价买单未成交 ({symbol})",
             )
 
@@ -2178,6 +2395,12 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             order_id=last_oid,
             sl_order_id="CLIENT_GUARD",
             tp_order_id=tp_oid,
+            is_partial=(unresolved_qty > 0.0),
+            requested_qty=target_qty,
+            order_status=unresolved_status or "FILLED",
+            unresolved_qty=unresolved_qty,
+            unresolved_notional=unresolved_notional,
+            client_order_id=unresolved_cid or last_cid,
             message=f"[美股现货] 成交 {filled_total:.4f} 股 @ {avg_entry:.2f}（tokenize=false，客户端止损守护 {initial_sl:.2f}）",
         )
 
@@ -2265,12 +2488,33 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 trading_session="RTH",
             )
             st, fq, apx = self._poll_order_detail(oid, timeout_sec=10.0)
-            if st != "FILLED":
+            st_final = str(st or "").upper()
+            if st_final != "FILLED":
                 self._cancel_order(oid)
-                _, fq, apx = self._poll_order_detail(oid, timeout_sec=2.0)
+                st_after, fq, apx = self._poll_order_detail(oid, timeout_sec=2.0)
+                st_final = str(st_after or "").upper()
             if fq < target_qty * 0.999:
                 fq, apx = _reconcile_sold_from_wallet(fq, 0.0, apx if apx > 0 else limit_px)
             rem = floor_to_step(target_qty - fq, spec.step_size)
+            # B08: 首单撤单后仍非确定终态（如 NEW/PARTIALLY_FILLED/UNKNOWN），严禁补发市价兜底卖单防双卖
+            if st_final not in ("FILLED", "CANCELED", "REJECTED", "EXPIRED"):
+                logger.warning(
+                    "[美股现货] 正盘卖单 %s(%s) 撤单后仍非确定终态(status=%s)，禁止补发市价兜底单防双卖",
+                    symbol, oid, st_final,
+                )
+                return ExecutionResult(
+                    success=fq > 0,
+                    symbol=symbol,
+                    action="EQUITY_CLOSE_PENDING_CANCEL",
+                    filled_qty=fq,
+                    avg_price=apx if apx > 0 else limit_px,
+                    order_id=oid,
+                    requested_qty=target_qty,
+                    is_partial=True,
+                    order_status=st_final or "UNKNOWN",
+                    unresolved_qty=max(0.0, rem),
+                    message=f"[美股现货] 卖单 {oid} 撤单未确认终态({st_final})，禁止补发市价兜底单防双卖",
+                )
             if self._is_tradable_rem(rem, bid1, spec):
                 m_oid = self._place_equity_order(
                     symbol=symbol,
@@ -2314,6 +2558,8 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         filled_total = 0.0
         weighted = 0.0
         last_oid = ""
+        pending_cancel_status = ""
+        pending_cancel_rem = 0.0
         for slip in (max(exit_slippage_pct, 0.005), 0.015):
             rem = floor_to_step(target_qty - filled_total, spec.step_size)
             if rem < spec.min_qty:
@@ -2333,17 +2579,42 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             )
             last_oid = oid
             st, fq, apx = self._poll_order_detail(oid, timeout_sec=10.0)
-            if st != "FILLED":
+            st_final = str(st or "").upper()
+            if st_final != "FILLED":
                 self._cancel_order(oid)
-                _, fq, apx = self._poll_order_detail(oid, timeout_sec=2.0)
+                st_after, fq, apx = self._poll_order_detail(oid, timeout_sec=2.0)
+                st_final = str(st_after or "").upper()
             if fq < rem * 0.999:
                 fq, apx = _reconcile_sold_from_wallet(fq, filled_total, apx if apx > 0 else limit_px)
             if fq > 0:
                 filled_total += fq
                 weighted += fq * (apx if apx > 0 else limit_px)
+            # B08: 延长时段一档卖单撤单后仍非终态，立即中止严禁补发二档限价卖单防双卖
+            if st_final not in ("FILLED", "CANCELED", "REJECTED", "EXPIRED"):
+                pending_cancel_status = st_final or "UNKNOWN"
+                pending_cancel_rem = max(0.0, floor_to_step(target_qty - filled_total, spec.step_size))
+                logger.warning(
+                    "[美股现货] 延长时段卖单 %s(%s) 撤单后仍非确定终态(status=%s)，禁止补发二档卖单防双卖",
+                    symbol, oid, pending_cancel_status,
+                )
+                break
 
         avg_px = weighted / filled_total if filled_total > 0 else bid1
         rem_ext = floor_to_step(target_qty - filled_total, spec.step_size)
+        if pending_cancel_status:
+            return ExecutionResult(
+                success=filled_total > 0,
+                symbol=symbol,
+                action="EQUITY_CLOSE_PENDING_CANCEL",
+                filled_qty=filled_total,
+                avg_price=avg_px,
+                order_id=last_oid,
+                requested_qty=target_qty,
+                is_partial=True,
+                order_status=pending_cancel_status,
+                unresolved_qty=pending_cancel_rem,
+                message=f"[美股现货] 延长时段卖单 {last_oid} 撤单未确认终态({pending_cancel_status})，禁止补发二档卖单防双卖",
+            )
         return ExecutionResult(
             success=filled_total > 0,
             symbol=symbol,
