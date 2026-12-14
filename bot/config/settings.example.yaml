@@ -97,16 +97,21 @@ core_sweep:
   breaker_core_target_mult: 0.0
 
 simple_earn_auto_sweep:
-  # 美股现货闲置 USDC 全自动活期生息（Funding ↔ Simple Earn Flexible 0手续费直进直出；仅 equity_spot + live 生效）
-  enabled: true
+  # 美股现货闲置 USDC 全自动活期生息（Funding ↔ Simple Earn Flexible 0手续费直进直出；仅 equity_spot + live 且显式设 true 时生效）
+  # 安全默认关闭：请先在 VPS 跑通 verify_simple_earn_micro.py 微额闭环确认权限与终态后，再在正式 settings.yaml 中改为 true
+  enabled: false
   asset: "USDC"
   product_id: "USDC001"
-  # Funding 资金钱包常驻保留缓冲现金
+  # 灰度封顶期独立生息授权上限（0.0 表示：若设置了 capital_cap_usdt > 0 则自动封顶在 capital_cap_usdt 内，不触碰灰度外闲钱；全额复利时无上限）
+  max_manage_usdt: 0.0
+  # Funding 资金钱包常驻保留缓冲现金（按单币 USDC 计算）
   reserve_cash_usdt: 20.0
   # 超出保留缓冲后，至少满此金额才触发自动申购（防极小碎钱频繁申购）
   min_subscribe_usdt: 50.0
-  # 赎回后轮询 Funding 钱包到账最大等待秒数
-  redeem_wait_sec: 6.0
+  # 锁外预赎回终态对账最大等待秒数（硬上限 30s，不占用 _op_lock 止损锁）
+  redeem_wait_sec: 10.0
+  # 同日赎回后反向申购冷却秒数（防止先赎多一点紧接着立刻反向申购抖动）
+  reverse_cooldown_sec: 1800
 
 web_dashboard:
   host: "0.0.0.0"

@@ -12,6 +12,7 @@ import time
 import urllib.parse
 import uuid
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_UP
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -95,7 +96,9 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         self.last_flow_fetch_had_error: bool = False
         self.last_snapshot_used_closed_ref: bool = False
         self._last_simple_earn_cash: float = 0.0
+        self.last_earn_query_degraded: bool = False
         self._earn_product_id_cache: Dict[str, str] = {}
+        self._earn_product_info_cache: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
         self._req_tls = threading.local()
         self._yield_cache_ttl_sec: float = 1800.0
         self._yield_err_backoff_sec: float = 120.0
@@ -455,16 +458,19 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         return rows
 
     def check_api_restrictions(self) -> Dict:
-        """启动前校验币安 API 权限：严禁开启提现权限。"""
+        """启动前校验币安 API 权限：严禁开启提现权限，并如实核验现货交易权限。"""
         if not self.api_key or not self.api_secret:
             return {"checked": False}
         data = self._signed_request("GET", "/sapi/v1/account/apiRestrictions")
-        if isinstance(data, dict) and bool(data.get("enableWithdrawals", False)):
+        if not isinstance(data, dict) or "enableWithdrawals" not in data:
+            raise RuntimeError(f"币安 apiRestrictions 返回结构异常，无法确认权限边界: {data}")
+        if bool(data.get("enableWithdrawals", False)):
             raise SecurityViolation("安全红线：检测到币安美股现货 API Key 开启了提现权限 (enableWithdrawals=true)，拒绝启动！")
         return {
             "checked": True,
-            "enableWithdrawals": bool(data.get("enableWithdrawals", False)) if isinstance(data, dict) else False,
-            "ipRestrict": bool(data.get("ipRestrict", False)) if isinstance(data, dict) else False,
+            "enableWithdrawals": bool(data.get("enableWithdrawals", False)),
+            "ipRestrict": bool(data.get("ipRestrict", False)),
+            "enableSpotAndMarginTrading": bool(data.get("enableSpotAndMarginTrading", False)),
         }
 
     def get_exchange_positions(self) -> Dict[str, Dict]:
@@ -507,105 +513,279 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         return out
 
     def _fetch_simple_earn_flexible_cash(self) -> float:
-        """P0-2: 读取同子账号内币安活期赚币 (Simple Earn Flexible) 稳定币余额并计入总净值（防申购活期误触 35% 熔断）。"""
+        """P0-2/审计05/27: 完整分页读取同子账号 Simple Earn 活期稳定币余额；异常或结构畸形标记降级不静默归零。"""
+        self.last_earn_query_degraded = False
         if not self.api_key or not self.api_secret:
             return 0.0
         earn_total = 0.0
+        fetched = 0
+        expected_total: Optional[int] = None
         try:
-            for page in range(1, 6):
+            for page in range(1, 21):
                 data = self._signed_request(
                     "GET",
                     "/sapi/v1/simple-earn/flexible/position",
                     {"current": page, "size": 100},
                 )
-                rows = data.get("rows", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
-                if not isinstance(rows, list) or not rows:
+                if isinstance(data, dict):
+                    if "rows" not in data or not isinstance(data.get("rows"), list):
+                        raise RuntimeError(f"Simple Earn 持仓响应结构异常: {data}")
+                    rows = data["rows"]
+                    if data.get("total") is not None:
+                        expected_total = int(data["total"])
+                elif isinstance(data, list):
+                    rows = data
+                else:
+                    raise RuntimeError(f"Simple Earn 持仓响应非列表/字典: {type(data).__name__}")
+                if not rows:
                     break
+                fetched += len(rows)
                 for r in rows:
                     if not isinstance(r, dict):
                         continue
                     asset = str(r.get("asset", "")).upper()
                     if asset in self.USD_CASH_ASSETS:
                         earn_total += float(r.get("totalAmount", 0.0) or 0.0)
+                if expected_total is not None and fetched >= expected_total:
+                    break
                 if len(rows) < 100:
                     break
+            if expected_total is not None and fetched < expected_total:
+                raise RuntimeError(f"Simple Earn 活期持仓分页不完整: fetched={fetched} < total={expected_total}")
             self._last_simple_earn_cash = earn_total
             return earn_total
         except Exception as exc:
+            self.last_earn_query_degraded = True
             if self._last_simple_earn_cash > 1.0:
                 raise RuntimeError(
                     f"美股现货读取 Simple Earn 活期余额异常(前值={self._last_simple_earn_cash:.2f}U)，中止快照防误触熔断: {exc}"
                 )
-            logger.debug("读取 Simple Earn 活期持仓跳过: %s", exc)
+            logger.warning("读取 Simple Earn 活期持仓异常（已标记 earn_degraded 冻结峰值/熔断）: %s", exc)
             return 0.0
 
-    def _get_funding_asset_free(self, asset: str = "USDC") -> float:
-        """读取 Funding 资金钱包中指定稳定币的 free 可用余额。"""
+    def _fetch_funding_only_rows(
+        self,
+        timeout_override: Optional[float] = None,
+        max_attempts_override: Optional[int] = 1,
+    ) -> List[Dict[str, Any]]:
+        """单钱包快查：仅读取 Funding 资金钱包，避免顺带阻塞在 Spot 接口上。"""
+        data = self._signed_request(
+            "POST",
+            "/sapi/v1/asset/get-funding-asset",
+            timeout_override=timeout_override,
+            max_attempts_override=max_attempts_override,
+        )
+        if not isinstance(data, list):
+            raise RuntimeError(f"Funding 钱包响应结构异常: {data}")
+        return [dict(x, _wallet="funding") for x in data if isinstance(x, dict)]
+
+    def get_funding_asset_free(self, asset: str = "USDC", timeout_override: Optional[float] = None) -> float:
+        """读取 Funding 资金钱包中指定稳定币的 free 可用余额（单钱包快查，不等待 Spot）。"""
         target = str(asset or "USDC").strip().upper()
         total = 0.0
-        for r in self._fetch_wallet_rows():
-            if str(r.get("_wallet", "funding")) != "funding":
-                continue
+        for r in self._fetch_funding_only_rows(timeout_override=timeout_override, max_attempts_override=1):
             if str(r.get("asset", "")).upper() == target:
                 total += float(r.get("free", 0.0) or 0.0)
         return total
+
+    def _get_funding_asset_free(self, asset: str = "USDC") -> float:
+        """向后兼容别名，委托单钱包快查。"""
+        return self.get_funding_asset_free(asset)
+
+    @staticmethod
+    def _quantize_money(amount: float, rounding: str) -> Decimal:
+        val = float(amount)
+        if not math.isfinite(val):
+            raise ValueError(f"金额必须为有限数值，收到 {amount!r}")
+        try:
+            d = Decimal(str(val))
+        except InvalidOperation as exc:
+            raise ValueError(f"无法解析金额: {amount!r}") from exc
+        return d.quantize(Decimal("0.01"), rounding=rounding)
+
+    def get_simple_earn_product_info(
+        self,
+        asset: str = "USDC",
+        product_id: Optional[str] = None,
+        force_refresh: bool = False,
+    ) -> Optional[Dict[str, Any]]:
+        """查询 Simple Earn 活期产品列表并强制核验 asset 与 productId 绑定关系（短 TTL 60s 缓存）。"""
+        a = str(asset or "USDC").strip().upper()
+        now_m = time.monotonic()
+        cached = self._earn_product_info_cache.get(a)
+        rows: Optional[List[Dict[str, Any]]] = None
+        if (not force_refresh) and cached and (now_m - cached[0]) < 60.0:
+            rows = cached[1]
+        if rows is None:
+            data = self._signed_request(
+                "GET",
+                "/sapi/v1/simple-earn/flexible/list",
+                {"asset": a, "size": 50},
+            )
+            raw_rows = data.get("rows", []) if isinstance(data, dict) else (data if isinstance(data, list) else None)
+            if not isinstance(raw_rows, list):
+                raise RuntimeError(f"Simple Earn 产品列表响应异常: {data}")
+            rows = [dict(r) for r in raw_rows if isinstance(r, dict)]
+            self._earn_product_info_cache[a] = (now_m, rows)
+
+        exp_pid = str(product_id or "").strip()
+        if exp_pid:
+            for r in rows:
+                if str(r.get("productId", "")).strip() == exp_pid:
+                    row_asset = str(r.get("asset", "")).strip().upper()
+                    if row_asset != a:
+                        raise ValueError(
+                            f"Simple Earn 产品与资产错配: 期望 asset={a}, 但 productId={exp_pid} 归属 {row_asset}"
+                        )
+                    self._earn_product_id_cache[a] = exp_pid
+                    return r
+            raise ValueError(f"Simple Earn 产品列表中未找到匹配资产 {a} 的 productId={exp_pid}")
+
+        for r in rows:
+            if str(r.get("asset", "")).strip().upper() != a:
+                continue
+            if (
+                str(r.get("status", "")).upper() == "PURCHASING"
+                and bool(r.get("canPurchase", False))
+                and (not bool(r.get("isSoldOut", False)))
+            ):
+                pid = str(r.get("productId", "")).strip()
+                if pid:
+                    self._earn_product_id_cache[a] = pid
+                    return r
+        # 退化查找任意同资产产品（如停购但仍可赎回）
+        for r in rows:
+            if str(r.get("asset", "")).strip().upper() == a and str(r.get("productId", "")).strip():
+                return r
+        return None
 
     def _resolve_simple_earn_product_id(
         self,
         asset: str = "USDC",
         explicit_id: Optional[str] = None,
     ) -> Optional[str]:
-        """解析币安 Simple Earn 活期产品 ID（优先显式配置/缓存，否则查询 flexible/list）。"""
-        a = str(asset or "USDC").strip().upper()
-        if explicit_id and str(explicit_id).strip():
-            pid = str(explicit_id).strip()
-            self._earn_product_id_cache[a] = pid
-            return pid
-        if a in self._earn_product_id_cache:
-            return self._earn_product_id_cache[a]
-        data = self._signed_request(
-            "GET",
-            "/sapi/v1/simple-earn/flexible/list",
-            {"asset": a, "size": 20},
-        )
-        rows = data.get("rows", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
-        for r in rows:
-            if not isinstance(r, dict):
-                continue
-            if str(r.get("asset", "")).upper() != a:
-                continue
-            if str(r.get("status", "")).upper() == "PURCHASING" and bool(r.get("canPurchase", True)):
-                pid = str(r.get("productId", "")).strip()
-                if pid:
-                    self._earn_product_id_cache[a] = pid
-                    return pid
-        return None
+        """解析并强校验 Simple Earn 活期产品 ID（绝不跳过资产绑定检查）。"""
+        info = self.get_simple_earn_product_info(asset=asset, product_id=explicit_id)
+        if not info:
+            return None
+        return str(info.get("productId", "")).strip() or None
 
-    def get_simple_earn_flexible_balance(self, asset: str = "USDC") -> float:
-        """查询同子账号 Simple Earn 活期指定稳定币总余额。"""
+    def get_simple_earn_flexible_balance(
+        self,
+        asset: str = "USDC",
+        product_id: Optional[str] = None,
+        redeemable_only: bool = False,
+    ) -> float:
+        """完整分页查询同子账号 Simple Earn 活期余额（支持按 productId 过滤与扣除抵押占用）。"""
         if not self.api_key or not self.api_secret:
             return 0.0
         a = str(asset or "USDC").strip().upper()
+        exp_pid = str(product_id or "").strip()
         total = 0.0
-        for page in range(1, 6):
-            data = self._signed_request(
-                "GET",
-                "/sapi/v1/simple-earn/flexible/position",
-                {"asset": a, "current": page, "size": 100},
-            )
-            rows = data.get("rows", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
-            if not isinstance(rows, list) or not rows:
+        fetched = 0
+        expected_total: Optional[int] = None
+        for page in range(1, 21):
+            params: Dict[str, Any] = {"asset": a, "current": page, "size": 100}
+            if exp_pid:
+                params["productId"] = exp_pid
+            data = self._signed_request("GET", "/sapi/v1/simple-earn/flexible/position", params)
+            if isinstance(data, dict):
+                if "rows" not in data or not isinstance(data.get("rows"), list):
+                    raise RuntimeError(f"Simple Earn 活期持仓响应异常: {data}")
+                rows = data["rows"]
+                if data.get("total") is not None:
+                    expected_total = int(data["total"])
+            elif isinstance(data, list):
+                rows = data
+            else:
+                raise RuntimeError(f"Simple Earn 活期持仓响应非列表/字典: {type(data).__name__}")
+            if not rows:
                 break
+            fetched += len(rows)
             for r in rows:
                 if not isinstance(r, dict):
                     continue
-                if str(r.get("asset", "")).upper() == a:
-                    total += float(r.get("totalAmount", 0.0) or 0.0)
+                if str(r.get("asset", "")).upper() != a:
+                    continue
+                if exp_pid and str(r.get("productId", "")).strip() != exp_pid:
+                    continue
+                if redeemable_only and (r.get("canRedeem") is False):
+                    continue
+                tot_amt = float(r.get("totalAmount", 0.0) or 0.0)
+                if redeemable_only:
+                    coll_amt = float(r.get("collateralAmount", 0.0) or 0.0)
+                    tot_amt = max(0.0, tot_amt - coll_amt)
+                total += tot_amt
+            if expected_total is not None and fetched >= expected_total:
+                break
             if len(rows) < 100:
                 break
-        if a == "USDC":
-            self._last_simple_earn_cash = total
+        if expected_total is not None and fetched < expected_total:
+            raise RuntimeError(f"Simple Earn 活期持仓分页不完整: fetched={fetched} < total={expected_total}")
         return total
+
+    def get_simple_earn_op_status(
+        self,
+        op_type: str,
+        biz_id: str,
+        asset: str = "USDC",
+        product_id: Optional[str] = None,
+        start_time_ms: Optional[int] = None,
+        timeout_override: Optional[float] = 5.0,
+    ) -> Dict[str, Any]:
+        """查询 Simple Earn 申购/赎回官方历史终态（SUCCESS / PAID / FAILED / PENDING / UNKNOWN）。"""
+        if not self.api_key or not self.api_secret:
+            return {"status": "UNKNOWN", "terminal": False}
+        op = str(op_type or "").strip().upper()
+        bid = str(biz_id or "").strip()
+        a = str(asset or "USDC").strip().upper()
+        now_ms = int(time.time() * 1000) + self._time_offset_ms
+        since = int(start_time_ms) if (start_time_ms and start_time_ms > 0) else (now_ms - 24 * 3600 * 1000)
+        path = (
+            "/sapi/v1/simple-earn/flexible/history/subscriptionRecord"
+            if op == "SUBSCRIBE"
+            else "/sapi/v1/simple-earn/flexible/history/redemptionRecord"
+        )
+        id_key = "purchaseId" if op == "SUBSCRIBE" else "redeemId"
+        params: Dict[str, Any] = {
+            "asset": a,
+            "startTime": since,
+            "endTime": now_ms + 60000,
+            "current": 1,
+            "size": 100,
+        }
+        if product_id:
+            params["productId"] = str(product_id).strip()
+        data = self._signed_request(
+            "GET",
+            path,
+            params,
+            timeout_override=timeout_override,
+            max_attempts_override=1,
+        )
+        rows = data.get("rows", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
+        if not isinstance(rows, list):
+            return {"status": "UNKNOWN", "terminal": False, "raw": data}
+        for r in rows:
+            if not isinstance(r, dict):
+                continue
+            if bid and str(r.get(id_key, "")).strip() != bid:
+                continue
+            st = str(r.get("status", "")).strip().upper()
+            amt = float(r.get("amount", 0.0) or 0.0)
+            if op == "SUBSCRIBE":
+                if st == "SUCCESS":
+                    return {"status": st, "terminal": True, "ok": True, "amount": amt, "record": r}
+                if st in ("FAILED", "FAIL"):
+                    return {"status": st, "terminal": True, "ok": False, "amount": amt, "record": r}
+                return {"status": st or "PURCHASING", "terminal": False, "ok": False, "amount": amt, "record": r}
+            else:
+                if st == "PAID":
+                    return {"status": st, "terminal": True, "ok": True, "amount": amt, "record": r}
+                if st in ("FAILED", "FAIL"):
+                    return {"status": st, "terminal": True, "ok": False, "amount": amt, "record": r}
+                return {"status": st or "CREATED", "terminal": False, "ok": False, "amount": amt, "record": r}
+        return {"status": "NOT_FOUND", "terminal": False, "ok": False}
 
     def subscribe_simple_earn_flexible(
         self,
@@ -613,35 +793,51 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         asset: str = "USDC",
         product_id: Optional[str] = None,
     ) -> Dict:
-        """从 Funding 资金钱包自动申购 Simple Earn 活期赚币（0 手续费，autoSubscribe=false）。"""
+        """从 Funding 资金钱包自动申购 Simple Earn 活期赚币（严格 Decimal、产品校验与严苛响应校验，不推算缓存）。"""
         if not self.api_key or not self.api_secret:
             return {"success": False, "skipped": True, "reason": "no_credentials"}
         a = str(asset or "USDC").strip().upper()
-        amt = math.floor(float(amount or 0.0) * 100.0) / 100.0
-        if amt < 0.01:
-            return {"success": False, "skipped": True, "reason": "amount_below_min", "amount": amt}
-        pid = self._resolve_simple_earn_product_id(a, explicit_id=product_id)
-        if not pid:
+        amt_d = self._quantize_money(amount, ROUND_DOWN)
+        if amt_d < Decimal("0.01"):
+            return {"success": False, "skipped": True, "reason": "amount_below_min", "amount": float(amt_d)}
+        info = self.get_simple_earn_product_info(a, product_id=product_id)
+        if not info:
             return {"success": False, "skipped": True, "reason": "product_not_found", "asset": a}
-        res = self._signed_request(
-            "POST",
-            "/sapi/v1/simple-earn/flexible/subscribe",
-            {
-                "productId": pid,
-                "amount": f"{amt:.2f}",
-                "sourceAccount": "FUND",
-                "autoSubscribe": "false",
-            },
-        )
-        ok = bool(res.get("success", True)) if isinstance(res, dict) else True
-        if ok and a == "USDC":
-            self._last_simple_earn_cash = max(self._last_simple_earn_cash, 0.0) + amt
+        if str(info.get("status", "")).upper() != "PURCHASING" or (not bool(info.get("canPurchase", False))) or bool(info.get("isSoldOut", False)):
+            return {"success": False, "skipped": True, "reason": "product_not_purchasable", "product": info}
+        min_p = Decimal(str(info.get("minPurchaseAmount", "0.01") or "0.01"))
+        if amt_d < min_p:
+            return {"success": False, "skipped": True, "reason": f"amount_below_product_min({min_p})", "amount": float(amt_d)}
+        pid = str(info.get("productId", "")).strip()
+        try:
+            res = self._signed_request(
+                "POST",
+                "/sapi/v1/simple-earn/flexible/subscribe",
+                {
+                    "productId": pid,
+                    "amount": f"{amt_d:.2f}",
+                    "sourceAccount": "FUND",
+                    "autoSubscribe": "false",
+                },
+            )
+        except BinanceAPIError as exc:
+            if exc.code >= 500 or exc.code == -1001:
+                return {"success": False, "unknown_outcome": True, "product_id": pid, "asset": a, "amount": float(amt_d), "reason": f"5xx_or_unknown:{exc}"}
+            return {"success": False, "unknown_outcome": False, "product_id": pid, "asset": a, "amount": float(amt_d), "reason": f"rejected:{exc}"}
+        except Exception as exc:
+            return {"success": False, "unknown_outcome": True, "product_id": pid, "asset": a, "amount": float(amt_d), "reason": f"network_unknown:{exc}"}
+
+        if (not isinstance(res, dict)) or (res.get("success") is not True):
+            return {"success": False, "unknown_outcome": True, "product_id": pid, "asset": a, "amount": float(amt_d), "reason": "malformed_or_non_true_response", "raw": res}
+        purchase_id = str(res.get("purchaseId", "") or "").strip()
+        if not purchase_id:
+            return {"success": False, "unknown_outcome": True, "product_id": pid, "asset": a, "amount": float(amt_d), "reason": "missing_purchase_id", "raw": res}
         return {
-            "success": ok,
+            "success": True,
             "product_id": pid,
             "asset": a,
-            "amount": amt,
-            "purchase_id": res.get("purchaseId") if isinstance(res, dict) else None,
+            "amount": float(amt_d),
+            "purchase_id": purchase_id,
             "raw": res,
         }
 
@@ -651,67 +847,116 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         asset: str = "USDC",
         product_id: Optional[str] = None,
         redeem_all: bool = False,
+        allow_redeem_all: bool = False,
         wait_sec: float = 6.0,
     ) -> Dict:
-        """从 Simple Earn 活期赚币实时赎回至 Funding 资金钱包并轮询确认到账。"""
+        """从 Simple Earn 活期赚币严格按额赎回至 Funding 资金钱包（禁隐式全赎、单调时钟、官方 PAID 终态对账）。"""
         if not self.api_key or not self.api_secret:
             return {"success": False, "skipped": True, "reason": "no_credentials", "redeemed": 0.0}
+        if not math.isfinite(float(wait_sec)):
+            raise ValueError(f"wait_sec 必须为有限数值，收到 {wait_sec!r}")
+        eff_wait = min(max(0.0, float(wait_sec)), 30.0)
+        if redeem_all and (not allow_redeem_all):
+            raise ValueError("严格按额模式禁止全额赎回 (allow_redeem_all=False)")
+
         a = str(asset or "USDC").strip().upper()
-        earn_bal = self.get_simple_earn_flexible_balance(a)
-        if earn_bal < 0.01:
-            return {"success": False, "skipped": True, "reason": "empty_earn_balance", "redeemed": 0.0}
-        pid = self._resolve_simple_earn_product_id(a, explicit_id=product_id)
-        if not pid:
+        info = self.get_simple_earn_product_info(a, product_id=product_id)
+        if not info:
             return {"success": False, "skipped": True, "reason": "product_not_found", "redeemed": 0.0}
+        if info.get("canRedeem") is False:
+            return {"success": False, "skipped": True, "reason": "product_not_redeemable", "redeemed": 0.0}
+        pid = str(info.get("productId", "")).strip()
 
-        req_amt = math.ceil(max(0.0, float(amount or 0.0)) * 100.0) / 100.0
-        use_all = bool(redeem_all) or (req_amt >= earn_bal - 0.01)
-        if (not use_all) and req_amt < 0.01:
-            return {"success": False, "skipped": True, "reason": "amount_below_min", "redeemed": 0.0}
-        expected_amt = earn_bal if use_all else min(req_amt, earn_bal)
+        earn_bal = self.get_simple_earn_flexible_balance(a, product_id=pid, redeemable_only=True)
+        earn_bal_d = self._quantize_money(earn_bal, ROUND_DOWN)
+        if earn_bal_d < Decimal("0.01"):
+            return {"success": False, "skipped": True, "reason": "empty_earn_balance", "redeemed": 0.0}
 
-        before_free = self._get_funding_asset_free(a) if wait_sec > 0 else 0.0
+        if redeem_all and allow_redeem_all:
+            use_all = True
+            expected_d = earn_bal_d
+        else:
+            req_d = self._quantize_money(max(0.0, float(amount or 0.0)), ROUND_UP)
+            if req_d < Decimal("0.01"):
+                return {"success": False, "skipped": True, "reason": "amount_below_min", "redeemed": 0.0}
+            use_all = bool(allow_redeem_all) and (req_d >= earn_bal_d - Decimal("0.01"))
+            expected_d = earn_bal_d if use_all else min(req_d, earn_bal_d)
+            if (not use_all) and expected_d < Decimal("0.01"):
+                return {"success": False, "skipped": True, "reason": "amount_below_min", "redeemed": 0.0}
+
+        start_ms = int(time.time() * 1000) + self._time_offset_ms
+        before_free = self.get_funding_asset_free(a, timeout_override=min(5.0, eff_wait or 5.0)) if eff_wait > 0 else 0.0
         params: Dict[str, Any] = {"productId": pid, "destAccount": "FUND"}
         if use_all:
             params["redeemAll"] = "true"
         else:
-            params["amount"] = f"{req_amt:.2f}"
-        res = self._signed_request("POST", "/sapi/v1/simple-earn/flexible/redeem", params)
-        ok = bool(res.get("success", True)) if isinstance(res, dict) else True
-        if ok and a == "USDC":
-            self._last_simple_earn_cash = 0.0 if use_all else max(0.0, self._last_simple_earn_cash - expected_amt)
+            params["amount"] = f"{expected_d:.2f}"
+        try:
+            res = self._signed_request("POST", "/sapi/v1/simple-earn/flexible/redeem", params)
+        except BinanceAPIError as exc:
+            if exc.code >= 500 or exc.code == -1001:
+                return {"success": False, "unknown_outcome": True, "product_id": pid, "asset": a, "redeemed": 0.0, "requested": float(expected_d), "reason": f"5xx_or_unknown:{exc}"}
+            return {"success": False, "unknown_outcome": False, "product_id": pid, "asset": a, "redeemed": 0.0, "requested": float(expected_d), "reason": f"rejected:{exc}"}
+        except Exception as exc:
+            return {"success": False, "unknown_outcome": True, "product_id": pid, "asset": a, "redeemed": 0.0, "requested": float(expected_d), "reason": f"network_unknown:{exc}"}
 
-        arrived = False
+        if (not isinstance(res, dict)) or (res.get("success") is not True):
+            return {"success": False, "unknown_outcome": True, "product_id": pid, "asset": a, "redeemed": 0.0, "requested": float(expected_d), "reason": "malformed_or_non_true_response", "raw": res}
+        redeem_id = str(res.get("redeemId", "") or "").strip()
+        if not redeem_id:
+            return {"success": False, "unknown_outcome": True, "product_id": pid, "asset": a, "redeemed": 0.0, "requested": float(expected_d), "reason": "missing_redeem_id", "raw": res}
+
+        settled = False
+        terminal_status = "ACCEPTED"
+        actual_paid_amt = float(expected_d)
         cur_free = before_free
-        if ok and wait_sec > 0:
-            deadline = time.time() + float(wait_sec)
+        if eff_wait > 0:
+            deadline = time.monotonic() + eff_wait
             while True:
+                rem = deadline - time.monotonic()
+                if rem <= 0:
+                    break
+                step_to = max(0.5, min(5.0, rem))
                 try:
-                    cur_free = self._get_funding_asset_free(a)
-                    if cur_free >= before_free + expected_amt * 0.95:
-                        arrived = True
+                    st_info = self.get_simple_earn_op_status(
+                        "REDEEM", redeem_id, asset=a, product_id=pid, start_time_ms=start_ms - 60000, timeout_override=step_to
+                    )
+                    terminal_status = str(st_info.get("status", "UNKNOWN"))
+                    if st_info.get("terminal"):
+                        if st_info.get("ok"):
+                            actual_paid_amt = float(st_info.get("amount", expected_d) or expected_d)
+                            rem2 = deadline - time.monotonic()
+                            if rem2 > 0:
+                                cur_free = self.get_funding_asset_free(a, timeout_override=max(0.5, min(5.0, rem2)))
+                            settled = True
                         break
                 except Exception as exc:
-                    logger.debug("轮询 Simple Earn 赎回到账异常: %s", exc)
-                if time.time() >= deadline:
+                    logger.debug("轮询 Simple Earn 赎回终态异常: %s", exc)
+                rem_sleep = deadline - time.monotonic()
+                if rem_sleep <= 0:
                     break
-                time.sleep(min(1.0, max(0.05, deadline - time.time())))
+                time.sleep(min(1.0, max(0.05, rem_sleep)))
 
         return {
-            "success": ok,
+            "success": True,
+            "accepted": True,
+            "settled": settled,
+            "terminal_status": terminal_status,
             "product_id": pid,
             "asset": a,
-            "redeemed": round(expected_amt, 4),
+            "redeemed": round(actual_paid_amt if settled else float(expected_d), 4),
+            "requested": float(expected_d),
             "redeem_all": use_all,
-            "arrived_in_funding": arrived,
-            "funding_free_after": round(cur_free, 4) if wait_sec > 0 else None,
-            "redeem_id": res.get("redeemId") if isinstance(res, dict) else None,
+            "arrived_in_funding": settled,
+            "funding_free_after": round(cur_free, 4) if eff_wait > 0 else None,
+            "redeem_id": redeem_id,
             "raw": res,
         }
 
     def get_account_snapshot(self) -> AccountSnapshot:
         rows = self._fetch_wallet_rows()
         free_cash = 0.0
+        funding_asset_free: Dict[str, float] = {}
         spot_idle_cash = 0.0
         total_cash = 0.0
         qty_by_sym: Dict[str, float] = {}
@@ -728,6 +973,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 # 币安普通美股现货实测仅从资金钱包(Funding)扣款，available_balance 严格仅计资金钱包可用现金
                 if wallet_tag == "funding":
                     free_cash += free_v
+                    funding_asset_free[asset] = funding_asset_free.get(asset, 0.0) + free_v
                 else:
                     spot_idle_cash += free_v
                 total_cash += tot_v
@@ -745,6 +991,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
 
         # P0-2: 计入同子账号 Simple Earn 活期稳定币（仅计入总净值，不计入 Funding 可用下单余额）
         earn_cash = self._fetch_simple_earn_flexible_cash()
+        earn_degraded = bool(self.last_earn_query_degraded)
         if earn_cash > 0.0:
             total_cash += earn_cash
             if earn_cash > 5.0:
@@ -753,7 +1000,8 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                     earn_cash,
                 )
 
-        # 计入 T+1 卖出未结算稳定币现金，防止刚平仓时净值虚跌误触发回撤熔断
+        # 计入 T+1 卖出未结算稳定币现金，防止刚平仓时净值虚跌误触发回撤熔断；查询异常标记 unsettled_degraded 冻结峰值/熔断
+        unsettled_degraded = False
         try:
             unsettled = self._signed_request("GET", "/sapi/v1/equity/unsettled-balance")
             u_rows = unsettled if isinstance(unsettled, list) else (unsettled.get("data", []) if isinstance(unsettled, dict) else [])
@@ -765,7 +1013,8 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                     amt = float(ur.get("unsettledBalance", ur.get("amount", ur.get("balance", 0.0))) or 0.0)
                     total_cash += amt
         except Exception as exc:
-            logger.warning("读取未结算现金 /sapi/v1/equity/unsettled-balance 异常: %s", exc)
+            unsettled_degraded = True
+            logger.warning("读取未结算现金 /sapi/v1/equity/unsettled-balance 异常（已标记降级冻结峰值/熔断）: %s", exc)
 
         total_notional = 0.0
         used_closed_ref = False
@@ -798,6 +1047,10 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             total_notional=total_notional,
             open_positions_count=len(qty_by_sym),
             valuation_fallback=used_closed_ref,
+            funding_asset_free=funding_asset_free,
+            earn_balance_total=earn_cash,
+            earn_degraded=earn_degraded,
+            unsettled_degraded=unsettled_degraded,
         )
 
     @staticmethod
@@ -1039,7 +1292,9 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         self._req_tls.fast_read_max_attempts = 1
         try:
             for c_start, c_end in self._iter_explicit_time_chunks(since, now_ms, chunk_days=28):
-                for page in range(1, 6):
+                fetched_c = 0
+                expected_c: Optional[int] = None
+                for page in range(1, 21):
                     params: Dict[str, Any] = {
                         "type": "ALL",
                         "startTime": c_start,
@@ -1048,9 +1303,15 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                         "size": 100,
                     }
                     data = self._signed_request("GET", "/sapi/v1/simple-earn/flexible/history/rewardsRecord", params)
-                    rows = data.get("rows", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
+                    if isinstance(data, dict):
+                        rows = data.get("rows", [])
+                        if data.get("total") is not None:
+                            expected_c = int(data["total"])
+                    else:
+                        rows = data if isinstance(data, list) else []
                     if not isinstance(rows, list) or not rows:
                         break
+                    fetched_c += len(rows)
                     for r in rows:
                         if not isinstance(r, dict):
                             continue
@@ -1077,8 +1338,12 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                                 "note": f"Simple Earn活期派息({r_type})",
                             }
                         )
+                    if expected_c is not None and fetched_c >= expected_c:
+                        break
                     if len(rows) < 100:
                         break
+                if expected_c is not None and fetched_c < expected_c:
+                    raise RuntimeError(f"Simple Earn 派息分页不完整: fetched={fetched_c} < total={expected_c}")
         except Exception as exc:
             self._last_yield_err_ts = time.monotonic()
             self._last_yield_err_msg = str(exc)[:180]

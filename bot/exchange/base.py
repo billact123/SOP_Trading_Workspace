@@ -134,9 +134,33 @@ class BrokerAdapter(ABC):
         """校验币安 API 权限（禁止提现、IP 白名单等），默认模拟/测试适配器跳过。"""
         return {"checked": False}
 
+    def get_funding_asset_free(self, asset: str = "USDC") -> float:
+        """查询 Funding 资金钱包指定稳定币可用余额（仅美股现货适配器实现，默认 0.0）。"""
+        return 0.0
+
+    def get_simple_earn_product_info(
+        self,
+        asset: str = "USDC",
+        product_id: Optional[str] = None,
+        force_refresh: bool = False,
+    ) -> Optional[Dict]:
+        """查询 Simple Earn 活期产品元数据并校验资产与产品绑定关系。"""
+        return None
+
     def get_simple_earn_flexible_balance(self, asset: str = "USDC") -> float:
         """查询同子账号 Simple Earn 活期稳定币余额（仅美股现货适配器实现，默认 0.0）。"""
         return 0.0
+
+    def get_simple_earn_op_status(
+        self,
+        op_type: str,
+        biz_id: str,
+        asset: str = "USDC",
+        product_id: Optional[str] = None,
+        start_time_ms: Optional[int] = None,
+    ) -> Dict:
+        """查询 Simple Earn 申购/赎回官方历史终态（SUCCESS / PAID / FAILED / PENDING / UNKNOWN）。"""
+        return {"status": "UNKNOWN", "terminal": False}
 
     def subscribe_simple_earn_flexible(
         self,
@@ -153,6 +177,7 @@ class BrokerAdapter(ABC):
         asset: str = "USDC",
         product_id: Optional[str] = None,
         redeem_all: bool = False,
+        allow_redeem_all: bool = False,
         wait_sec: float = 0.0,
     ) -> Dict:
         """从 Simple Earn 活期赚币实时赎回至 Funding 资金钱包（可选实现，默认跳过）。"""

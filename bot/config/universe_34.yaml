@@ -14,7 +14,7 @@ macro:
     cn_name: "恐慌指数 VIX"
 
 symbols:
-  # --- 核心科技正股 (18) ---
+  # --- 核心科技正股 (20) ---
   - { symbol: "NVDAUSDT", yahoo: "NVDA", stooq: "nvda.us", cn_name: "英伟达", category: "tech_us", sector: "半导体与AI算力" }
   - { symbol: "AAPLUSDT", yahoo: "AAPL", stooq: "aapl.us", cn_name: "苹果", category: "tech_us", sector: "大型科技与云计算" }
   - { symbol: "MSFTUSDT", yahoo: "MSFT", stooq: "msft.us", cn_name: "微软", category: "tech_us", sector: "大型科技与云计算" }
@@ -33,6 +33,8 @@ symbols:
   - { symbol: "MUUSDT", yahoo: "MU", stooq: "mu.us", cn_name: "美光科技", category: "tech_us", sector: "半导体与AI算力" }
   - { symbol: "DELLUSDT", yahoo: "DELL", stooq: "dell.us", cn_name: "戴尔科技", category: "tech_us", sector: "半导体与AI算力" }
   - { symbol: "MRVLUSDT", yahoo: "MRVL", stooq: "mrvl.us", cn_name: "迈威尔科技", category: "tech_us", sector: "半导体与AI算力" }
+  - { symbol: "SHOPUSDT", yahoo: "SHOP", stooq: "shop.us", cn_name: "Shopify", category: "tech_us", sector: "消费与零售" }
+  - { symbol: "ACNUSDT", yahoo: "ACN", stooq: "acn.us", cn_name: "埃森哲", category: "tech_us", sector: "大型科技与云计算" }
 
   # --- 正向美股基金 (6) ---
   - { symbol: "QQQUSDT", yahoo: "QQQ", stooq: "qqq.us", cn_name: "纳指100 ETF", category: "etf_pos", sector: "正向指数ETF" }
@@ -42,13 +44,11 @@ symbols:
   - { symbol: "SOXLUSDT", yahoo: "SOXL", stooq: "soxl.us", cn_name: "三倍做多芯片", category: "etf_pos", sector: "正向指数ETF" }
   - { symbol: "TQQQUSDT", yahoo: "TQQQ", stooq: "tqqq.us", cn_name: "三倍做多纳指", category: "etf_pos", sector: "正向指数ETF" }
 
-  # --- 非科技龙头正股 (10) ---
+  # --- 非科技龙头正股 (8) ---
   - { symbol: "LLYUSDT", yahoo: "LLY", stooq: "lly.us", cn_name: "礼来", category: "nontech_us", sector: "医药与医疗" }
   - { symbol: "MRNAUSDT", yahoo: "MRNA", stooq: "mrna.us", cn_name: "Moderna", category: "nontech_us", sector: "医药与医疗" }
   - { symbol: "WMTUSDT", yahoo: "WMT", stooq: "wmt.us", cn_name: "沃尔玛", category: "nontech_us", sector: "消费与零售" }
   - { symbol: "CCLUSDT", yahoo: "CCL", stooq: "ccl.us", cn_name: "嘉年华邮轮", category: "nontech_us", sector: "消费与零售" }
-  - { symbol: "SHOPUSDT", yahoo: "SHOP", stooq: "shop.us", cn_name: "Shopify", category: "tech_us", sector: "消费与零售" }
-  - { symbol: "ACNUSDT", yahoo: "ACN", stooq: "acn.us", cn_name: "埃森哲", category: "tech_us", sector: "大型科技与云计算" }
   - { symbol: "RKTUSDT", yahoo: "RKT", stooq: "rkt.us", cn_name: "Rocket Companies", category: "nontech_us", sector: "金融与投行" }
   - { symbol: "REGNUSDT", yahoo: "REGN", stooq: "regn.us", cn_name: "再生元制药", category: "nontech_us", sector: "医药与医疗" }
   - { symbol: "CATUSDT", yahoo: "CAT", stooq: "cat.us", cn_name: "卡特彼勒", category: "nontech_us", sector: "工业与能源电力" }

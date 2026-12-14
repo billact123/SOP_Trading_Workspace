@@ -175,11 +175,11 @@
 
 #### 1. 美股线：闲置 USDC 全自动进出币安 `Simple Earn`（活期赚币）
 
-- **全自动扫钱模式（推荐，已在 `settings.example.yaml` 预置）**：在美股 `bot/config/settings.yaml` 中启用 `simple_earn_auto_sweep.enabled: true`（仅 `equity_spot + live` 生效，要求美股子账号 API Key 勾选「现货及杠杆交易」、仍严格禁提现）后，机器会自动完成全部闭环：
-  1. **自动存息**：每天开盘调仓与 `QQQ` 核卫扫入完成后（以及盘后无次日开仓候选时，承接 T+1 止损回流或深熊避险现金），自动保留约 `20 USDC` 缓冲在 Funding 钱包，其余超出 `50 USDC` 的闲置 `USDC` **0 手续费直申 `Simple Earn` 活期（`sourceAccount=FUND`）**；
-  2. **自动赎回**：次日买卫星股（优先于卖 `QQQ` 腾挪！）或大盘转暖买 `QQQ` 前，若 Funding 可用现金不足，自动按精准差额 **0 手续费实时赎回回 Funding 钱包（`destAccount=FUND`）** 并轮询确认到账再下单；
-  3. **零干扰与安全降级**：绝不阻塞 15 秒止损守护、不产生伪外部出入金流水、绝不干扰 `NAV` 与 35% 熔断；若某次自动赎回/申购遇接口限流异常，自动发 Telegram 提醒并降级按当前 Funding 余额继续。
-- **手动兜底（仅当关闭全自动或收到赎回异常告警时）**：若未开启自动扫钱，美股机器人下单只扣 Funding 资金钱包，从深熊转回半配/牛市前须在币安 App 手动把 Simple Earn 活期 USDC 赎回回 Funding 钱包。
+- **全自动扫钱模式（安全默认关闭，须显式开启）**：`settings.example.yaml` 默认 `simple_earn_auto_sweep.enabled: false`；请先在 VPS 跑通严格按额微额验证脚本 `verify_simple_earn_micro.py` 确认权限、官方终态（`SUCCESS`/`PAID`）与零外部流水污染后，再在正式 `bot/config/settings.yaml` 中改为 `enabled: true`（仅 `equity_spot + live` 且未暂停/未熔断、通过 API 现货交易权限校验时生效）：
+  1. **开盘前锁外合并预赎回（`09:20 ET` 及开盘前 Phase 1）**：一次性合并计算当日全部卫星与 `QQQ` 净资金需求，**在 `_op_lock` 之外**发起唯一 1 笔严格按额赎回（禁 `redeemAll`）并轮询官方 `PAID` 终态，绝不阻塞 15 秒客户端止损守护、绝不跨候选重复赎回；
+  2. **开盘后/盘后锁外闲置扫入**：仅在未暂停、未熔断且过了反向冷却期（默认 30 分钟）时，按单币 `USDC` 可用余额扣除 `20 USDC` 缓冲并受灰度 `capital_cap_usdt` / `max_manage_usdt` 授权上限约束，将超出 `50 USDC` 的闲置自动申购进 `USDC001`；
+  3. **在途账本与峰值/熔断冻结**：每次申赎均先在 SQLite 持久化 `IN_FLIGHT` 在途状态，在官方终态对账完成前自动冻结 `peak_nav` 更新与 35% 熔断判定，防止双侧分时快照导致假峰值或误熔断；若接口超时或返回未知结果，锁定待对账并推送告警，绝不重复提交。
+- **手动兜底**：若未开启自动扫钱或遇接口异常降级，美股机器人下单只扣 Funding 资金钱包，从深熊转回半配/牛市前须在币安 App 手动把 Simple Earn 活期 USDC 赎回回 Funding 钱包。
 
 #### 2. 加密线：U 本位合约买 `BFUSD / LDUSDT` 边当保证金边吃息
 

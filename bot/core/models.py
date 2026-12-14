@@ -59,6 +59,10 @@ class AccountSnapshot:
     total_notional: float
     open_positions_count: int
     valuation_fallback: bool = False
+    funding_asset_free: Dict[str, float] = field(default_factory=dict)
+    earn_balance_total: float = 0.0
+    earn_degraded: bool = False
+    unsettled_degraded: bool = False
 
 
 @dataclass

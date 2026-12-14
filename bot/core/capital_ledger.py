@@ -46,6 +46,9 @@ class NavStatus:
     flow_sync_degraded: bool = False
     new_yield_count: int = 0
     yield_sync_degraded: bool = False
+    snapshot: Optional[Any] = None
+    earn_in_flight: bool = False
+    snapshot_untrusted: bool = False
 
 
 def _now_ms() -> int:
@@ -84,11 +87,15 @@ def sync_capital_and_nav(
         raw_yield: List[Dict[str, Any]] = []
         flow_sync_degraded = False
         yield_sync_degraded = False
+        yield_sync_ran_ok = False
+        earn_in_flight = bool(str(db.get_state("simple_earn_pending_op_json", "") or "").strip())
         if mode != "paper":
             # 先拉外部流水再取净值快照，消除“余额先变、流水未到”导致的假亏损/假收益瞬时错位
             lookback_ms = 48 * 3600 * 1000
             pre_now_ms = _now_ms()
             query_since_ms = max(0, prev_last_sync_ms - lookback_ms) if prev_last_sync_ms > 0 else max(0, pre_now_ms - lookback_ms)
+            prev_yield_sync_ms = int(db.get_state("last_yield_sync_ms", "0") or 0) or prev_last_sync_ms
+            yield_since_ms = max(0, prev_yield_sync_ms - lookback_ms) if prev_yield_sync_ms > 0 else max(0, pre_now_ms - lookback_ms)
             if hasattr(broker, "get_capital_flows"):
                 if hasattr(broker, "last_flow_fetch_had_error"):
                     broker.last_flow_fetch_had_error = False
@@ -116,11 +123,13 @@ def sync_capital_and_nav(
                     db.set_state("yield_sync_degraded", "1")
                 else:
                     raw_yield = list(pf_rows or [])
+                    yield_sync_ran_ok = True
                     if db.get_state("yield_sync_degraded", "0") != "0":
                         db.set_state("yield_sync_degraded", "0")
             elif sync_passive_yield and hasattr(broker, "get_passive_yield_records"):
                 try:
-                    raw_yield = broker.get_passive_yield_records(start_time_ms=query_since_ms) or []
+                    raw_yield = broker.get_passive_yield_records(start_time_ms=yield_since_ms) or []
+                    yield_sync_ran_ok = True
                     if db.get_state("yield_sync_degraded", "0") != "0":
                         db.set_state("yield_sync_degraded", "0")
                 except Exception as exc:
@@ -132,6 +141,9 @@ def sync_capital_and_nav(
         acc = broker.get_account_snapshot()
         cur_eq = float(acc.total_margin_balance)
         valuation_fallback = bool(getattr(acc, "valuation_fallback", False))
+        earn_degraded = bool(getattr(acc, "earn_degraded", False))
+        unsettled_degraded = bool(getattr(acc, "unsettled_degraded", False))
+        snapshot_untrusted = bool(valuation_fallback or earn_degraded or unsettled_degraded or earn_in_flight)
         now_ms = _now_ms()
 
         if mode != "paper":
@@ -160,10 +172,13 @@ def sync_capital_and_nav(
                 db.set_state("flow_sync_degraded", "0")
                 db.set_state("flow_sync_degraded_streak", "0")
 
-        if (not was_initialized) and flow_sync_degraded and mode != "paper":
+        if (not was_initialized) and (flow_sync_degraded or snapshot_untrusted) and mode != "paper":
             eff_eq_tmp = min(cur_eq, capital_cap_usdt) if (capital_cap_usdt and capital_cap_usdt > 0) else cur_eq
             sh_tmp = cur_eq if cur_eq > 0 else 0.0
-            logger.warning("首次净值建账期间外部流水拉取异常，暂不锁定 nav_initialized，待下轮清洁同步后建账")
+            logger.warning(
+                "首次净值建账期间存在降级或在途状态(flow=%s, earn_deg=%s, unsettled_deg=%s, in_flight=%s)，暂不锁定 nav_initialized",
+                flow_sync_degraded, earn_degraded, unsettled_degraded, earn_in_flight,
+            )
             if degraded_msg and notifier is not None:
                 notifier.send_message(degraded_msg)
             return NavStatus(
@@ -180,7 +195,11 @@ def sync_capital_and_nav(
                 new_flows=[],
                 new_funding_count=0,
                 residual_alerted=False,
-                flow_sync_degraded=True,
+                flow_sync_degraded=flow_sync_degraded,
+                yield_sync_degraded=yield_sync_degraded,
+                snapshot=acc,
+                earn_in_flight=earn_in_flight,
+                snapshot_untrusted=snapshot_untrusted,
             )
 
         st = db.ensure_nav_initialized(cur_eq, now_ms=now_ms)
@@ -218,8 +237,8 @@ def sync_capital_and_nav(
         fresh_flows: List[Dict[str, Any]] = []
 
         if mode != "paper":
-            # 1) 过滤、基线归档与手工一对一绑定
-            for f in raw_flows:
+            # 1) 过滤、基线归档与手工一对一绑定（若当前快照不可信或在途，延后外部流水份额化，防止用错位 NAV 折算份额）
+            for f in ([] if snapshot_untrusted else raw_flows):
                 ext_id = str(f.get("external_id", ""))
                 amt_f = float(f.get("amount_usdt", 0.0) or 0.0)
                 if not ext_id or abs(amt_f) <= 1e-8 or db.has_capital_flow(ext_id):
@@ -398,14 +417,18 @@ def sync_capital_and_nav(
                             note=y_note,
                         ):
                             if not is_pre_init:
+                                if hasattr(db, "reconcile_manual_passive_yield"):
+                                    db.reconcile_manual_passive_yield(str(yd.get("asset", "USDT")), y_date, amt_y)
                                 new_yield_count += 1
                 except Exception as exc:
                     logger.warning("写入闲置生息流水异常（已隔离，不影响主净值与熔断守护）: %s", exc)
                     yield_sync_degraded = True
                     db.set_state("yield_sync_degraded", "1")
+            if yield_sync_ran_ok and (not yield_sync_degraded):
+                db.set_state("last_yield_sync_ms", str(now_ms))
 
-            # 3) 空仓残差异常检测兜底（仅当无官方流水捕获、流水分片清洁且非休眠空仓净值显著跳变时提醒）
-            if (not is_dormant) and (not flow_sync_degraded) and (not fresh_flows) and (not manual_bindings) and (not just_initialized) and prev_eq > 0 and cur_eq > 0:
+            # 3) 空仓残差异常检测兜底（仅当无官方流水捕获、流水分片清洁且非休眠/非在途降级时提醒）
+            if (not is_dormant) and (not flow_sync_degraded) and (not snapshot_untrusted) and (not fresh_flows) and (not manual_bindings) and (not just_initialized) and prev_eq > 0 and cur_eq > 0:
                 open_local = db.get_open_positions()
                 if acc.open_positions_count == 0 and len(open_local) == 0:
                     last_iso = _ms_to_iso(max(0, last_sync_ms))[0] if last_sync_ms > 0 else ""
@@ -467,20 +490,24 @@ def sync_capital_and_nav(
             tripped, dd = False, 0.0
         elif shares > 0 and cur_eq > 0:
             cur_nav = cur_eq / shares
-            if cur_nav > peak_nav and (not flow_sync_degraded) and (not valuation_fallback):
+            if cur_nav > peak_nav and (not flow_sync_degraded) and (not snapshot_untrusted):
                 peak_nav = cur_nav
             tripped, dd = check_drawdown_breaker(cur_nav, peak_nav, max_dd_breaker_pct)
-            if flow_sync_degraded or valuation_fallback:
+            if flow_sync_degraded or snapshot_untrusted:
                 tripped = False
         elif shares > 0 and cur_eq <= 0 and open_cnt == 0:
-            # 空仓全额提现或余额清零时保留上一净值并转入休眠，防止 cur_nav 跳变或误触发熔断
-            is_dormant = True
-            cur_nav = last_nav
-            tripped, dd = False, 0.0
+            # 空仓全额提现或余额清零时保留上一净值并转入休眠（在途/降级期间不误切休眠）
+            if snapshot_untrusted:
+                cur_nav = last_nav
+                tripped, dd = False, 0.0
+            else:
+                is_dormant = True
+                cur_nav = last_nav
+                tripped, dd = False, 0.0
         elif shares > 0 and cur_eq <= 0:
             cur_nav = 0.0
             tripped, dd = check_drawdown_breaker(cur_nav, peak_nav, max_dd_breaker_pct)
-            if flow_sync_degraded or valuation_fallback:
+            if flow_sync_degraded or snapshot_untrusted:
                 tripped = False
         else:
             cur_nav = 1.0
@@ -488,7 +515,7 @@ def sync_capital_and_nav(
         eq_peak_adjusted = peak_nav * shares if shares > 0 else cur_eq
         eff_eq = min(cur_eq, capital_cap_usdt) if (capital_cap_usdt and capital_cap_usdt > 0) else cur_eq
 
-        sync_ms_to_save: Optional[int] = None if flow_sync_degraded else now_ms
+        sync_ms_to_save: Optional[int] = None if (flow_sync_degraded or snapshot_untrusted) else now_ms
         all_flows_to_commit = baseline_flows_to_commit + unitized_flows_to_commit
         nav_extra = {"nav_dormant": "1" if is_dormant else "0", "nav_last_unit": f"{cur_nav:.8f}"}
         if hasattr(db, "save_nav_state_atomic"):
@@ -564,6 +591,9 @@ def sync_capital_and_nav(
         flow_sync_degraded=flow_sync_degraded,
         new_yield_count=new_yield_count,
         yield_sync_degraded=yield_sync_degraded,
+        snapshot=acc,
+        earn_in_flight=earn_in_flight,
+        snapshot_untrusted=snapshot_untrusted,
     )
 
 

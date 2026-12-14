@@ -119,8 +119,12 @@ def test_readonly_open_position_lock_and_real_offline_run(tmp_path: Path):
         return
 
     res = run_screening(source="offline", scope="us_broad", us_db_path=str(db_p))
-    # 动态换池后离线 27 年静态 CSV 仅覆盖部分在池标的
-    assert len(res["in_pool"]) >= 20
+    # 审计 #31: 精确锁定静态 27 年离线库覆盖集合（25/34）与已知未收录白名单（9 只），防止静默漏测
+    expected_missing_offline = {"CRWD", "PDD", "PANW", "CCL", "SHOP", "ACN", "RKT", "REGN", "SPOT"}
+    in_pool_yahoos = {r["yahoo"] for r in res["in_pool"]}
+    all_yahoos = {s["yahoo"] for s in syms}
+    assert all_yahoos - in_pool_yahoos == expected_missing_offline
+    assert len(res["in_pool"]) == 25
     assert len(res["out_pool"]) > 20
     assert len(res["crypto"]) == 6
     assert "SOP 观察池量化体检与态势感知报告" in res["markdown"]

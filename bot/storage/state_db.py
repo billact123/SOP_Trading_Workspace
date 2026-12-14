@@ -962,6 +962,44 @@ class StateDB:
             conn.execute("DELETE FROM passive_yield WHERE id = ?", (int(rec["id"]),))
             return rec
 
+    def reconcile_manual_passive_yield(
+        self,
+        asset: str,
+        yield_date: str,
+        amount_usdt: float,
+    ) -> Optional[Dict[str, Any]]:
+        """当官方自动派息到达时，核销同资产/近日期/近金额的手工补登记录，防止双记生息。"""
+        a = str(asset or "USDT").upper()
+        amt = float(amount_usdt)
+        tol = max(0.02, abs(amt) * 0.01)
+        try:
+            dt_ref = datetime.strptime(str(yield_date)[:10], "%Y-%m-%d")
+        except Exception:
+            return None
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM passive_yield
+                WHERE source IN ('MANUAL', 'LDUSDT_MANUAL')
+                  AND asset = ?
+                  AND COALESCE(note, '') NOT IN ('BASELINE_PRE_INIT', 'ARCHIVED_PREV_EPOCH', 'RECONCILED_BY_OFFICIAL')
+                ORDER BY id ASC
+                """,
+                (a,),
+            ).fetchall()
+            for r in rows:
+                try:
+                    dt_r = datetime.strptime(str(r["yield_date"])[:10], "%Y-%m-%d")
+                except Exception:
+                    continue
+                if abs((dt_ref - dt_r).days) <= 1 and abs(float(r["amount_usdt"]) - amt) <= tol:
+                    conn.execute(
+                        "UPDATE passive_yield SET note = 'RECONCILED_BY_OFFICIAL', amount_usdt = 0.0 WHERE id = ?",
+                        (int(r["id"]),),
+                    )
+                    return dict(r)
+        return None
+
     # --- positions ---
     def get_open_positions(self) -> Dict[str, PositionRecord]:
         with self._connect() as conn:
