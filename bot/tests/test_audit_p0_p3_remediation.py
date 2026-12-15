@@ -301,6 +301,15 @@ def test_e7_crypto_semi_auto_approve_and_reject_callbacks(tmp_path: Path):
     id_eth = next(r["id"] for r in rows if r["symbol"] == "ETHUSDT")
 
     class FakeCryptoBroker:
+        permissions_verified = True
+        def get_exchange_positions(self):
+            return {}
+        def get_open_orders(self):
+            return []
+        def get_capital_flows(self, start_time_ms=None):
+            return []
+        def get_funding_income(self, start_time_ms=None):
+            return []
         def get_contract_specs(self, syms):
             return {s: _spec(s) for s in syms}
         def get_book_ticker(self, sym):
@@ -310,7 +319,7 @@ def test_e7_crypto_semi_auto_approve_and_reject_callbacks(tmp_path: Path):
         def ensure_account_settings(self, sym, lev, mt):
             return None
         def open_position_with_protection(self, symbol, engine, qty, initial_sl, spec, **kw):
-            return ExecutionResult(True, symbol, "OPEN", filled_qty=qty, avg_price=100010.0, order_id="O1", sl_order_id="S1")
+            return ExecutionResult(True, symbol, "OPEN", filled_qty=qty, avg_price=100010.0, order_id="O1", sl_order_id="S1", order_status="FILLED")
 
     settings = {
         "capital": {"capital_cap_usdt": 0.0, "risk_per_trade": 0.0143, "max_single_notional_pct": 0.714, "max_total_leverage": 3.0},

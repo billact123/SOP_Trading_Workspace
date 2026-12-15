@@ -1996,6 +1996,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 {
                     "symbol": internal,
                     "orderId": str(o.get("orderId", "")),
+                    "clientOrderId": str(o.get("clientOrderId") or ""),
                     "type": str(o.get("orderType", o.get("type", ""))).upper(),
                     "side": str(o.get("side", "")).upper(),
                     "price": float(o.get("limitPrice", o.get("price", 0.0)) or 0.0),
@@ -2244,6 +2245,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         max_cash_budget: Optional[float] = None,
         pre_submit_check: Optional[Callable[[], bool]] = None,
         on_order_submitted: Optional[Callable[[Dict[str, Any]], None]] = None,
+        on_order_settled: Optional[Callable[[str], None]] = None,
     ) -> ExecutionResult:
         rth = is_nyse_rth_now()
         session = "RTH" if rth else "24H"
@@ -2322,25 +2324,44 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                     place_kw["client_order_id"] = cid
             except Exception:
                 pass
-            oid = self._place_equity_order(**place_kw)
+            intent = {
+                "symbol": symbol, "engine": engine, "order_id": "", "client_order_id": cid,
+                "qty": float(rem), "limit_price": float(limit_px),
+                "reserved_notional": round(float(rem) * float(limit_px), 6),
+                "status": "SUBMITTING", "recorded_filled_qty": 0.0,
+            }
+            if on_order_submitted is not None:
+                # 登记失败必须在发单前退出，不能被发送异常处理误认成在途单。
+                on_order_submitted(dict(intent))
+            try:
+                oid = self._place_equity_order(**place_kw)
+            except Exception as exc:
+                if (
+                    isinstance(exc, BinanceAPIError)
+                    and 400 <= int(getattr(exc, "http_status", 0) or 0) < 500
+                    and not self._is_unknown_outcome_api_error(exc)
+                ):
+                    if on_order_settled is not None:
+                        on_order_settled(cid)
+                    if filled_total > 0:
+                        break
+                    raise
+                return ExecutionResult(
+                    success=False, symbol=symbol, action="EQUITY_OPEN_PENDING_UNKNOWN",
+                    order_id="", requested_qty=target_qty, order_status="SUBMIT_UNKNOWN",
+                    unresolved_qty=float(rem), unresolved_notional=intent["reserved_notional"],
+                    client_order_id=cid, filled_qty=filled_total,
+                    avg_price=weighted_notional / filled_total if filled_total else 0.0,
+                    sl_order_id="CLIENT_GUARD" if filled_total else "",
+                    message=f"[美股现货] 买单发送结果未知({symbol}, {cid})，保留预留等待核查: {exc}",
+                )
             last_oid = oid
             last_cid = cid
             if on_order_submitted is not None:
                 try:
-                    on_order_submitted(
-                        {
-                            "symbol": symbol,
-                            "engine": engine,
-                            "order_id": str(oid),
-                            "client_order_id": cid,
-                            "qty": float(rem),
-                            "limit_price": float(limit_px),
-                            "reserved_notional": round(float(rem) * float(limit_px), 6),
-                            "status": "NEW",
-                        }
-                    )
+                    on_order_submitted({**intent, "order_id": str(oid), "status": "NEW"})
                 except Exception as exc:
-                    logger.warning("on_order_submitted 回调异常(%s, %s): %s", symbol, oid, exc)
+                    logger.warning("买单已发送，更新订单号失败(%s, %s): %s", symbol, oid, exc)
             st, fq, apx = self._poll_order_detail(oid, timeout_sec=10.0)
             st_final = str(st or "").upper()
             if st_final != "FILLED":
@@ -2378,6 +2399,8 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                     unresolved_notional,
                 )
                 break
+            if on_order_settled is not None:
+                on_order_settled(cid)
             if filled_total >= target_qty * 0.99:
                 break
 

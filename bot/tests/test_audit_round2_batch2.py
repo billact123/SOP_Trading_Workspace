@@ -358,6 +358,7 @@ def test_c1_c2_c3_c4_crypto_close_before_cancel_tristate_query_emergency_orphan_
     ad_c1.get_book_ticker = lambda sym: (100.0, 100.1)  # type: ignore[method-assign]
     cancel_calls: List[str] = []
     ad_c1.cancel_all_orders = lambda sym: cancel_calls.append(sym)  # type: ignore[method-assign]
+    ad_c1.cancel_flat_orders = lambda sym: cancel_calls.append(sym)  # type: ignore[method-assign]
     ad_c1._signed_request = lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("503 on close"))  # type: ignore[method-assign]
     r_fail = ad_c1.close_position_protective("BTCUSDT", 1.0, _fut_spec("BTCUSDT"))
     assert r_fail.success is False
@@ -365,17 +366,22 @@ def test_c1_c2_c3_c4_crypto_close_before_cancel_tristate_query_emergency_orphan_
 
     seq_c1: List[str] = []
     ad_c1.cancel_all_orders = lambda sym: seq_c1.append("CANCEL")  # type: ignore[method-assign]
+    ad_c1.cancel_flat_orders = lambda sym: seq_c1.append("CANCEL")  # type: ignore[method-assign]
 
     def fake_ok_close(method, path, params=None):
-        seq_c1.append("CLOSE")
-        return {"orderId": "1", "status": "FILLED", "executedQty": "1.0", "avgPrice": "100.0"}
+        if path == "/fapi/v2/positionRisk":
+            return [{"symbol": "BTCUSDT", "positionAmt": "0", "entryPrice": "0"}]
+        if method == "POST" and path == "/fapi/v1/order":
+            seq_c1.append("CLOSE")
+            return {"orderId": "1", "status": "FILLED", "executedQty": "1.0", "avgPrice": "100.0"}
+        return {}
 
     ad_c1._signed_request = fake_ok_close  # type: ignore[method-assign]
     r_ok = ad_c1.close_position_protective("BTCUSDT", 1.0, _fut_spec("BTCUSDT"))
     assert r_ok.success is True
     assert seq_c1 == ["CLOSE", "CANCEL"]
 
-    # 2) C-2: 开仓超时 + 查单连续 UNKNOWN -> 通过 positionRisk 前后差额对账确认成交并挂止损
+    # 2) C-2: 开仓超时 + 查单连续 UNKNOWN -> 通过 positionRisk 前后差额对账确认成交并挂止损（P0-02 阻断追单，返回 OPEN_UNKNOWN_BLIND）
     ad_c2 = BinanceFuturesAdapter(api_key="k", api_secret="s")
     ad_c2.get_book_ticker = lambda sym: (50000.0, 50001.0)  # type: ignore[method-assign]
     risk_calls = {"n": 0}
@@ -399,10 +405,12 @@ def test_c1_c2_c3_c4_crypto_close_before_cancel_tristate_query_emergency_orphan_
 
     ad_c2._signed_request = fake_c2  # type: ignore[method-assign]
     res_c2 = ad_c2.open_position_with_protection("BTCUSDT", "DC", 0.1, 48000.0, _fut_spec("BTCUSDT"), direction=1)
-    assert res_c2.success is True
+    assert res_c2.success is False
+    assert res_c2.action == "OPEN_UNKNOWN_BLIND"
     assert res_c2.filled_qty == pytest.approx(0.1)
     assert ent_posts["n"] == 1
     assert len(sl_placed) == 1
+    assert res_c2.sl_order_id == "ALGO:SL_RECON_1"
 
     # 3) C-3 + C-4: 挂止损 3 次失败且紧急市价平仓也失败 -> 返回 OPEN_NAKED_EMERGENCY_FAILED 不崩溃，落库 ORPHAN + CRITICAL 告警
     ad_c3 = BinanceFuturesAdapter(api_key="k", api_secret="s")
@@ -433,11 +441,29 @@ def test_c1_c2_c3_c4_crypto_close_before_cancel_tristate_query_emergency_orphan_
     db_c.open_new_position(PositionRecord("ETHUSDT", "以太坊", "DC", 2.0, 3000.0, 2850.0, 2880.0, None, 3100.0, "SL2", "", "2026-12-08", direction=1))
 
     class PartialCryptoBroker:
-        def get_exchange_positions(self):
-            return {"BTCUSDT": {"qty": 1.0}, "ETHUSDT": {"qty": 2.0}}
+        permissions_verified = True
 
-        def get_open_orders(self):
-            return [{"symbol": "BTCUSDT", "type": "STOP_MARKET", "orderId": "SL1"}, {"symbol": "ETHUSDT", "type": "STOP_MARKET", "orderId": "SL2"}]
+        def __init__(self):
+            self.ex_pos: Dict[str, Dict[str, Any]] = {"BTCUSDT": {"qty": 1.0}, "ETHUSDT": {"qty": 2.0}}
+            self.orders: List[Dict[str, Any]] = [
+                {"symbol": "BTCUSDT", "side": "SELL", "type": "STOP_MARKET", "status": "NEW", "reduceOnly": True, "origQty": "1.0", "stopPrice": "48500.0", "orderId": "SL1"},
+                {"symbol": "ETHUSDT", "side": "SELL", "type": "STOP_MARKET", "status": "NEW", "reduceOnly": True, "origQty": "2.0", "stopPrice": "2880.0", "orderId": "SL2"},
+            ]
+
+        def get_exchange_positions(self):
+            return {k: dict(v) for k, v in self.ex_pos.items()}
+
+        def get_open_orders(self, symbol=None):
+            if symbol is None:
+                return [dict(o) for o in self.orders]
+            return [dict(o) for o in self.orders if o["symbol"] == symbol]
+
+        def cancel_all_orders(self, sym):
+            self.orders = [o for o in self.orders if o["symbol"] != sym]
+
+        def cancel_verified(self, order):
+            oid = order.get("orderId")
+            self.orders = [o for o in self.orders if o.get("orderId") != oid]
 
         def get_contract_specs(self, syms):
             return {s: _fut_spec(s) for s in syms}
@@ -449,7 +475,7 @@ def test_c1_c2_c3_c4_crypto_close_before_cancel_tristate_query_emergency_orphan_
             return (48900.0, 48910.0)
 
         def get_account_snapshot(self):
-            return AccountSnapshot(10000.0, 8000.0, 0.0, 2000.0, 2)
+            return AccountSnapshot(10000.0, 8000.0, 0.0, 2000.0, len(self.ex_pos))
 
         def get_capital_flows(self, start_time_ms=None):
             return []
@@ -463,13 +489,16 @@ def test_c1_c2_c3_c4_crypto_close_before_cancel_tristate_query_emergency_orphan_
 
         def replace_stop_loss_atomic(self, sym, qty, old_id, new_sl, spec, wt, pp, direction=1):
             if sym == "BTCUSDT":
-                return ExecutionResult(True, sym, "TRAIL_BREACHED_CLOSE", filled_qty=0.4, avg_price=48900.0, requested_qty=qty, is_partial=True)
-            return ExecutionResult(False, sym, "TRAIL_BREACHED_CLOSE", filled_qty=0.0, avg_price=0.0, message="平仓未成交")
+                self.ex_pos["BTCUSDT"]["qty"] = 0.6
+                return ExecutionResult(True, sym, "TRAIL_BREACHED_CLOSE", filled_qty=0.4, avg_price=48900.0, requested_qty=qty, is_partial=True, order_status="EXPIRED")
+            return ExecutionResult(False, sym, "TRAIL_BREACHED_CLOSE", filled_qty=0.0, avg_price=0.0, message="平仓未成交", order_status="EXPIRED")
 
         def close_position_protective(self, sym, qty, spec, slip=0.0015, direction=1):
             if sym == "ETHUSDT":
                 raise RuntimeError("ETH flatten error")
-            return ExecutionResult(True, sym, "CLOSE", filled_qty=qty, avg_price=48800.0, requested_qty=qty)
+            self.ex_pos.pop(sym, None)
+            self.orders = [o for o in self.orders if o["symbol"] != sym]
+            return ExecutionResult(True, sym, "CLOSE", filled_qty=qty, avg_price=48800.0, requested_qty=qty, order_status="FILLED")
 
     eng_c = CryptoBotEngine(
         {"execution": {}, "capital": {"max_dd_breaker_pct": 0.40, "dd_warn_pct": 0.35}, "strategy_crypto_v7": {"max_slots": 3}},

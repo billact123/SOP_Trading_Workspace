@@ -839,6 +839,9 @@ def sync_capital_and_nav(
                                     )
 
         # P0-1: 休眠/尘埃空仓保护：严禁由 $0.05 尘埃除以极小份额造成 NAV 爆炸或误触发熔断
+        if open_cnt > 0 and shares > 0 and cur_eq <= 0:
+            # 遗留休眠标记不能掩盖当前持仓的权益归零。
+            is_dormant = False
         if is_dormant or (was_dormant and cur_eq <= DORMANT_EQUITY_THRESHOLD and open_cnt == 0):
             is_dormant = True
             cur_nav = last_nav
@@ -860,16 +863,22 @@ def sync_capital_and_nav(
                 cur_nav = last_nav
                 tripped, dd = False, 0.0
         elif shares > 0 and cur_eq <= 0:
-            cur_nav = 0.0
-            tripped, dd = check_drawdown_breaker(cur_nav, peak_nav, max_dd_breaker_pct)
-            if flow_sync_degraded or snapshot_untrusted:
-                tripped = False
+            # 有仓时权益归零不能走正净值回撤公式，降级期间保留最后可信净值。
+            if flow_sync_degraded or snapshot_untrusted or peak_nav <= 0:
+                cur_nav = last_nav
+                tripped, dd = False, 0.0
+            else:
+                cur_nav = 0.0
+                tripped, dd = 1.0 >= max_dd_breaker_pct, 1.0
         else:
             cur_nav = 1.0
             tripped, dd = False, 0.0
         eq_peak_adjusted = peak_nav * shares if shares > 0 else cur_eq
         eff_eq = min(cur_eq, capital_cap_usdt) if (capital_cap_usdt and capital_cap_usdt > 0) else cur_eq
-        allow_new_risk = (not snapshot_untrusted) and ((not flow_sync_degraded) if mode != "paper" else True)
+        allow_new_risk = (
+            cur_eq > 0 and not tripped and not snapshot_untrusted
+            and (mode == "paper" or not flow_sync_degraded)
+        )
 
         sync_ms_to_save: Optional[int] = None if (flow_sync_degraded or snapshot_untrusted) else now_ms
         all_flows_to_commit = baseline_flows_to_commit + unitized_flows_to_commit
@@ -885,6 +894,8 @@ def sync_capital_and_nav(
             ledger_untrusted = True
             tripped = False
             allow_new_risk = False
+            if shares > 0 and cur_eq <= 0 and open_cnt > 0:
+                cur_nav, dd = last_nav, 0.0
             db.set_state("nav_snapshot_degraded", "1")
             logger.warning(
                 "净值落盘前检测到 Simple Earn 状态并发切换(epoch %s->%s, in_flight=%s)，跳过本轮落盘",

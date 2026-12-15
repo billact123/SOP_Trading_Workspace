@@ -145,7 +145,17 @@ def test_c7_c8_c9_stop_retry_reuses_cid_security_violation_and_60s_confirm(tmp_p
                 raise RuntimeError("timeout after accepted")
             raise AssertionError("第2次重试应从 openAlgoOrders 恢复，不应重复 POST")
         if method == "GET" and path == "/fapi/v1/openAlgoOrders":
-            return [{"algoId": 77701, "clientAlgoId": cids[0]}]
+            return [{
+                "algoId": 77701,
+                "clientAlgoId": cids[0],
+                "symbol": "BTCUSDT",
+                "side": "SELL",
+                "orderType": "STOP_MARKET",
+                "algoStatus": "NEW",
+                "reduceOnly": True,
+                "quantity": "0.1",
+                "triggerPrice": "52000",
+            }]
         if method == "DELETE" and path == "/fapi/v1/algoOrder":
             raise RuntimeError("network blip on cancel old")
         return {}
@@ -161,7 +171,13 @@ def test_c7_c8_c9_stop_retry_reuses_cid_security_violation_and_60s_confirm(tmp_p
     monkeypatch.setenv("BINANCE_CRYPTO_API_SECRET", "s")
     db_path = tmp_path / "c8.db"
     cfg = {
-        "execution": {"mode": "live", "telegram_poll_enabled": False},
+        "execution": {
+            "mode": "live",
+            "venue": "futures",
+            "bot_id": "sop_crypto_c8",
+            "account_group": "crypto_test",
+            "telegram_poll_enabled": False,
+        },
         "capital": {"capital_cap_usdt": 0.0, "risk_per_trade": 0.0143, "max_dd_breaker_pct": 0.40},
         "storage": {"db_path": str(db_path)},
         "strategy_crypto_v7": {"max_slots": 3},
@@ -175,6 +191,7 @@ def test_c7_c8_c9_stop_retry_reuses_cid_security_violation_and_60s_confirm(tmp_p
     )
     eng_ok = build_crypto_engine(cfg, "BTCUSDT", {"BTCUSDT": "比特币"}, mode_override="live")
     assert eng_ok.mode == "live"
+    assert eng_ok.db.is_paused() is True
 
     monkeypatch.setattr(
         BinanceFuturesAdapter,
