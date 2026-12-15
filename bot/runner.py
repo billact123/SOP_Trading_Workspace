@@ -2209,7 +2209,289 @@ class SopBotEngine:
         elif act == "SELL":
             done = qty_after <= qty_before * max(0.0, target_mult) * 1.05
         self.db.set_state("breaker_core_done", "1" if done else "0")
+        if act == "SELL" and isinstance(res, dict):
+            sold_b = float(res.get("qty", 0.0) or 0.0) * float(res.get("avg_price", 0.0) or 0.0)
+            adv_b = self._notify_manual_earn_advice(
+                trigger_reason=f"熔断清零 QQQ 后资金扫描({exec_date})",
+                sold_qqq_usd=sold_b,
+                force_latched_bear=(target_mult <= 0.001),
+            )
+            if adv_b is not None:
+                res["manual_earn_advice"] = adv_b
+                res["_manual_earn_advice_sent"] = True
         return res
+
+    @staticmethod
+    def _regime_label_short(regime: int, shield_frac: float) -> str:
+        """返回大白话短模式标签（含目标仓位系数）。"""
+        if shield_frac <= 0.0 or regime <= 0:
+            return "深熊空仓 (0%)"
+        if shield_frac >= 0.999 or regime == 2:
+            return "强牛满配 (100%)"
+        return f"谨慎半配 ({shield_frac * 100:.0f}%)"
+
+    def _compute_manual_earn_advice(
+        self,
+        acc: AccountSnapshot,
+        regime: int,
+        shield_frac: float,
+        prev_regime: Optional[int] = None,
+        sold_qqq_usd: float = 0.0,
+        trigger_reason: str = "",
+        force_latched_bear: bool = False,
+    ) -> Dict[str, Any]:
+        """纯只读计算方案 1 精确活期转入/赎回金额，绝不发单、不修改任何状态。"""
+        quote_asset = self._equity_quote_asset()
+        funding_free = max(0.0, float(self._quote_cash_available(acc, quote_asset)))
+        earn_bal = max(0.0, float(getattr(acc, "earn_balance_total", 0.0) or 0.0))
+        unsettled_cash = max(0.0, float(getattr(acc, "unsettled_cash_total", 0.0) or 0.0))
+        hold_notional = max(0.0, float(getattr(acc, "total_notional", 0.0) or 0.0))
+        total_eq = max(0.0, float(getattr(acc, "total_margin_balance", 0.0) or 0.0))
+
+        cap = float((self.settings.get("capital") or {}).get("capital_cap_usdt", 0.0) or 0.0)
+        eff_eq = min(total_eq, cap) if cap > 0.0 else total_eq
+        reserve_bear = float(self.earn_sweep_cfg.get("reserve_cash_usdt", 20.0) or 20.0)
+        min_action_usdc = float(self.earn_sweep_cfg.get("manual_earn_min_action_usdt", 1000.0) or 1000.0)
+
+        eff_shield = 0.0 if force_latched_bear else max(0.0, float(shield_frac))
+        mode_label = (
+            "熔断避险清零 (0%)"
+            if force_latched_bear
+            else self._regime_label_short(regime, eff_shield)
+        )
+        prev_label = ""
+        if prev_regime is not None and prev_regime in (-1, 0, 1, 2):
+            if prev_regime == 2:
+                prev_sh = float(self.core_cfg.get("regime2_mult", 1.0))
+            elif prev_regime == 1:
+                prev_sh = float(self.core_cfg.get("regime1_mult", 0.5))
+            else:
+                prev_sh = float(self.core_cfg.get("regime_bear_mult", 0.0))
+            prev_label = self._regime_label_short(prev_regime, prev_sh)
+
+        degraded = bool(
+            getattr(acc, "earn_degraded", False)
+            or getattr(acc, "unsettled_degraded", False)
+            or getattr(acc, "valuation_fallback", False)
+        )
+        base_out: Dict[str, Any] = {
+            "action": "DEGRADED",
+            "quote_asset": quote_asset,
+            "mode_label": mode_label,
+            "prev_label": prev_label,
+            "funding_free": round(funding_free, 2),
+            "earn_bal": round(earn_bal, 2),
+            "unsettled_cash": round(unsettled_cash, 2),
+            "hold_notional": round(hold_notional, 2),
+            "total_eq": round(total_eq, 2),
+            "eff_eq": round(eff_eq, 2),
+            "capital_cap_usdt": round(cap, 2),
+            "required_funding": 0.0,
+            "transfer_now": 0.0,
+            "transfer_after_settle": 0.0,
+            "redeem_now": 0.0,
+            "min_action_usdc": round(min_action_usdc, 2),
+            "sold_qqq_usd": round(max(0.0, float(sold_qqq_usd or 0.0)), 2),
+            "trigger_reason": str(trigger_reason or ""),
+            "regime": int(regime),
+            "shield_frac": round(eff_shield, 4),
+        }
+        if degraded:
+            return base_out
+
+        def _floor2(v: float) -> float:
+            return max(0.0, math.floor(max(0.0, v) * 100.0 + 1e-9) / 100.0)
+
+        def _ceil2(v: float) -> float:
+            return max(0.0, math.ceil(max(0.0, v) * 100.0 - 1e-9) / 100.0)
+
+        if eff_shield <= 0.0:
+            required_funding = round(reserve_bear, 2)
+            transfer_now = _floor2(funding_free - required_funding)
+            transfer_after_settle = _floor2(funding_free + unsettled_cash - required_funding)
+            redeem_now = 0.0
+            if transfer_now >= min_action_usdc:
+                action = "TRANSFER_TO_EARN"
+            elif transfer_after_settle >= min_action_usdc:
+                action = "WAIT_SETTLE_THEN_TRANSFER"
+            else:
+                action = "HOLD_BELOW_THRESHOLD"
+        elif eff_shield < 0.999:
+            required_funding = max(round(reserve_bear, 2), round(eff_eq * 0.25, 2))
+            target_active_pool = eff_eq * min(1.0, eff_shield + 0.25)
+            need_in_funding = max(required_funding, max(0.0, target_active_pool - hold_notional))
+            transfer_now = _floor2(funding_free - need_in_funding)
+            transfer_after_settle = _floor2(funding_free + unsettled_cash - need_in_funding)
+            funding_deficit = max(0.0, need_in_funding - funding_free - unsettled_cash)
+            redeem_now = (
+                min(round(earn_bal, 2), _ceil2(funding_deficit))
+                if (funding_deficit >= 1.0 and earn_bal >= 1.0)
+                else 0.0
+            )
+            if redeem_now >= 1.0:
+                action = "REDEEM_TO_FUNDING"
+                required_funding = round(need_in_funding, 2)
+            elif transfer_now >= min_action_usdc:
+                action = "TRANSFER_TO_EARN"
+                required_funding = round(need_in_funding, 2)
+            elif transfer_after_settle >= min_action_usdc:
+                action = "WAIT_SETTLE_THEN_TRANSFER"
+                required_funding = round(need_in_funding, 2)
+            else:
+                action = "HOLD_BELOW_THRESHOLD"
+                required_funding = round(need_in_funding, 2)
+        else:
+            required_funding = round(max(0.0, eff_eq - hold_notional), 2)
+            if cap > 0.0:
+                transfer_now = _floor2(funding_free - required_funding)
+                transfer_after_settle = _floor2(funding_free + unsettled_cash - required_funding)
+                deficit = max(0.0, required_funding - funding_free - unsettled_cash)
+                redeem_now = (
+                    min(round(earn_bal, 2), _ceil2(deficit))
+                    if (deficit >= 1.0 and earn_bal >= 1.0)
+                    else 0.0
+                )
+            else:
+                transfer_now = 0.0
+                transfer_after_settle = 0.0
+                redeem_now = round(earn_bal, 2) if earn_bal >= 1.0 else 0.0
+            if redeem_now >= 1.0:
+                action = "REDEEM_TO_FUNDING"
+            elif cap > 0.0 and transfer_now >= min_action_usdc:
+                action = "TRANSFER_TO_EARN"
+            else:
+                action = "ALL_IN_FUNDING"
+
+        base_out.update(
+            {
+                "action": action,
+                "required_funding": round(required_funding, 2),
+                "transfer_now": round(transfer_now, 2),
+                "transfer_after_settle": round(transfer_after_settle, 2),
+                "redeem_now": round(redeem_now, 2),
+            }
+        )
+        return base_out
+
+    def _format_manual_earn_advice_card(self, advice: Dict[str, Any]) -> str:
+        """格式化精确数字的 Telegram 活期资金调拨建议卡片。"""
+        qa = str(advice.get("quote_asset") or "USDC")
+        trig = html.escape(str(advice.get("trigger_reason") or "资金扫描"))
+        mode_lbl = html.escape(str(advice.get("mode_label") or ""))
+        prev_lbl = html.escape(str(advice.get("prev_label") or ""))
+        sold_qqq = float(advice.get("sold_qqq_usd") or 0.0)
+        total_eq = float(advice.get("total_eq") or 0.0)
+        eff_eq = float(advice.get("eff_eq") or 0.0)
+        hold_notional = float(advice.get("hold_notional") or 0.0)
+        funding_free = float(advice.get("funding_free") or 0.0)
+        earn_bal = float(advice.get("earn_bal") or 0.0)
+        unsettled = float(advice.get("unsettled_cash") or 0.0)
+        req_f = float(advice.get("required_funding") or 0.0)
+        t_now = float(advice.get("transfer_now") or 0.0)
+        t_after = float(advice.get("transfer_after_settle") or 0.0)
+        r_now = float(advice.get("redeem_now") or 0.0)
+        min_act = float(advice.get("min_action_usdc") or 1000.0)
+        act = str(advice.get("action") or "DEGRADED")
+
+        lines = [f"💰 <b>[美股活期资金调拨建议] {trig}</b>"]
+        if prev_lbl and prev_lbl != mode_lbl:
+            lines.append(f"模式切换: {prev_lbl} → <b>{mode_lbl}</b>")
+        else:
+            lines.append(f"当前模式: <b>{mode_lbl}</b>")
+        if sold_qqq >= 0.01:
+            lines.append(f"刚卖出 QQQ: <b>{sold_qqq:,.2f} {qa}</b>")
+        lines.append(
+            f"资金扫描: 总净值 {total_eq:,.2f}U | 有效本金 {eff_eq:,.2f}U | 股票持仓 {hold_notional:,.2f}U"
+        )
+        w_line = f"钱包分布: Funding可用 <b>{funding_free:,.2f} {qa}</b> | Simple Earn <b>{earn_bal:,.2f} {qa}</b>"
+        if unsettled >= 0.01:
+            w_line += f" | 待结算 <b>{unsettled:,.2f} {qa}</b>"
+        lines.append(w_line)
+
+        if act == "DEGRADED":
+            lines.append(
+                "⚠️ <b>余额快照降级</b>: 当前无法精确计算可转金额，请直接打开币安 App 核对 Funding 与 Simple Earn 余额后再按规则手动操作。"
+            )
+        elif act == "TRANSFER_TO_EARN":
+            lines.append(
+                f"✅ <b>建议立即转入活期: {t_now:,.2f} {qa}</b>\n"
+                f"操作路径: 币安 App 美股子账号 → Funding 转出 <b>{t_now:,.2f} {qa}</b> → Spot → 申购 Simple Earn 活期"
+                f"（Funding 保留 <b>{req_f:,.2f} {qa}</b>）"
+            )
+            if unsettled >= 0.01 and t_after > t_now + 0.01:
+                lines.append(
+                    f"⏳ 另有 <b>{unsettled:,.2f} {qa}</b> 卖股待结算，到账后可追加转入（累计可转 <b>{t_after:,.2f} {qa}</b>）。"
+                )
+        elif act == "WAIT_SETTLE_THEN_TRANSFER":
+            lines.append(
+                f"⏳ <b>卖股资金待结算</b>: 当前已结算可转 <b>{t_now:,.2f} {qa}</b>，另有 <b>{unsettled:,.2f} {qa}</b> 待结算；"
+                f"到账后建议将 <b>{t_after:,.2f} {qa}</b> 从 Funding → Spot → 申购 Simple Earn 活期"
+                f"（Funding 保留 <b>{req_f:,.2f} {qa}</b>）。"
+            )
+        elif act == "HOLD_BELOW_THRESHOLD":
+            lines.append(
+                f"💤 <b>暂无需搬钱</b>: 当前可转额 <b>{t_now:,.2f} {qa}</b>（Funding 须留 <b>{req_f:,.2f} {qa}</b>），"
+                f"未达 <b>{min_act:,.0f} {qa}</b> 动手门槛，留在 Funding 即可。"
+            )
+        elif act == "REDEEM_TO_FUNDING":
+            lines.append(
+                f"🔔 <b>建议立即从活期赎回: {r_now:,.2f} {qa}</b>\n"
+                f"操作路径: 币安 App 美股子账号 → Simple Earn 活期赎回 <b>{r_now:,.2f} {qa}</b> → Spot → 划转回 Funding"
+                f"（供开盘自动扫入 QQQ / 开仓，Funding 目标至少 <b>{req_f:,.2f} {qa}</b>）"
+            )
+        else:
+            lines.append(
+                f"✅ <b>资金已全部就位</b>: 当前处于强牛满配，Simple Earn 余额 <b>{earn_bal:,.2f} {qa}</b>，无需手动调拨。"
+            )
+        return "\n".join(lines)
+
+    def _notify_manual_earn_advice(
+        self,
+        trigger_reason: str,
+        prev_regime: Optional[int] = None,
+        sold_qqq_usd: float = 0.0,
+        force_latched_bear: bool = False,
+        regime_override: Optional[int] = None,
+        shield_override: Optional[float] = None,
+        force_send: bool = False,
+    ) -> Optional[Dict[str, Any]]:
+        """锁外扫描最新资金快照并推送精确活期调拨建议卡片（全异常隔离，绝不影响主交易流）。"""
+        try:
+            if (not force_send) and ((not self._is_core_sweep_active()) or ((self.earn_sweep_cfg.get("enabled") is True and self.mode == "live") or self._is_simple_earn_auto_sweep_active())):
+                return None
+            if regime_override is not None and shield_override is not None:
+                regime, shield_frac = int(regime_override), float(shield_override)
+            else:
+                with self._op_lock:
+                    regime, shield_frac = self._get_core_shield_frac()
+            if regime == -99:
+                if force_send:
+                    self.notifier.send_message(
+                        "💰 <b>[美股活期资金调拨建议]</b>\n"
+                        "⚠️ 尚未完成首次收盘宏观扫描，暂无法判定大盘模式；请待收盘扫描后再发送 /earn 查询。"
+                    )
+                return None
+            with self._op_lock:
+                latched_now = (
+                    self.db.get_state("breaker_latched", "0") == "1"
+                    and float(self.core_cfg.get("breaker_core_target_mult", 0.0)) <= 0.001
+                )
+            eff_latched = bool(force_latched_bear or latched_now)
+            acc = self.broker.get_account_snapshot()
+            advice = self._compute_manual_earn_advice(
+                acc=acc,
+                regime=regime,
+                shield_frac=shield_frac,
+                prev_regime=prev_regime,
+                sold_qqq_usd=sold_qqq_usd,
+                trigger_reason=trigger_reason,
+                force_latched_bear=eff_latched,
+            )
+            self.notifier.send_message(self._format_manual_earn_advice_card(advice))
+            return advice
+        except Exception as exc:
+            logger.warning("推送手动活期资金调拨建议卡片异常（已隔离不影响主流程）: %s", exc)
+            return None
 
     def _check_and_alert_us_slippage(self) -> Optional[Dict]:
         """美股非跳空执行滑点监控：最近 N 笔（默认 15 笔）ENTRY/SL/CORE 均滑点超阈值（默认 25 bps）告警，全异常隔离绝不中断主循环。"""
@@ -2777,6 +3059,16 @@ class SopBotEngine:
             # B08: 收盘末尾净值快照移出 _op_lock，防止慢快照阻塞 15s 止损守护
             if (not dry_run) and (not res.get("skipped_duplicate")):
                 self._record_equity_snapshot(sync_passive_yield=False)
+                sw_info = res.pop("_manual_earn_switch_now", None)
+                if isinstance(sw_info, dict):
+                    adv = self._notify_manual_earn_advice(
+                        trigger_reason=f"收盘模式切换({sw_info.get('signal_date', '')})",
+                        prev_regime=sw_info.get("prev_regime"),
+                        regime_override=sw_info.get("new_regime"),
+                        shield_override=sw_info.get("new_shield_frac"),
+                    )
+                    if adv is not None:
+                        res["manual_earn_advice"] = adv
             # B13: 仅在本次收盘有效运行、非重复跳过、显式含 candidates_ranked 且次日待开队列确实为空时才申购
             exec_d_pc = str(res.get("exec_date") or "")
             has_pending_next = False
@@ -2928,7 +3220,12 @@ class SopBotEngine:
             pre_truncate=(self.mode == "semi_auto"),
         )
 
+        prev_regime_pc = -99
+        prev_shield_pc = 0.0
+        manual_earn_preview_line = ""
+        manual_earn_switch_now: Optional[Dict[str, Any]] = None
         if not dry_run:
+            prev_regime_pc, prev_shield_pc = self._get_core_shield_frac()
             approval = "PENDING_APPROVAL" if self.mode == "semi_auto" else "AUTO"
             self.db.save_pending_signals(ranked, exec_date, approval_status=approval)
             raw_sig_syms = getattr(eval_res, "raw_signal_symbols", None) or [c.symbol for c in eval_res.new_candidates]
@@ -2938,6 +3235,39 @@ class SopBotEngine:
                 self._save_last_sig_dates(last_sig_dates)
             self.db.set_state("last_post_close_date", sig_date)
             self.db.set_state("last_macro_json", json.dumps(eval_res.macro.__dict__, ensure_ascii=False))
+            if (
+                prev_regime_pc != -99
+                and prev_regime_pc != eval_res.macro.regime
+                and self._is_core_sweep_active()
+                and (not ((self.earn_sweep_cfg.get("enabled") is True and self.mode == "live") or self._is_simple_earn_auto_sweep_active()))
+            ):
+                new_reg_pc, new_sh_pc = self._get_core_shield_frac()
+                core_pos_pc = active_pos.get(self._core_symbol())
+                has_core_pos = bool(core_pos_pc and core_pos_pc.engine == "CORE" and core_pos_pc.qty > 0)
+                if new_sh_pc < prev_shield_pc and has_core_pos:
+                    self.db.set_state(
+                        "pending_manual_earn_advice_json",
+                        json.dumps(
+                            {
+                                "prev_regime": prev_regime_pc,
+                                "new_regime": new_reg_pc,
+                                "signal_date": sig_date,
+                            },
+                            ensure_ascii=False,
+                        ),
+                    )
+                    manual_earn_preview_line = (
+                        f"⏳ <b>活期资金预告</b>: 模式已切换（{self._regime_label_short(prev_regime_pc, prev_shield_pc)} → "
+                        f"{self._regime_label_short(new_reg_pc, new_sh_pc)}），明早开盘自动卖出 {self._core_symbol()} 后将立即扫描余额并推送精确活期转出金额"
+                    )
+                else:
+                    self.db.set_state("pending_manual_earn_advice_json", "")
+                    manual_earn_switch_now = {
+                        "prev_regime": prev_regime_pc,
+                        "new_regime": new_reg_pc,
+                        "new_shield_frac": new_sh_pc,
+                        "signal_date": sig_date,
+                    }
             if record_snapshot:
                 self._record_equity_snapshot(sync_passive_yield=False)
             if self.mode == "semi_auto" and ranked:
@@ -2972,6 +3302,8 @@ class SopBotEngine:
             lines.append(
                 f"核卫底仓: {self._core_symbol()} 宏观目标系数 <b>{sh_f*100:.0f}%</b> | 引擎B: {'启用' if en_b else '已关闭'} | 引擎C: {'启用' if en_c else '已关闭'}"
             )
+        if manual_earn_preview_line:
+            lines.append(manual_earn_preview_line)
         for c in ranked:
             lines.append(
                 f"  • [{c.engine}] {c.symbol}({c.cn_name}) 收={c.signal_close:.2f} 损={c.initial_sl:.2f} "
@@ -2979,7 +3311,7 @@ class SopBotEngine:
             )
         self.notifier.send_message("\n".join(lines))
 
-        return {
+        out_pc = {
             "signal_date": sig_date,
             "exec_date": exec_date,
             "macro": eval_res.macro.__dict__,
@@ -2989,6 +3321,9 @@ class SopBotEngine:
             "candidates_ranked": [c.__dict__ for c in ranked],
             "data_notes_count": len(notes),
         }
+        if manual_earn_switch_now is not None:
+            out_pc["_manual_earn_switch_now"] = manual_earn_switch_now
+        return out_pc
 
     def run_market_open(self, dry_run: bool = False, exec_date_override: Optional[str] = None) -> Dict:
         """美东 09:32 开盘任务（B01/B08: 独立 _market_open_lock 串行开盘，慢快照与两档下单移出 _op_lock 绝不阻塞 15s 止损守护）。"""
@@ -3010,6 +3345,47 @@ class SopBotEngine:
                 res["earn_sweep"] = earn_sweep_res
                 if earn_sweep_res is not None:
                     self._record_equity_snapshot(sync_passive_yield=False)
+            if (
+                (not dry_run)
+                and (not res.get("skipped_duplicate"))
+                and self._is_core_sweep_active()
+                and (not ((self.earn_sweep_cfg.get("enabled") is True and self.mode == "live") or self._is_simple_earn_auto_sweep_active()))
+            ):
+                core_res = res.get("core_rebalance") if isinstance(res.get("core_rebalance"), dict) else {}
+                sold_qqq = (str(core_res.get("action", "")).upper() == "SELL") and (not core_res.get("_manual_earn_advice_sent"))
+                with self._op_lock:
+                    pending_sw_raw = str(self.db.get_state("pending_manual_earn_advice_json", "") or "").strip()
+                if sold_qqq or pending_sw_raw:
+                    prev_reg_open: Optional[int] = None
+                    if pending_sw_raw:
+                        try:
+                            sw_parsed = json.loads(pending_sw_raw)
+                            if isinstance(sw_parsed, dict) and isinstance(sw_parsed.get("prev_regime"), int):
+                                prev_reg_open = int(sw_parsed["prev_regime"])
+                        except Exception:
+                            prev_reg_open = None
+                        with self._op_lock:
+                            self.db.set_state("pending_manual_earn_advice_json", "")
+                    sold_usd = float(core_res.get("qty", 0.0) or 0.0) * float(core_res.get("avg_price", 0.0) or 0.0) if sold_qqq else 0.0
+                    exec_d_open = str(res.get("exec_date") or exec_date_override or now_et().strftime("%Y-%m-%d"))
+                    with self._op_lock:
+                        latched_open = (
+                            self.db.get_state("breaker_latched", "0") == "1"
+                            and float(self.core_cfg.get("breaker_core_target_mult", 0.0)) <= 0.001
+                        )
+                    trig_lbl = (
+                        f"熔断清零 QQQ 后资金扫描({exec_d_open})"
+                        if (sold_qqq and latched_open)
+                        else (f"开盘卖出 QQQ 后资金扫描({exec_d_open})" if sold_qqq else f"开盘模式切换资金扫描({exec_d_open})")
+                    )
+                    adv_open = self._notify_manual_earn_advice(
+                        trigger_reason=trig_lbl,
+                        prev_regime=prev_reg_open,
+                        sold_qqq_usd=sold_usd,
+                        force_latched_bear=latched_open,
+                    )
+                    if adv_open is not None:
+                        res["manual_earn_advice"] = adv_open
             return res
 
     def _run_market_open_locked(self, dry_run: bool = False, exec_date_override: Optional[str] = None) -> Dict:
@@ -4045,6 +4421,9 @@ class SopBotEngine:
                 self.db.set_paused(False)
             self.notifier.send_message("▶️ <b>已恢复新开仓</b>，次日开盘将按策略队列正常执行。")
             return "RESUMED"
+        if cmd in ("/earn", "/cash"):
+            self._notify_manual_earn_advice(trigger_reason="手动查询 /earn", force_send=True)
+            return "EARN_ADVICE"
         if cmd == "/status":
             open_pos = self._sync_tracked_positions_to_broker()
             nav_st = self._sync_nav_status(notify_flows=False)
@@ -4371,6 +4750,7 @@ class SopBotEngine:
                 "/slippage [YYYY-MM|recent|all] — 查看五维成交滑点与跳空体检\n"
                 "/yield [金额U] [YYYY-MM-DD] [备注] — 查看或补登 Simple Earn 闲置生息\n"
                 "/yield_undo — 撤销最近一笔手动生息补登\n"
+                "/earn — 扫描当前余额并计算精确活期转入/赎回金额\n"
                 "/rebalance [加密净值U] — 检查 65/35 跨赛道再平衡偏离度\n"
                 "/screen [fast|all] — 后台只读体检观察池与美股全盘替补（不改配置）\n"
                 "/deposit &lt;金额&gt; / /withdraw &lt;金额&gt; — 手动登记出入金\n"
