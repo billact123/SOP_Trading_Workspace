@@ -75,6 +75,7 @@ class BinanceFuturesAdapter(BrokerAdapter):
     """币安期货 REST API 适配器（纯 requests 实现，零重型第三方封装）。"""
 
     BASE_URL = "https://fapi.binance.com"
+    _intent_poll_delays: Tuple[float, ...] = (0.25, 0.4, 0.6, 1.0)
 
     def __init__(
         self,
@@ -1119,13 +1120,17 @@ class BinanceFuturesAdapter(BrokerAdapter):
         except (ValueError, OverflowError):
             return False
 
-    def query_intent(self, intent: Dict) -> Optional[Dict]:
-        try:
-            state, row = self._query_order_by_cid_status(intent["symbol"], intent["clientOrderId"])
-            if state == "FOUND" and self._terminal(row, intent):
-                return row
-        except Exception as exc:
-            logger.warning("委托终态查询失败: %s", exc)
+    def query_intent(self, intent: Dict, poll_delays: Tuple[float, ...] = ()) -> Optional[Dict]:
+        delays = (0.0,) if not poll_delays else poll_delays
+        for wait in delays:
+            if wait > 0:
+                time.sleep(wait)
+            try:
+                state, row = self._query_order_by_cid_status(intent["symbol"], intent["clientOrderId"])
+                if state == "FOUND" and self._terminal(row, intent):
+                    return row
+            except Exception as exc:
+                logger.warning("委托终态查询失败: %s", exc)
         return None
 
     def _execute_leg(self, prefix: str, symbol: str, side: str, quantity: str,
@@ -1151,7 +1156,7 @@ class BinanceFuturesAdapter(BrokerAdapter):
             logger.warning("委托回报未知 %s %s: %s", symbol, cid, exc)
             row = None
         if not self._terminal(row, intent):
-            row = self.query_intent(intent)
+            row = self.query_intent(intent, poll_delays=self._intent_poll_delays)
         if self.intent_db is not None:
             if row is None:
                 self.intent_db.set_paused(True)

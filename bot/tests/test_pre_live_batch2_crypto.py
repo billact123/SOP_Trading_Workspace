@@ -559,3 +559,28 @@ def test_unknown_terminal_with_partial_ack_never_clears_intent(db, adapter):
     adapter._get_symbol_signed_pos_qty_and_entry = Mock(return_value=(0, 0))
     assert not adapter._emergency_market_flatten(SYM, 1, SPEC)[0]
     assert db.crypto_intents() and db.is_paused()
+
+
+def test_transient_new_ioc_order_polls_to_filled_without_false_halt(db, adapter):
+    assert len(BinanceFuturesAdapter._intent_poll_delays) >= 3
+    posts = []
+
+    def send(method, path, p):
+        posts.append(p)
+        return {"status": "NEW", "executedQty": "0", "avgPrice": "0",
+                "clientOrderId": p["newClientOrderId"], "symbol": p["symbol"], "side": p["side"]}
+
+    adapter._signed_request = send
+    adapter._query_order_by_cid_status = Mock(side_effect=[
+        ("FOUND", {"status": "NEW", "executedQty": "0", "avgPrice": "0", "symbol": SYM}),
+        ("FOUND", {"status": "FILLED", "executedQty": "1", "avgPrice": "100", "orderId": "43383770976", "symbol": SYM}),
+    ])
+    res = adapter.open_position_with_protection(SYM, "DC", 1, 90, SPEC)
+    assert res.success is True
+    assert res.filled_qty == 1.0
+    assert res.avg_price == 100.0
+    assert res.sl_order_id == "SL"
+    assert not db.is_paused()
+    assert not db.crypto_intents()
+    assert len(posts) == 1
+    assert adapter._query_order_by_cid_status.call_count == 2
