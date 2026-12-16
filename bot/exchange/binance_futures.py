@@ -888,17 +888,27 @@ class BinanceFuturesAdapter(BrokerAdapter):
             out.append(norm)
         return out
 
+    def get_dual_side_position(self) -> bool:
+        """查询 U 本位永续持仓模式（True 为双向持仓，False 为单向持仓）。"""
+        data = self._signed_request("GET", "/fapi/v1/positionSide/dual")
+        if not isinstance(data, dict) or type(data.get("dualSidePosition")) is not bool:
+            raise ValueError("持仓模式响应异常")
+        return data["dualSidePosition"]
+
     def ensure_account_settings(self, symbol: str, leverage: int = 5, margin_type: str = "CROSSED") -> None:
-        try:
-            self._signed_request("POST", "/fapi/v1/positionSide/dual", {"dualSidePosition": "false"})
-        except BinanceAPIError as e:
-            if e.code != -4059:  # No need to change position side
-                raise
-        try:
-            self._signed_request("POST", "/fapi/v1/marginType", {"symbol": symbol, "marginType": margin_type})
-        except BinanceAPIError as e:
-            if e.code != -4046:  # No need to change margin type
-                raise
+        if self.get_dual_side_position():
+            try:
+                self._signed_request("POST", "/fapi/v1/positionSide/dual", {"dualSidePosition": "false"})
+            except BinanceAPIError as e:
+                if e.code != -4059:  # No need to change position side
+                    raise
+        target_margin = str(margin_type or "CROSSED").strip().upper()
+        if not (target_margin == "CROSSED" and self.get_multi_assets_margin() is True):
+            try:
+                self._signed_request("POST", "/fapi/v1/marginType", {"symbol": symbol, "marginType": target_margin})
+            except BinanceAPIError as e:
+                if e.code != -4046 and not (e.code == -4168 and target_margin == "CROSSED"):
+                    raise
         self._signed_request("POST", "/fapi/v1/leverage", {"symbol": symbol, "leverage": leverage})
 
     # --- 原子保护性开仓 / 改止损 / 平仓（支持多空双向 direction=1/-1）---
