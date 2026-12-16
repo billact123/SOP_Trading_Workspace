@@ -1,0 +1,101 @@
+{
+  "generated_at_utc": "2026-12-16T16:38:52Z",
+  "source": "https://fapi.binance.com/fapi/v1/klines",
+  "bars_per_window": 240,
+  "coins": {
+    "BTCUSDT": {
+      "expected_windows": 421,
+      "reconciled_ok": 420,
+      "ohlc_mismatch": 1,
+      "discrepancies": [
+        {
+          "entry_bar_ms": 1730145600000,
+          "date": "2024-10-28",
+          "len": 240,
+          "bar_4h": [
+            69650.0,
+            70331.0,
+            69480.3,
+            69940.0
+          ],
+          "agg_1m": [
+            69605.8,
+            70331.0,
+            69389.0,
+            69940.0
+          ]
+        }
+      ],
+      "missing": 0,
+      "csv_sha256": "9ffbf8e1552bd53e9487ac40ebe1685514d251b3283c04f59599d702eeb5a05d",
+      "csv_file": "BTCUSDT_1m_windows.csv"
+    },
+    "ETHUSDT": {
+      "expected_windows": 384,
+      "reconciled_ok": 384,
+      "ohlc_mismatch": 0,
+      "discrepancies": [],
+      "missing": 0,
+      "csv_sha256": "081499ebc3fe0a7a79553f4b4b2f5b7c1f85bb1e69874426bf8f09ef0f0ec2cc",
+      "csv_file": "ETHUSDT_1m_windows.csv"
+    },
+    "SOLUSDT": {
+      "expected_windows": 438,
+      "reconciled_ok": 437,
+      "ohlc_mismatch": 1,
+      "discrepancies": [
+        {
+          "entry_bar_ms": 1699617600000,
+          "date": "2023-11-10",
+          "len": 240,
+          "bar_4h": [
+            50.735,
+            52.026,
+            48.646,
+            51.151
+          ],
+          "agg_1m": [
+            50.735,
+            52.026,
+            48.646,
+            50.914
+          ]
+        }
+      ],
+      "missing": 0,
+      "csv_sha256": "fc5e6811855544df3fea81c775bc3cd409fba71a8f4df922814267490f463baa",
+      "csv_file": "SOLUSDT_1m_windows.csv"
+    },
+    "BNBUSDT": {
+      "expected_windows": 399,
+      "reconciled_ok": 399,
+      "ohlc_mismatch": 0,
+      "discrepancies": [],
+      "missing": 0,
+      "csv_sha256": "ea7938db1b42696f8f0782da610fc926d334ce1ac8c3a613aea2e46cf533123d",
+      "csv_file": "BNBUSDT_1m_windows.csv"
+    },
+    "LINKUSDT": {
+      "expected_windows": 365,
+      "reconciled_ok": 365,
+      "ohlc_mismatch": 0,
+      "discrepancies": [],
+      "missing": 0,
+      "csv_sha256": "31c587863a53ade131d6f41687211274121c30d8565cd5f675e7e327fdfbc869",
+      "csv_file": "LINKUSDT_1m_windows.csv"
+    },
+    "SUIUSDT": {
+      "expected_windows": 214,
+      "reconciled_ok": 214,
+      "ohlc_mismatch": 0,
+      "discrepancies": [],
+      "missing": 0,
+      "csv_sha256": "3bb64a80b6e702ef1fc6a9cda850e417101a3613e78af0464c0131a96de773a1",
+      "csv_file": "SUIUSDT_1m_windows.csv"
+    }
+  },
+  "total_windows": 2221,
+  "total_reconciled_ok": 2219,
+  "total_mismatch": 2,
+  "total_missing": 0
+}
