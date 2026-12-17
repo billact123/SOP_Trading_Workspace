@@ -616,26 +616,32 @@ class CryptoBotEngine:
                 if kind == "STOP_MARKET" and stop_submitted:
                     self._halt(f"{sym} 止损已提交但挂单视图尚未确认，禁止同轮重发")
                     continue
-                if kind != "TAKE_PROFIT_MARKET":
-                    self._halt(f"{sym} 缺少有效 {kind}，正在核验并补挂")
                 if kind == "STOP_MARKET":
                     if residual and isinstance(self.broker, BinanceFuturesAdapter):
                         # 余仓只补挂保护，禁止因击穿递归发起第二轮平仓。
+                        self._halt(f"{sym} 缺少有效 {kind}，正在核验并补挂")
                         oid = self.broker._place_stop_loss_with_retry(
                             sym, pos.qty, target, spec, wt, pp, direction=pos.direction
                         )
                     else:
-                        res = self.broker.replace_stop_loss_atomic(
-                            sym, pos.qty, "", target, spec, wt, pp, direction=pos.direction
-                        )
+                        try:
+                            res = self.broker.replace_stop_loss_atomic(
+                                sym, pos.qty, "", target, spec, wt, pp, direction=pos.direction
+                            )
+                        except Exception:
+                            self._halt(f"{sym} 缺少有效 {kind}，补挂结果未确认")
+                            raise
                         if res.action == "TRAIL_ALREADY_FLAT":
                             return False
+                        self._halt(f"{sym} 缺少有效 {kind}，正在核验补挂结果")
                         if res.action == "TRAIL_BREACHED_CLOSE":
                             if residual:
                                 raise RuntimeError("余仓保护击穿，等待复核")
                             return self._settle_close(pos, res, spec, target, "补损击穿平仓")[0]
                         oid = res.sl_order_id if res.success else ""
                 else:
+                    if kind == "LIMIT":
+                        self._halt(f"{sym} 缺少有效 {kind}，正在核验并补挂")
                     try:
                         oid = self.broker.place_take_profit_order(
                             sym, pos.engine, pos.qty, target, spec, wt, pp, direction=pos.direction

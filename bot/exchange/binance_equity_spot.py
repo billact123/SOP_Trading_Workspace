@@ -2599,7 +2599,6 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             if rem < spec.min_qty or (leg and not self._is_tradable_rem(rem, bid, spec)):
                 break
             try:
-                bid, _ = self.get_book_ticker(symbol)
                 rth = is_nyse_rth_now()
                 market = bool(leg and rth)
                 if not rth:
@@ -2608,7 +2607,10 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                     if spec.fractionable_eh is False:
                         rem = float(math.floor(rem))
                         if rem < 1:
+                            if filled > 0:
+                                break
                             return rejected("夜盘不支持碎股，待正盘卖出")
+                bid, _ = self.get_book_ticker(symbol)
                 slip = exit_slippage_pct if rth else (0.015 if leg else max(exit_slippage_pct, 0.005))
                 limit_px = round(bid * (1.0 - slip), 2)
                 if not math.isfinite(bid) or bid <= 0 or (not market and limit_px <= 0):

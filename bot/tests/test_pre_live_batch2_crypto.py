@@ -191,7 +191,10 @@ def test_terminal_partial_only_retries_delta(db, adapter, opening):
         return result("EXPIRED", 0.7) if len(posts) == 1 else result("FILLED", 0.3)
 
     adapter._signed_request = send
-    adapter._get_symbol_signed_pos_qty_and_entry = Mock(return_value=(0, 0))
+    if opening:
+        adapter._get_symbol_signed_pos_qty_and_entry = Mock(return_value=(0, 0))
+    else:
+        adapter._get_symbol_signed_pos_qty_and_entry = Mock(side_effect=[(0.3, 100), (0, 0), (0, 0)])
     adapter.get_open_orders = Mock(return_value=[])
     res = (adapter.open_position_with_protection(SYM, "DC", 1, 90, SPEC) if opening
            else adapter.close_position_protective(SYM, 1, SPEC))

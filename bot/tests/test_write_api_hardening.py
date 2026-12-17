@@ -13,6 +13,7 @@ from bot.core.models import (
     AccountSnapshot, ContractSpec, ExecutionResult, MacroState, PositionRecord,
     PostCloseEvaluation, TrailingUpdatePlan,
 )
+from bot.core.strategy_crypto_v7 import CryptoEvalResult
 from bot.exchange import binance_equity_spot as equity
 from bot.exchange.binance_futures import BinanceAPIError, BinanceFuturesAdapter, matches_protection
 from bot.storage.state_db import StateDB
@@ -221,6 +222,74 @@ def crypto(db, futures):
     return crypto_runner.CryptoBotEngine({}, BTC, {BTC: BTC}, "live", db, futures, Mock())
 
 
+@pytest.mark.parametrize("status,qty", [("EXPIRED", 0.7), ("REJECTED", 0.0)])
+def test_settle_flat_waits_for_watchdog_aggregate(futures, db, status, qty):
+    eng = crypto(db, futures)
+    pos = position(BTC, "DC", 1)
+    db.open_new_position(pos)
+    futures._signed_request = Mock(return_value=leg(status, qty))
+    futures._get_symbol_signed_pos_qty_and_entry = Mock(return_value=(0, 0))
+    futures.get_exchange_positions = Mock(return_value={})
+    futures.get_open_orders = Mock(return_value=[])
+    res = futures.close_position_protective(BTC, pos.qty, FUT)
+    assert res.success and not res.is_partial and res.order_status == status and res.filled_qty == qty
+    assert eng._settle_close(pos, res, FUT, 100, "并发减仓") == (False, 0.0, 0.0)
+    assert not db.is_paused() and db.get_open_positions()[BTC].qty == 1
+    assert not db.get_recent_trades()
+    with db._connect() as conn:
+        assert conn.execute("SELECT count(*) FROM execution_fills").fetchone()[0] == 0
+
+    futures.get_recent_exit_fill = Mock(return_value={"avg_price": 101, "filled_qty": 1})
+    eng._record_equity_snapshot = Mock(return_value=SimpleNamespace(tripped=False, dd_pct=0.0))
+    eng._check_probation_relatch = Mock()
+    eng._trusted_nav = Mock(return_value=True)
+    assert eng.run_watchdog(fast_verify_fills=True)["closed"] == [BTC]
+    trade, = db.get_recent_trades()
+    assert trade["qty"] == 1 and trade["exit_price"] == 101 and not db.is_paused()
+
+
+@pytest.mark.parametrize("route", ["protect", "4h"])
+def test_trail_already_flat_preserves_stop_and_pause_state(futures, db, route):
+    eng = crypto(db, futures)
+    pos = position(BTC, "DC", 1)
+    db.open_new_position(pos)
+    futures.get_last_price = Mock(return_value=115)
+    futures._signed_request = Mock(side_effect=BinanceAPIError(-2021, "触发", 400))
+    futures._get_symbol_signed_pos_qty_and_entry = Mock(return_value=(0, 0))
+    futures.close_position_protective = Mock()
+    if route == "protect":
+        assert not eng._protect(pos, [], FUT, [])
+        assert (pos.sl_order_id, pos.cur_sl) == ("SL", 105)
+    else:
+        eng._preflight = Mock(return_value=(None, ""))
+        eng.fetch_closed_4h_bars = Mock(return_value={})
+        futures.get_contract_specs = Mock(return_value={BTC: FUT})
+        eng.strategy.evaluate_4h_close = Mock(return_value=CryptoEvalResult(
+            1700000000000, DAY, False, trailing_updates=[TrailingUpdatePlan(BTC, BTC, 105, 107, 115, True, "SL")],
+        ))
+        assert eng.run_4h_cycle()["trailing_updates"] == []
+    futures._get_symbol_signed_pos_qty_and_entry.assert_called_once_with(BTC)
+    futures.close_position_protective.assert_not_called()
+    saved = db.get_open_positions()[BTC]
+    assert (saved.sl_order_id, saved.cur_sl) == ("SL", 105)
+    assert not db.is_paused() and not db.get_recent_trades()
+
+
+def test_protect_keeps_existing_pause_and_halts_on_unconfirmed_stop(futures, db):
+    eng = crypto(db, futures)
+    pos = position(BTC, "DC", 1)
+    db.open_new_position(pos)
+    futures.replace_stop_loss_atomic = Mock(side_effect=[
+        ExecutionResult(True, BTC, "TRAIL_ALREADY_FLAT"), TimeoutError("移损未确认"),
+    ])
+    db.set_paused(True)
+    assert not eng._protect(pos, [], FUT, []) and db.is_paused()
+    db.set_paused(False)
+    with pytest.raises(TimeoutError):
+        eng._protect(pos, [], FUT, [])
+    assert db.is_paused()
+
+
 def test_v6_2021_settles_and_never_resends(futures, db):
     eng = crypto(db, futures)
     pos = position(BTC, "V6", 1)
@@ -413,6 +482,73 @@ def test_history_by_oid_uses_longer_window_and_wallet_freeze(spot):
     assert spot._get_funding_symbol_qty(STOCK) == 6
 
 
+@pytest.mark.parametrize("suffix,side", [("USDT", "SELL"), ("USDC", "BUY")])
+def test_history_matches_delisted_hyphenated_symbol(eng, spot, suffix, side):
+    sym = "BRK-B" + suffix
+    assert sym not in eng.uni_map
+    rec = dict(client_order_id="brk", created_ms=123456)
+    row = dict(symbol="BRK.B", side=side, orderId="42", clientOrderId="brk")
+    spot._lookup_order_by_client_id_in_history = Mock(return_value=row)
+    assert eng._find_submitted_order(sym, rec, side) == row
+    spot._lookup_order_by_client_id_in_history.assert_called_once_with("brk", since_ms=123456)
+    spot._lookup_order_by_client_id_in_history.return_value = dict(row, symbol="BRK.A")
+    assert eng._find_submitted_order(sym, rec, side) is None
+
+
+@pytest.mark.parametrize("initial", [0, 4])
+def test_flatten_orphan_reconciles_only_new_fills(eng, db, spot, initial):
+    spot.get_exchange_positions.return_value = {STOCK: {"qty": 10}}
+    spot.close_position_protective = Mock(return_value=ExecutionResult(
+        bool(initial), STOCK, "EQUITY_CLOSE_PENDING_CANCEL" if initial else "EQUITY_CLOSE_PENDING_UNKNOWN",
+        filled_qty=initial, avg_price=99 if initial else 0, order_id="s" if initial else "",
+        client_order_id="orphan", order_status="NEW" if initial else "SUBMIT_UNKNOWN",
+        last_order_filled_qty=initial, unresolved_qty=10 - initial, is_partial=True,
+    ))
+    assert eng.flatten_all_positions()["pending_orders"]
+    rec = eng._get_pending_sell_orders()[STOCK]
+    assert rec["engine"] == "?" and rec["recorded_filled_qty"] == initial
+    db.set_paused(False)  # 单独验证未决卖单门禁
+    assert not eng._can_submit_new_buy()
+    spot._lookup_order_by_client_id_in_history = Mock(return_value=dict(
+        orderId="s", symbol="NVDA", clientOrderId="orphan", side="SELL",
+        status="FILLED", filledQty=10, avgFilledPrice=99,
+    ))
+    spot._poll_order_detail = Mock(return_value=("FILLED", 10, 99))
+    assert eng._reconcile_pending_sell_orders() == {}
+    assert eng._can_submit_new_buy() and not db.get_open_positions()
+    assert eng._reconcile_pending_sell_orders() == {}
+    spot.close_position_protective.assert_called_once()
+    with db._connect() as conn:
+        rows = conn.execute(
+            "SELECT qty, expected_price, filled_price, fee_usdt FROM execution_fills WHERE symbol=? AND engine='?' "
+            "AND side='CLOSE' AND direction=1 AND category='MANUAL_EXIT' ORDER BY id", (STOCK,)
+        ).fetchall()
+    assert [r["qty"] for r in rows] == ([4, 6] if initial else [10])
+    assert rows[-1]["expected_price"] == 100 and rows[-1]["filled_price"] == 99
+    assert rows[-1]["fee_usdt"] == eng._estimate_leg_fee((10 - initial) * 99)
+
+
+def test_orphan_fill_retry_after_unlock_failure_does_not_duplicate(eng, db, spot, monkeypatch):
+    eng._upsert_pending_sell_order(dict(symbol=STOCK, engine="?", order_id="s", recorded_filled_qty=2))
+    spot._poll_order_detail = Mock(return_value=("FILLED", 5, 100))
+    with monkeypatch.context() as patch:
+        patch.setattr(eng, "_remove_pending_sell_order", Mock(side_effect=OSError("清锁写入失败")))
+        assert STOCK in eng._reconcile_pending_sell_orders()
+    assert db.get_recent_category_slippage_stats(["MANUAL_EXIT"])["count"] == 1
+    assert not eng._reconcile_pending_sell_orders()
+    stats = db.get_recent_category_slippage_stats(["MANUAL_EXIT"])
+    assert stats["count"] == 1 and stats["notional_usdt"] == 300
+
+
+@pytest.mark.parametrize("engine,px", [("?", 0), ("?", float("nan")), ("A", 99)])
+def test_missing_position_keeps_unverified_sell_locked(eng, db, spot, engine, px):
+    eng._upsert_pending_sell_order(dict(symbol=STOCK, engine=engine, order_id="s"))
+    spot._poll_order_detail = Mock(return_value=("FILLED", 1, px))
+    assert STOCK in eng._reconcile_pending_sell_orders()
+    assert not eng._can_submit_new_buy()
+    assert db.get_recent_category_slippage_stats(["MANUAL_EXIT"])["count"] == 0
+
+
 def test_sell_by_open_cid_backfills_then_reconciles_dust(eng, spot, db):
     db.open_new_position(position(qty=1.01))
     eng._upsert_pending_sell_order(dict(symbol=STOCK, client_order_id="sell", order_id="", cur_sl=105))
@@ -481,6 +617,10 @@ def test_extended_capabilities(spot, monkeypatch, supported, fractional, qty, ex
     assert res.filled_qty == expected and spot._place_equity_order.call_count == int(expected > 0)
     if expected:
         assert spot._place_equity_order.call_args.kwargs["qty"] == expected
+        assert res.action == "EQUITY_CLOSE_EXTENDED" and res.order_status == "FILLED"
+        spot.get_book_ticker.assert_called_once_with(STOCK)
+    else:
+        assert res.action == "EQUITY_CLOSE_REJECTED" and res.order_status == "REJECTED"
 
 
 def test_cancel_wait_and_disclaimer_cooldown(spot):
@@ -567,6 +707,36 @@ def test_funding_cash_poll_bounded(eng, spot, arrives):
     result = eng._snapshot_after_core_sale("USDC", 10, 100)
     assert spot.get_account_snapshot.call_count == (3 if arrives else 5)
     assert result.funding_asset_free["USDC"] == (100 if arrives else 10)
+
+
+def test_watchdog_probation_relatch_sells_and_prices_outside_global_lock(eng, db, spot):
+    eng.core_cfg = {"enabled": True, "symbol": CORE}
+    db.open_new_position(position(CORE, "CORE"))
+    db.open_new_position(position())
+    db.set_states_atomic({"resume_probation_active": "1", "resume_probation_anchor_nav": "1.0"})
+    spot.get_exchange_positions.return_value = {CORE: {"qty": 10}, STOCK: {"qty": 10}}
+    eng._sync_nav_status = Mock(return_value=SimpleNamespace(
+        snapshot=AccountSnapshot(8000, 6000, 0, 2000, 2), tripped=False, dd_pct=0.2, nav=0.8,
+        shares=10000, net_principal=10000, real_equity=8000,
+    ))
+    eng._notify_manual_earn_advice = Mock(return_value=None)
+    observed = []
+
+    def sell(sym, qty, *args):
+        observed.append((sym, eng._op_lock._is_owned()))
+        return ExecutionResult(True, sym, "EQUITY_CLOSE_LIMIT", qty, 100, order_status="FILLED")
+
+    def quote(sym):
+        observed.append((sym, eng._op_lock._is_owned()))
+        return 120
+
+    spot.close_position_protective = sell
+    spot.get_last_price = quote
+    assert eng.run_watchdog(skip_yield_sync=True)["probation_relatched"]
+    assert observed == [(CORE, False), (STOCK, False)]
+    assert db.is_paused() and db.get_state("breaker_core_done") == "1"
+    assert CORE not in db.get_open_positions()
+    assert db.get_open_positions()[STOCK].cur_sl == pytest.approx(120 * 0.97)
 
 
 def test_market_open_breaker_tightens_outside_global_lock(eng, spot):

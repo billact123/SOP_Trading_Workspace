@@ -406,8 +406,9 @@ class SopBotEngine:
                 if not isinstance(row, dict) or not row.get("orderId"):
                     return None
                 ticker = str(row.get("symbol") or sym).upper().replace("-", ".")
+                normalized = sym.replace("-", ".")
                 if (str(row.get("clientOrderId") or cid) == cid and str(row.get("side") or side).upper() == side
-                        and ticker in (sym, sym.removesuffix("USDT"), sym.removesuffix("USDC"),
+                        and ticker in (normalized, normalized.removesuffix("USDT"), normalized.removesuffix("USDC"),
                                        str(getattr(self.uni_map.get(sym), "yahoo", "")).upper().replace("-", "."))):
                     return row
             except Exception as exc:
@@ -2752,6 +2753,8 @@ class SopBotEngine:
             "status": getattr(res, "order_status", "") or "UNKNOWN",
             "side": side, "category": category,
         }
+        if pos.engine == "?":
+            rec["expected_price"] = getattr(pos, "expected_price", 0.0)
         self._upsert_pending_sell_order(rec)
         self._alert_pending_sell(rec)
         return rec
@@ -2837,20 +2840,34 @@ class SopBotEngine:
                 with self._op_lock:
                     if delta > 1e-8:
                         pos = self.db.get_open_positions().get(sym)
-                        if not pos or delta > pos.qty + 1e-8 or not px or not math.isfinite(px) or px <= 0:
+                        if not px or not math.isfinite(px) or px <= 0:
                             self._alert_pending_sell(rec)
                             continue
-                        orders = self._get_pending_sell_orders()
-                        orders.pop(sym)
-                        result = ExecutionResult(True, sym, "SELL_RECONCILED", delta, px, order_id=oid)
-                        _, applied, _ = self._apply_close_fill_to_position(
-                            pos, result, spec, now_et().strftime("%Y-%m-%d"), rec.get("cur_sl", 0.0),
-                            "未决卖单终态增量成交", fill_side=rec.get("side", "SL_CLOSE"),
-                            fill_category=rec.get("category", "SL"), pending_sell_orders=orders,
-                        )
-                        if not applied:
+                        if not pos and rec.get("engine") == "?":
+                            # 孤儿仓没有本地持仓可扣。先幂等登记末档增量，再清理未决记录。
+                            ref = float(rec.get("expected_price") or 0)
+                            self.db.record_execution_fill(
+                                now_et().strftime("%Y-%m-%d"), sym, "?", "CLOSE",
+                                ref if ref > 0 else px, px, delta, self._estimate_leg_fee(px * delta),
+                                "全平孤儿仓未决卖单终态增量成交", idempotency_key=f"US_ORPHAN_CLOSE:{sym}:{oid}",
+                                direction=1, category="MANUAL_EXIT",
+                            )
+                            self._remove_pending_sell_order(sym)
+                        elif not pos or delta > pos.qty + 1e-8:
                             self._alert_pending_sell(rec)
                             continue
+                        else:
+                            orders = self._get_pending_sell_orders()
+                            orders.pop(sym)
+                            result = ExecutionResult(True, sym, "SELL_RECONCILED", delta, px, order_id=oid)
+                            _, applied, _ = self._apply_close_fill_to_position(
+                                pos, result, spec, now_et().strftime("%Y-%m-%d"), rec.get("cur_sl", 0.0),
+                                "未决卖单终态增量成交", fill_side=rec.get("side", "SL_CLOSE"),
+                                fill_category=rec.get("category", "SL"), pending_sell_orders=orders,
+                            )
+                            if not applied:
+                                self._alert_pending_sell(rec)
+                                continue
                         self._position_version += 1
                     else:
                         pos = self.db.get_open_positions().get(sym)
@@ -3303,7 +3320,9 @@ class SopBotEngine:
         with self._op_lock:
             self.db.set_state("nav_snapshot_degraded", "1" if getattr(nav_st, "snapshot_untrusted", False) else "0")
             self._record_equity_snapshot(acc=acc, nav_st=nav_st)
-            probation_relatched = self._check_probation_relatch(nav_st, today_str, dry_run=False)
+        # 试运行锁存内部自行加锁写状态，核心仓清仓与卫星查价期间不能持有外层锁。
+        probation_relatched = self._check_probation_relatch(nav_st, today_str, dry_run=False)
+        with self._op_lock:
             if nav_st.tripped and self.db.get_state("breaker_latched", "0") != "1":
                 self.db.set_paused(True)
                 self._position_version += 1
@@ -4464,7 +4483,7 @@ class SopBotEngine:
                         bid1, _ = self.broker.get_book_ticker(sym)
                     except Exception:
                         bid1 = 0.0
-                    owner = pos or SimpleNamespace(symbol=sym, engine="?", cur_sl=0.0)
+                    owner = pos or SimpleNamespace(symbol=sym, engine="?", cur_sl=0.0, expected_price=bid1)
                     res = self._submit_sell(owner, qty, spec, exit_slip, "CLOSE", "MANUAL_EXIT")
                     if self._sell_pending(res):
                         item = {**self._get_pending_sell_orders()[sym], "reason": "全平卖单未决，禁止重卖"}

@@ -180,3 +180,20 @@ def test_settings_only_write_differences(margin, target, leverage, posts):
 
     _make_adapter(handler).ensure_account_settings("SOLUSDT", 5, target)
     assert writes == posts
+
+
+def test_position_risk_timeout_falls_back_to_both_writes():
+    calls = []
+
+    def handler(method, path, params=None):
+        calls.append((method, path, params))
+        if (method, path) == ("GET", "/fapi/v2/positionRisk"):
+            raise TimeoutError("预检超时")
+        return {"dualSidePosition": False, "multiAssetsMargin": False}
+
+    _make_adapter(handler).ensure_account_settings("SOLUSDT", 5, "CROSSED")
+    assert calls.count(("GET", "/fapi/v2/positionRisk", {"symbol": "SOLUSDT"})) == 1
+    assert [call for call in calls if call[0] == "POST"] == [
+        ("POST", "/fapi/v1/marginType", {"symbol": "SOLUSDT", "marginType": "CROSSED"}),
+        ("POST", "/fapi/v1/leverage", {"symbol": "SOLUSDT", "leverage": 5}),
+    ]
