@@ -26,6 +26,7 @@ import tempfile
 import threading
 import time
 from datetime import datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -58,7 +59,7 @@ from bot.core.strategy_crypto_v7 import (
     resolve_crypto_entry_risk,
 )
 from bot.exchange.base import BrokerAdapter
-from bot.exchange.binance_futures import BinanceFuturesAdapter, SecurityViolation, matches_protection
+from bot.exchange.binance_futures import BinanceAPIError, BinanceFuturesAdapter, SecurityViolation, matches_protection
 from bot.exchange.paper_broker import PaperBrokerAdapter
 from bot.notify.telegram_bot import TelegramNotifier
 from bot.storage.state_db import StateDB, validate_runtime_mode
@@ -471,7 +472,7 @@ class CryptoBotEngine:
             return False, 0.0, 0.0
         exit_px = float(getattr(res, "avg_price", 0.0) or 0.0) or ref_px
         fee_est = (pos.entry_price + exit_px) * filled * 0.0005
-        rem_qty = max(0.0, pre_qty - filled)
+        rem_qty = float(Decimal(str(pre_qty)) - Decimal(str(filled)))
         is_fully_closed = not res.is_partial and rem_qty == 0
         oid = str(getattr(res, "order_id", "") or "")
         idem = f"CR_CLOSE:{pos.symbol}:{oid}:{pre_qty:.8f}:{filled:.8f}" if oid else None
@@ -615,33 +616,63 @@ class CryptoBotEngine:
                 if kind == "STOP_MARKET" and stop_submitted:
                     self._halt(f"{sym} 止损已提交但挂单视图尚未确认，禁止同轮重发")
                     continue
-                self._halt(f"{sym} 缺少有效 {kind}，正在核验并补挂")
                 if kind == "STOP_MARKET":
                     if residual and isinstance(self.broker, BinanceFuturesAdapter):
                         # 余仓只补挂保护，禁止因击穿递归发起第二轮平仓。
+                        self._halt(f"{sym} 缺少有效 {kind}，正在核验并补挂")
                         oid = self.broker._place_stop_loss_with_retry(
                             sym, pos.qty, target, spec, wt, pp, direction=pos.direction
                         )
                     else:
-                        res = self.broker.replace_stop_loss_atomic(
-                            sym, pos.qty, "", target, spec, wt, pp, direction=pos.direction
-                        )
+                        try:
+                            res = self.broker.replace_stop_loss_atomic(
+                                sym, pos.qty, "", target, spec, wt, pp, direction=pos.direction
+                            )
+                        except Exception:
+                            self._halt(f"{sym} 缺少有效 {kind}，补挂结果未确认")
+                            raise
+                        if res.action == "TRAIL_ALREADY_FLAT":
+                            return False
+                        self._halt(f"{sym} 缺少有效 {kind}，正在核验补挂结果")
                         if res.action == "TRAIL_BREACHED_CLOSE":
                             if residual:
                                 raise RuntimeError("余仓保护击穿，等待复核")
                             return self._settle_close(pos, res, spec, target, "补损击穿平仓")[0]
                         oid = res.sl_order_id if res.success else ""
                 else:
-                    oid = self.broker.place_take_profit_order(
-                        sym, pos.engine, pos.qty, target, spec, wt, pp, direction=pos.direction
-                    )
+                    if kind == "LIMIT":
+                        self._halt(f"{sym} 缺少有效 {kind}，正在核验并补挂")
+                    try:
+                        oid = self.broker.place_take_profit_order(
+                            sym, pos.engine, pos.qty, target, spec, wt, pp, direction=pos.direction
+                        )
+                    except BinanceAPIError as exc:
+                        if (exc.code != -2021 or kind != "TAKE_PROFIT_MARKET" or residual
+                                or any(i["symbol"] == sym for i in self.db.crypto_intents().values())):
+                            raise
+                        res = self.broker.close_position_protective(sym, pos.qty, spec, direction=pos.direction)
+                        return self._settle_close(pos, res, spec, target, "V6止盈击穿平仓", take_profit=True)[0]
+                    if kind == "TAKE_PROFIT_MARKET":
+                        self._halt(f"{sym} 缺少有效止盈，已执行补挂，待核验")
                 if not oid:
                     raise RuntimeError(f"{kind} 补挂未确认")
                 orders[:] = self.broker.get_open_orders()
                 rescued.append(sym if kind == "STOP_MARKET" else f"{sym}:TP")
-                if not any(matches_protection(o, sym, side, kind, pos.qty, price) for o in orders):
+                if not any(str(o.get("orderId") or f"ALGO:{o.get('algoId')}") == oid
+                           and matches_protection(o, sym, side, kind, pos.qty, price) for o in orders):
                     self._halt(f"{sym} {kind} 已发出但挂单视图尚未确认")
                     continue
+            if kind in ("STOP_MARKET", "TAKE_PROFIT_MARKET"):
+                for old in orders:
+                    old_id = str(old.get("orderId") or (f"ALGO:{old['algoId']}" if old.get("algoId") else ""))
+                    if (old_id and old_id != oid and old.get("symbol") == sym and old.get("side") == side
+                            and (old.get("orderType") or old.get("type")) == kind
+                            and (old.get("isAlgo") or old_id.startswith("ALGO:"))
+                            and str(old.get("reduceOnly")).lower() == "true"):
+                        try:
+                            self.broker._cancel_stop_order(sym, old_id)
+                        except Exception as exc:
+                            logger.warning("%s 清理旧保护单 %s 失败: %s", sym, old_id, exc)
             if getattr(pos, attr) != oid:
                 setattr(pos, attr, oid)
                 self.db.update_open_position(pos)
@@ -660,7 +691,7 @@ class CryptoBotEngine:
         except Exception as exc:
             self._halt(f"{sym} 余仓保护待人工核验 {exc}")
 
-    def _settle_close(self, pos, res, spec, ref_px, reason, *, manual=False):
+    def _settle_close(self, pos, res, spec, ref_px, reason, *, manual=False, take_profit=False):
         sym, filled = pos.symbol, float(res.filled_qty)
         today = datetime.now(timezone.utc).date().isoformat()
         outcome = (False, 0.0, 0.0)
@@ -668,8 +699,12 @@ class CryptoBotEngine:
             paper = isinstance(self.broker, PaperBrokerAdapter)
             info = None if paper else self.broker.get_exchange_positions().get(sym)
             actual = float(info["qty"]) if info else 0.0
-            known = ((paper or res.order_status in ("FILLED", "EXPIRED", "CANCELED", "EXPIRED_IN_MATCH"))
+            known = ((paper or res.order_status in ("FILLED", "EXPIRED", "CANCELED", "EXPIRED_IN_MATCH", "REJECTED"))
                      and not any(i["symbol"] == sym for i in self.db.crypto_intents().values()))
+            if known and not paper and res.success and not res.is_partial and actual == 0 and 0 <= filled < pos.qty:
+                # 其他减仓单已先行成交，交由看门狗聚合真实成交核销，不虚增本单成交量。
+                logger.info("%s 实仓已归零，本单成交 %s，待看门狗合并核销", sym, filled)
+                return outcome
             full = known and res.success and not res.is_partial and actual == 0 and filled == pos.qty
             partial = known and 0 < filled < pos.qty and math.isclose(
                 actual * pos.direction, pos.qty - filled, rel_tol=1e-10
@@ -677,7 +712,8 @@ class CryptoBotEngine:
             if (full or partial) and math.isfinite(res.avg_price) and res.avg_price > 0:
                 outcome = self._apply_close_fill_to_position(
                     pos, res, spec, today, ref_px, reason,
-                    side_tag="CLOSE" if manual else "SL_CLOSE", fill_category="MANUAL_EXIT" if manual else "SL",
+                    side_tag="CLOSE" if manual else ("TP_CLOSE" if take_profit else "SL_CLOSE"),
+                    fill_category="MANUAL_EXIT" if manual else ("TP" if take_profit else "SL"),
                 )
         except Exception as exc:
             self._recover_remaining(sym, spec, f"平仓结算未知 {exc}")
@@ -707,6 +743,7 @@ class CryptoBotEngine:
             for o in ex_orders:
                 orders_by_sym.setdefault(o["symbol"], []).append(o)
 
+            protection_errors = []
             closed_syms: List[str] = []
             rescued_syms: List[str] = []
             orphan_syms: List[str] = []
@@ -738,59 +775,67 @@ class CryptoBotEngine:
                 self._missing_pos_ticks[sym] = ticks
                 first_ts = self._missing_pos_first_ts.setdefault(sym, now_wall)
                 elapsed_s = now_wall - first_ts
-                real_fill = None
-                if ticks < 2 or elapsed_s < min_confirm_sec:
-                    if fast_verify_fills:
+                try:
+                    real_fill = None
+                    if ticks < 2 or elapsed_s < min_confirm_sec:
+                        if fast_verify_fills:
+                            real_fill = self._query_recent_exit_fill(sym, since_ms, d_val, pos.qty)
+                        if not (real_fill and float(real_fill.get("avg_price", 0.0)) > 0):
+                            logger.warning(
+                                "加密看门狗发现 %s 交易所无仓 (ticks=%d, elapsed=%.1fs < %.0fs)，等待下轮确认",
+                                sym, ticks, elapsed_s, min_confirm_sec,
+                            )
+                            continue
+                    self.broker.cancel_all_orders(sym)
+                    if real_fill is None:
                         real_fill = self._query_recent_exit_fill(sym, since_ms, d_val, pos.qty)
-                    if not (real_fill and float(real_fill.get("avg_price", 0.0)) > 0):
-                        logger.warning(
-                            "加密看门狗发现 %s 交易所无仓 (ticks=%d, elapsed=%.1fs < %.0fs)，等待下轮确认",
-                            sym, ticks, elapsed_s, min_confirm_sec,
-                        )
-                        continue
+                    is_estimated = False
+                    if real_fill and float(real_fill.get("avg_price", 0.0)) > 0:
+                        exit_px = float(real_fill["avg_price"])
+                        fee_est = float(real_fill.get("fee_usdt", 0.0)) or ((pos.entry_price + exit_px) * pos.qty * 0.0005)
+                    else:
+                        is_estimated = True
+                        try:
+                            exit_px = self.broker.get_last_price(sym)
+                        except Exception:
+                            exit_px = pos.cur_sl
+                        fee_est = (pos.entry_price + exit_px) * pos.qty * 0.0005
+
+                    is_tp = bool(
+                        pos.tp_price
+                        and pos.tp_price > 0
+                        and abs(exit_px - pos.tp_price) < abs(exit_px - pos.cur_sl)
+                    )
+                    exp_px = float(pos.tp_price) if is_tp else pos.cur_sl
+                    est_tag = " [估算]" if is_estimated else ""
+                    reason = ("24H原生止盈触发" if is_tp else "24H原生止损触发") + est_tag
+                    side_tag = "TP_CLOSE" if is_tp else "SL_CLOSE"
+                    cat_tag = "TP" if is_tp else "SL"
+                    applied, _ = self.db.apply_close_position_atomic(
+                        pos=pos,
+                        exit_date=today_str,
+                        exit_price=exit_px,
+                        filled_qty=pos.qty,
+                        fee_usdt=fee_est,
+                        funding_usdt=0.0,
+                        exit_reason=reason,
+                        is_fully_closed=True,
+                        record_fill=True,
+                        fill_side=side_tag,
+                        expected_price=exp_px,
+                        fill_fee_usdt=fee_est * 0.5,
+                        idempotency_key=f"CR_WD:{sym}:{pos.entry_date}:{getattr(pos, 'created_at', '') or today_str}",
+                        fill_category=cat_tag,
+                    )
+                    if not applied:
+                        raise RuntimeError("平仓核销未写入")
+                except Exception as exc:
+                    protection_errors.append(sym)
+                    logger.warning("%s 归零撤单或核销失败: %s", sym, exc)
+                    self.notifier.send_message(f"⚠️ {sym} 归零清理待重试 {html.escape(str(exc))}")
+                    continue
                 self._missing_pos_ticks.pop(sym, None)
                 self._missing_pos_first_ts.pop(sym, None)
-                self.broker.cancel_all_orders(sym)
-                if real_fill is None:
-                    real_fill = self._query_recent_exit_fill(sym, since_ms, d_val, pos.qty)
-                is_estimated = False
-                if real_fill and float(real_fill.get("avg_price", 0.0)) > 0:
-                    exit_px = float(real_fill["avg_price"])
-                    fee_est = float(real_fill.get("fee_usdt", 0.0)) or ((pos.entry_price + exit_px) * pos.qty * 0.0005)
-                else:
-                    is_estimated = True
-                    try:
-                        exit_px = self.broker.get_last_price(sym)
-                    except Exception:
-                        exit_px = pos.cur_sl
-                    fee_est = (pos.entry_price + exit_px) * pos.qty * 0.0005
-
-                is_tp = bool(
-                    pos.tp_price
-                    and pos.tp_price > 0
-                    and abs(exit_px - pos.tp_price) < abs(exit_px - pos.cur_sl)
-                )
-                exp_px = float(pos.tp_price) if is_tp else pos.cur_sl
-                est_tag = " [估算]" if is_estimated else ""
-                reason = ("24H原生止盈触发" if is_tp else "24H原生止损触发") + est_tag
-                side_tag = "TP_CLOSE" if is_tp else "SL_CLOSE"
-                cat_tag = "TP" if is_tp else "SL"
-                self.db.apply_close_position_atomic(
-                    pos=pos,
-                    exit_date=today_str,
-                    exit_price=exit_px,
-                    filled_qty=pos.qty,
-                    fee_usdt=fee_est,
-                    funding_usdt=0.0,
-                    exit_reason=reason,
-                    is_fully_closed=True,
-                    record_fill=True,
-                    fill_side=side_tag,
-                    expected_price=exp_px,
-                    fill_fee_usdt=fee_est * 0.5,
-                    idempotency_key=f"CR_WD:{sym}:{pos.entry_date}:{getattr(pos, 'created_at', '') or today_str}",
-                    fill_category=cat_tag,
-                )
                 closed_syms.append(sym)
                 dir_lbl = "做多" if d_val >= 0 else "做空"
                 net_pct = (d_val * (exit_px - pos.entry_price) / pos.entry_price * 100.0) if pos.entry_price > 0 else 0.0
@@ -803,7 +848,6 @@ class CryptoBotEngine:
 
             # 按带方向实仓接管后统一核验，孤儿仓与既有仓共用一次补单流程。
             qty_div_syms = []
-            protection_errors = []
             for sym, info in ex_pos.items():
                 pos = local_pos.get(sym)
                 try:
@@ -885,6 +929,7 @@ class CryptoBotEngine:
                 "dd_pct": round(nav_st.dd_pct * 100.0, 2),
                 "tripped": nav_st.tripped,
                 "mismatches": mismatch_syms,
+                "protection_errors": protection_errors,
             }
 
     def _submit_entry(self, nav, plan, spec, direction, reserved=0.0):
@@ -990,6 +1035,8 @@ class CryptoBotEngine:
                     self.notifier.send_message(
                         f"⚠️ <b>[SOP_Crypto_v7 移损异常] {t.symbol}</b>\n目标 SL={t.new_sl:.4f} 失败: {html.escape(str(exc)[:200])}"
                     )
+                    continue
+                if res.action == "TRAIL_ALREADY_FLAT":
                     continue
                 if res.action == "TRAIL_BREACHED_CLOSE":
                     closed, filled, _ = self._settle_close(pos, res, spec, t.new_sl, "4H追踪止损击穿平仓")
