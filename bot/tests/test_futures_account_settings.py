@@ -28,6 +28,7 @@ def test_single_side_already_active_skips_position_side_post():
     assert ("POST", "/fapi/v1/positionSide/dual", {"dualSidePosition": "false"}) not in calls
     assert calls == [
         ("GET", "/fapi/v1/positionSide/dual", None),
+        ("GET", "/fapi/v2/positionRisk", {"symbol": "SOLUSDT"}),
         ("GET", "/fapi/v1/multiAssetsMargin", None),
         ("POST", "/fapi/v1/marginType", {"symbol": "SOLUSDT", "marginType": "CROSSED"}),
         ("POST", "/fapi/v1/leverage", {"symbol": "SOLUSDT", "leverage": 5}),
@@ -109,6 +110,7 @@ def test_multi_assets_margin_crossed_skips_margin_type_post():
 
     assert calls == [
         ("GET", "/fapi/v1/positionSide/dual", None),
+        ("GET", "/fapi/v2/positionRisk", {"symbol": "SOLUSDT"}),
         ("GET", "/fapi/v1/multiAssetsMargin", None),
         ("POST", "/fapi/v1/leverage", {"symbol": "SOLUSDT", "leverage": 5}),
     ]
@@ -156,3 +158,25 @@ def test_margin_type_unexpected_errors_raise(margin_type, err_code):
         ad.ensure_account_settings("SOLUSDT", leverage=5, margin_type=margin_type)
     assert exc_info.value.code == err_code
     assert not any(c[1] == "/fapi/v1/leverage" for c in calls)
+
+
+@pytest.mark.parametrize("margin,target,leverage,posts", [
+    ("cross", "CROSSED", "5", []),
+    ("isolated", "ISOLATED", 5, []),
+    ("cross", "ISOLATED", "3", ["marginType", "leverage"]),
+    ("isolated", "CROSSED", "5", ["marginType"]),
+    ("cross", "CROSSED", "3", ["leverage"]),
+])
+def test_settings_only_write_differences(margin, target, leverage, posts):
+    writes = []
+
+    def handler(method, path, params=None):
+        if method == "POST":
+            writes.append(path.rsplit("/", 1)[1])
+        elif path.endswith("positionRisk"):
+            assert params == {"symbol": "SOLUSDT"}
+            return [dict(symbol="SOLUSDT", marginType=margin, leverage=leverage)]
+        return {"dualSidePosition": False, "multiAssetsMargin": False}
+
+    _make_adapter(handler).ensure_account_settings("SOLUSDT", 5, target)
+    assert writes == posts

@@ -47,6 +47,8 @@ class ContractSpec:
     min_notional: float
     price_precision: int = 2
     quantity_precision: int = 3
+    fractionable_eh: Optional[bool] = None
+    overnight_supported: Optional[bool] = None
 
 
 @dataclass
@@ -184,6 +186,7 @@ class ExecutionResult:
     unresolved_qty: float = 0.0
     unresolved_notional: float = 0.0
     client_order_id: str = ""
+    last_order_filled_qty: Optional[float] = None
 
 
 @dataclass
