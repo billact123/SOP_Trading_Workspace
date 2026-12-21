@@ -1,4 +1,6 @@
-"""P1 离线回归。全部测试从原始清单或手算面板起跑，不依赖第二阶段 JSON。"""
+"""离线认证回归。只有 integration 标记的测试需要读取完整结果文件。"""
+import json
+from copy import deepcopy
 from dataclasses import replace
 
 import numpy as np
@@ -370,3 +372,214 @@ def test_walk_forward_real(market):
         assert list(row["plan"]) == [f"{year}-01-01" for year in range(2023, 2027)]
         assert set(row["plan"].values()) <= {c.key for c in x.GRIDS[group]}
         assert set(row["tests"]) == {"7.5", "15.0", "TIER_1X"}
+
+
+def compare_scalar(daily, indices, weights=(.65, .35), **options):
+    result = x.unified_paths(daily, indices, weights, trace=True, **options)
+    for j, ix in enumerate(indices):
+        ledger, flags = x.unified_scalar(daily[ix].tolist(), weights, **options)
+        assert np.max(abs(result["ledger"][j]-ledger)) < 1e-10
+        x.exact(result["flags"][j], flags)
+    return result
+
+
+@pytest.fixture(scope="module")
+def foundation():
+    return x.foundations()
+
+
+def test_scalar_history_and_64_paths(foundation, market):
+    checks, series = foundation
+    assert all(r["max_error"] < 1e-6 for r in checks.values())
+    xs = x.xs_series(market)["V2_MC_3D_K4"]["TIER_1X"]
+    real = np.arange(2158)[None, :]
+    indices = x.dir3.block_indices(2158, **x.SAMPLE)[:64]
+    for group in x.GROUPS:
+        raw = series[group, True]
+        assert raw.shape == (2158, 2)
+        assert (raw[:, 0] == 0).any()
+        assert not np.array_equal(raw, series[group, False])
+        compare_scalar(raw, real)
+        mixed = raw.copy()
+        mixed[:, 1] = .7*raw[:, 1]+.3*np.asarray(xs)
+        compare_scalar(mixed, real)
+        compare_scalar(mixed, indices)
+    three = np.column_stack((raw, xs))
+    for h1 in (False, True):
+        compare_scalar(three, indices[:2], (.55, .3, .15), xs_h1=h1)
+
+
+@pytest.mark.parametrize("loss,mult", [(.1499, 1.), (.15, .65), (.22, .35)])
+def test_us_h1(loss, mult):
+    path = np.array([[-loss, 0], [.1, 0]])
+    result = compare_scalar(path, np.arange(2)[None, :], (1., 0.))
+    assert result["ledger"][0, -1, 0] == pytest.approx(10000*(1-loss)*(1+.1*mult))
+
+
+@pytest.mark.parametrize("loss,mult", [(.1799, 1.), (.18, .65), (.28, .35)])
+def test_crypto_h1(loss, mult):
+    path = np.array([[0., -loss], [0., .1]])
+    result = compare_scalar(path, np.arange(2)[None, :], (0., 1.))
+    assert result["ledger"][0, -1, 1] == pytest.approx(10000*(1-loss)*(1+.1*mult))
+
+
+def test_latches_and_xs_h1():
+    path = np.array([[-.35, 0., -.12], [.9, -.4, .1], [.9, .9, -.5], [0, 0, .9]])
+    for h1 in (False, True):
+        result = compare_scalar(path, np.arange(4)[None, :], (.55, .30, .15), xs_h1=h1)
+        ledger = result["ledger"][0]
+        assert result["flags"][0].tolist() == [[True, False, False], [True, True, False],
+                                              [True]*3, [True]*3]
+        assert (ledger[:, 0] == ledger[0, 0]).all()
+        assert ledger[1, 2] == pytest.approx(ledger[0, 2]*(1+.1*(.65 if h1 else 1)))
+        x.exact(ledger[-1], ledger[-2])
+
+
+@pytest.mark.parametrize("initial,ret,move", [(100., .399, 0.), (100., .4, 10.),
+                                              (10000., 2., 3000.)])
+def test_transfer_cap_and_minimum(initial, ret, move):
+    path = np.array([[ret, 0.]])
+    result = compare_scalar(path, np.array([[0]]), (.5, .5), initial=initial)
+    np.testing.assert_allclose(result["ledger"][0, 0], [initial/2*(1+ret)-move,
+                                                        initial/2+.9995*move], atol=1e-11)
+    assert result["rebals"][0] == int(move > 0)
+
+
+def test_skew_and_risk_ledger():
+    value = np.array([[5800., 5799.], [4200., 4201.]])
+    hit = x.rebalance(value, np.ones_like(value, bool), np.array([[.5], [.5]]))
+    x.exact(hit, [0])
+    np.testing.assert_allclose(value[:, 0], [5000., 4999.6])
+    path = np.array([[.2, -.28], [0, .1]])
+    result = compare_scalar(path, np.arange(2)[None, :], (.5, .5))
+    ledger = result["ledger"][0]
+    assert result["rebals"][0] == 1
+    assert ledger[1, 1] == pytest.approx(ledger[0, 1]*1.035)
+
+
+def passing_case():
+    name = next(iter(x.CANDIDATES))
+    low = dict(sharpe=.9, maxdd_pct=22., min_intraday_equity_pct=25.0001,
+               exhausted=0, turnover=10.)
+    point = dict(low, cagr_pct=12., sharpe=1.1)
+    high = dict(max_day_loss=.24999, min_equity=.25001, breached=False)
+    row = dict(execution=dict(curve={"TIER_2X": low}, delay={"7.5": dict(sharpe=.9)}),
+               plateau={str(i): {"costs": {"7.5": dict(point, sharpe=1.1 if i < 11 else 1.)}}
+                        for i in range(14)},
+               concentration={"leave_out": {"2": {"costs": {"7.5": dict(
+                   cagr_pct=12., maxdd_pct=25., sharpe=.95)}}}},
+               shock=dict(long=high.copy(), short=high.copy()),
+               utc={str(h): dict(sharpe=1. if h < 20 else .99, maxdd_pct=25.) for h in x.HOURS})
+    base = dict(history=dict(calmar=1., sharpe=1.), p95=25., p99=30., p_trip=.02)
+    better = dict(history=dict(calmar=1.01, sharpe=1.01), p95=24.9, p99=29.9, p_trip=.02)
+    cases = {"baseline": base, name: {"TIER_1X": {"70/30": better, "60/40": deepcopy(base)}}}
+    data = {name: row, "early": {name: {"7.5": dict(ret_pct=.0001, maxdd_pct=25.,
+            min_intraday_equity_pct=25.001, active_days=180)}},
+            "walk_forward": {"wf_main_15.0": {"tests": {"15.0": dict(sharpe=.9),
+                                                        "TIER_1X": dict(sharpe=1.)}}},
+            "joint": {"unified_crypto": {g: {"65/35": deepcopy(cases)} for g in x.GROUPS}}}
+    return data, name
+
+
+def test_exact_gate_boundaries():
+    data, n = passing_case()
+    assert x.evaluate(data, n)["count"] == 7
+    row = data[n]
+    cases = [
+        ("1", row["execution"]["curve"]["TIER_2X"], "min_intraday_equity_pct", 25.),
+        ("1", row["execution"]["curve"]["TIER_2X"], "exhausted", 1),
+        ("2", row["plateau"]["0"]["costs"]["7.5"], "sharpe", np.nextafter(1.1, 0)),
+        ("3", data["early"][n]["7.5"], "active_days", 179),
+        ("3", data["early"][n]["7.5"], "ret_pct", 0.),
+        ("3", data["walk_forward"]["wf_main_15.0"]["tests"]["TIER_1X"], "sharpe", .99999),
+        ("4", row["concentration"]["leave_out"]["2"]["costs"]["7.5"], "maxdd_pct", 25.00001),
+        ("5", row["shock"]["short"], "max_day_loss", .25),
+        ("5", row["shock"]["long"], "min_equity", .25),
+        ("5", row["shock"]["long"], "breached", True),
+        ("6", row["utc"]["0"], "sharpe", .99999),
+        ("6", row["execution"]["delay"]["7.5"], "sharpe", .89999)]
+    for gate, obj, field, value in cases:
+        old = obj[field]
+        obj[field] = value
+        assert x.evaluate(data, n)["failed"] == [gate]
+        obj[field] = old
+
+
+def test_same_ratio_all_foundations():
+    data, n = passing_case()
+    group = data["joint"]["unified_crypto"][x.GROUPS[0]]["65/35"]
+    cases = group[n]["TIER_1X"]
+    for field in ("p95", "p99", "p_trip", "calmar", "sharpe"):
+        key = "history" if field in ("calmar", "sharpe") else None
+        a = cases["70/30"][key] if key else cases["70/30"]
+        b = group["baseline"][key] if key else group["baseline"]
+        old = a[field]
+        a[field] = b[field] if field != "p_trip" else np.nextafter(b[field], 1.)
+        assert x.evaluate(data, n)["failed"] == ["7"]
+        a[field] = old
+    cases["70/30"], cases["60/40"] = cases["60/40"], cases["70/30"]
+    assert x.evaluate(data, n)["failed"] == ["7"]
+
+
+def test_invalid_and_decision():
+    data, n = passing_case()
+    for invalid in (None, np.nan, np.inf):
+        data[n]["execution"]["curve"]["TIER_2X"]["sharpe"] = invalid
+        gate = x.evaluate(data, n)
+        assert gate["invalid"] and gate["failed"] == ["1"]
+    with pytest.raises(ValueError):
+        x.history_metrics(np.full((10, 2), 5000.))
+    with pytest.raises(ValueError):
+        x.evaluate(data, "CTL_P1C_1D_K4")
+    data, n = passing_case()
+    data["gates"] = {}
+    for name, c in x.CANDIDATES.items():
+        data[name] = dict(deepcopy(data[n]), config_key=c.key)
+        data["gates"][name] = x.evaluate(data, n)
+    assert x.decide(data)["winner"] == min(x.CANDIDATES, key=lambda k: x.CANDIDATES[k].key)
+    data[n]["execution"]["curve"]["TIER_2X"]["turnover"] = 1.
+    assert x.decide(data)["winner"] == n
+    for g in data["gates"].values():
+        g["flags"].update({"2": False, "4": False})
+    assert x.decide(data)["verdict"] == "Conditional-Go" and x.decide(data)["winner"] is None
+    for g in data["gates"].values():
+        g["flags"].update({"2": True, "7": False})
+    assert x.decide(data)["verdict"] == "No-Go" and x.decide(data)["winner"] is None
+
+
+@pytest.fixture(scope="module")
+def certification():
+    return json.loads(x.OUTPUT.read_bytes())
+
+
+@pytest.mark.integration
+def test_schema_and_recompute(certification):
+    assert x.validate(certification)
+    n = next(iter(x.CANDIDATES))
+    changes = [
+        lambda d: d["controls"]["CTL_P1C_1D_K4"].update(eligible_for_promotion=True),
+        lambda d: next(iter(d[n]["plateau"].values())).update(eligible_for_promotion=True),
+        lambda d: d[n]["plateau"].popitem(),
+        lambda d: d["joint"]["three_subaccount"].popitem(),
+        lambda d: d["joint"]["unified_crypto"][x.GROUPS[1]]["65/35"].pop("baseline"),
+        lambda d: d[n]["mc"].update(below_25_pct_ratio=np.inf),
+        lambda d: d[n]["execution"]["curve"]["TIER_2X"].update(sharpe=None),
+        lambda d: d["decision"].update(winner="CTL_P1C_1D_K4"),
+        lambda d: d["gates"][n].update(count=99),
+        lambda d: d.update(extra=True)]
+    for change in changes:
+        data = deepcopy(certification)
+        change(data)
+        with pytest.raises(ValueError):
+            x.validate(data)
+
+
+@pytest.mark.integration
+def test_same_engine_baselines(certification, foundation):
+    _, series = foundation
+    joint = certification["joint"]
+    indices = x.dir3.block_indices(2158, **x.SAMPLE)
+    for g in x.GROUPS:
+        row = joint["unified_crypto"][g]["65/35"]["baseline"]
+        assert row == x.joint_summary(series[g, True], indices, (.65, .35))
+        assert row["history"] != joint["archive"]["historical"][g]["history"]

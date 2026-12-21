@@ -91,3 +91,126 @@ git diff --check HEAD
 退出码 0
 （无输出）
 ```
+
+# P2 第 1 轮编码交接单
+
+2026-12-21　分支 `feat/crypto-xs-ls-v2`。已重读根目录规范、设计终稿及 `03_AUDIT_P1_R1.md`。P1 的 RMC 预热分歧已按审计裁定关闭。全量回放与校验在替代环境通过，官方解释器在当前沙箱未启动。
+
+## 交付范围
+
+- 修改 `backtest/run_crypto_xs_ls_v2.py`，增加四底座复核、双核与三账户同引擎回放、单加密对照、独立标量账本、七项门禁、决选、结构校验及全量入口。
+- 修改 `backtest/test_crypto_xs_ls_v2.py`，新增标量对照、风险边界、同配比跨底座、门禁边界、决选和集成测试。
+- 新增 `backtest/results_crypto_xs_ls_v2.json`，完整结构版本 `crypto_xs_ls_v2.v1`。
+- 新增 `docs/crypto_xs_ls_v2_breakthrough_cert_20261221.md`，含主力和对照、归因、连续账户、风险与最终处置。
+- 追加 `docs/dev_loop/20261221_crypto_xs_ls_v2_breakthrough/02_HANDOFF.md`，保留 P1 原始记录。
+
+## 实测结论
+
+**No-Go**。V2_MC_3D_K4 为 5/7，V2_MC_1D_K4 为 3/7，V2_RMC_3D_K4 为 2/7。无晋级者，也无满足有条件通过要求的候选。三组均未通过第 3、5 项。MC 三日主力的 60/40 加密内部配比通过第 7 项，但最坏单日轧空损失 39.66%，未达到第 5 项要求。未对任何现网配置执行变更。
+
+## 解释器与命令
+
+终端沙箱创建进程时返回 `orchestrator_helper_exit_nonzero: setup helper exited with status Some(1)`，提权申请返回 `approval request failed`。通过本机内置 PowerShell 启动指定解释器，冻结首条命令在进入 pytest 前退出，按规格中止该环境序列。
+
+```powershell
+$py = 'C:\Users\billl\.gemini\antigravity\scratch\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe'
+& $py -B -m pytest backtest/test_crypto_xs_ls_v2.py -v -p no:cacheprovider -m "not integration"
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+```
+
+```
+No Python at '"C:\Users\billl\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\python.exe'
+exit 103
+```
+
+以本机 Python 3.12.14 加载官方虚拟环境原有的 NumPy 2.5.5、pandas 3.1.2 和 pytest 9.2.0。仅对子进程设置变量，未安装依赖或修改环境文件。下列为实际执行的替代验收序列。
+
+```powershell
+[Console]::OutputEncoding=[Text.Encoding]::UTF8
+$py = 'C:\Program Files\WindowsApps\OpenAI.CodexPrimaryRuntime.v26-1130-87-0_26.1130.87.0_x64__3k8sg7r9htsxt/dependencies/python/python.exe'
+$env:PYTHONPATH = 'C:\Users\billl\.gemini\antigravity\scratch\SOP_Trading_Workspace\bot\.venv\Lib/site-packages'
+$env:PYTHONUTF8 = '1'
+& $py -B -m pytest backtest/test_crypto_xs_ls_v2.py -v -p no:cacheprovider -m "not integration"
+Write-Output "exit $LASTEXITCODE"
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& $py -B backtest/run_crypto_xs_ls_v2.py
+Write-Output "exit $LASTEXITCODE"
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& $py -B -m pytest backtest/test_crypto_xs_ls_v2.py -v -p no:cacheprovider
+Write-Output "exit $LASTEXITCODE"
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+```
+
+两轮测试摘要、全量输出与逐项退出码如下。两轮各有两条 `PytestUnknownMarkWarning`，原因是项目未注册 `integration` 自定义标记。首轮排除两项，末轮实际运行两项且均通过。未更改白名单外的 pytest 配置。
+
+```
+platform win32 -- Python 3.12.14, pytest-9.2.0, pluggy-1.7.0 -- C:\Program Files\WindowsApps\OpenAI.CodexPrimaryRuntime.v26-1130-87-0_26.1130.87.0_x64__3k8sg7r9htsxt\dependencies\python\python.exe
+collecting ... collected 48 items / 2 deselected / 46 selected
+================ 46 passed, 2 deselected, 2 warnings in 29.47s ================
+exit 0
+清单 {'symbols': 34, 'files': 68, 'intervals_hours': {'1': 208, '2': 98, '4': 13854, '8': 209522}, 'limitation': '固定母池存在退市遗漏与幸存者偏差，资金费按真实结算事件聚合。'}
+实时对齐及前缀验证完成 {'2022-06-30': {'files': 68, 'days': 546, 'noon_days': 545, 'wf_days': 0, 'max_error': 0.0}, '2024-06-30': {'files': 68, 'days': 1277, 'noon_days': 1276, 'wf_days': 547, 'max_error': 0.0}}
+联合账户完成 Q4_BASE
+联合账户完成 Q4_A1_US_150
+联合账户完成 PIT30_BASE
+联合账户完成 PIT30_A1_US_150
+V2_MC_3D_K4 随机路径 1000
+V2_MC_1D_K4 随机路径 1000
+V2_RMC_3D_K4 随机路径 1000
+校验通过 crypto_xs_ls_v2.v1 {'V2_MC_3D_K4': 5, 'V2_MC_1D_K4': 3, 'V2_RMC_3D_K4': 2}
+决选 {'verdict': 'No-Go', 'winner': None, 'conditional': [], 'gaps': {'V2_MC_3D_K4': ['3', '5'], 'V2_MC_1D_K4': ['1', '2', '3', '5'], 'V2_RMC_3D_K4': ['1', '2', '3', '5', '7']}}
+exit 0
+platform win32 -- Python 3.12.14, pytest-9.2.0, pluggy-1.7.0 -- C:\Program Files\WindowsApps\OpenAI.CodexPrimaryRuntime.v26-1130-87-0_26.1130.87.0_x64__3k8sg7r9htsxt\dependencies\python\python.exe
+collecting ... collected 48 items
+======================= 48 passed, 2 warnings in 31.08s =======================
+exit 0
+```
+
+## 口径与遗留事项
+
+1. 正式解释器在本次会话的基础路径不可用。本轮没有将 P1 宿主机复核当作 P2 验收结果。
+2. 2020 年为已观察的历史前推验证段。RMC 于 03-12 空仓、03-31 首次建仓，三月实际持仓 1 天。固定母池有幸存者偏差。
+3. 历史和抽样均取原生收益，归档历史仅作交叉核对。内部按日固定名义配比合成，忽略内部再平衡成本。美股休市日记零，账户锁存后保留现金并停止参与划转。真实历史和前 64 条抽样路径标量误差小于 1e-10。
+4. 每个主力均重演 1,000 条全期冲击路径，沿用审计确认的首柱及 20 bps 强平费。联合压测另用 5,000 条各 1,825 天的路径，P50、P95、P99 为五年最大回撤分位数。
+5. 未修改白名单之外的文件，未触发生产、推送、标签或部署操作。
+
+## Git 验收
+
+五项均为 0。下列记录区分分支历史、本轮工作树及新增文件。Git 的 LF 转 CRLF 提示为工作树换行提醒。
+
+```
+git diff --name-status main...HEAD
+退出码 0
+A	backtest/run_crypto_xs_ls_v2.py
+A	backtest/test_crypto_xs_ls_v2.py
+A	docs/dev_loop/20261221_crypto_xs_ls_v2_breakthrough/01_DESIGN_REVIEW.md
+A	docs/dev_loop/20261221_crypto_xs_ls_v2_breakthrough/01_SPEC.md
+A	docs/dev_loop/20261221_crypto_xs_ls_v2_breakthrough/02_HANDOFF.md
+A	docs/dev_loop/20261221_crypto_xs_ls_v2_breakthrough/03_AUDIT_P1_R1.md
+A	docs/dev_loop/20261221_crypto_xs_ls_v2_breakthrough/codex_design_review_session.json
+A	docs/dev_loop/20261221_crypto_xs_ls_v2_breakthrough/codex_session.json
+
+git diff --name-status HEAD
+退出码 0
+M	backtest/run_crypto_xs_ls_v2.py
+M	backtest/test_crypto_xs_ls_v2.py
+M	docs/dev_loop/20261221_crypto_xs_ls_v2_breakthrough/02_HANDOFF.md
+warning: in the working copy of 'backtest/run_crypto_xs_ls_v2.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'backtest/test_crypto_xs_ls_v2.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'docs/dev_loop/20261221_crypto_xs_ls_v2_breakthrough/02_HANDOFF.md', LF will be replaced by CRLF the next time Git touches it
+
+git ls-files --others --exclude-standard
+退出码 0
+backtest/results_crypto_xs_ls_v2.json
+docs/crypto_xs_ls_v2_breakthrough_cert_20261221.md
+
+git diff --check main...HEAD
+退出码 0
+（无输出）
+
+git diff --check HEAD
+退出码 0
+warning: in the working copy of 'backtest/run_crypto_xs_ls_v2.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'backtest/test_crypto_xs_ls_v2.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'docs/dev_loop/20261221_crypto_xs_ls_v2_breakthrough/02_HANDOFF.md', LF will be replaced by CRLF the next time Git touches it
+```
