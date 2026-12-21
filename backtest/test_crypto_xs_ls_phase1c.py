@@ -271,3 +271,191 @@ def test_forward_incomplete_day():
     labels = x.ic_labels(m, ONE, 3)
     assert labels.ic.isna().tolist() == [True, True, True, False, True, True]
     assert labels.ic.iloc[3] == pytest.approx(1.)
+
+
+@pytest.fixture(scope="module")
+def certification():
+    import json
+    data = json.loads(x.OUTPUT.read_text(encoding="utf8"))
+    x.validate(data)
+    return data
+
+
+@pytest.fixture(scope="module")
+def foundations():
+    return x.foundations()
+
+
+def test_archive_and_calendar(foundations):
+    checks, legs = foundations
+    assert set(checks) == set(x.GROUPS) | {"CORE6"}
+    assert all(row["max_error"] < 1e-6 for row in checks.values())
+    assert checks["PIT30_BASE"]["start"].startswith("2000")
+    assert checks["Q4_A1_US_150"]["start"].startswith("2017")
+    assert x.CALENDAR[:2] == ["2021-01-04", "2021-01-05"]
+    assert x.CALENDAR[-1] == "2026-12-02"
+    assert all(r.shape == (2158, 2) and np.isfinite(r).all() for r in legs.values())
+    for group in x.GROUPS:
+        assert not np.array_equal(legs[group, True], legs[group, False])
+        assert (legs[group, True][pd.to_datetime(x.CALENDAR[1:]).day_of_week >= 5, 0] == 0).all()
+    idx = x.dir3.block_indices(2158, **x.SAMPLE)
+    assert idx.shape == (5000, 1825) and idx.min() == 0 and idx.max() == 2157
+
+
+def test_real_paths_scalar_vector(foundations, market):
+    _, legs = foundations
+    xs = x.simulate(market, [x.SLOW], ["TIER_1X"])
+    daily = np.column_stack((legs["Q4_BASE", True], x.paired(market.dates, xs.nav[:, 0])))
+    idx = x.dir3.block_indices(len(daily), **x.SAMPLE)[:64]
+    weights = x.WEIGHTS["55/30/15"]
+    v = x.joint_paths(daily, idx, weights, trace=True)
+    assert v["trips"].any() and v["rebals"].sum() > 0
+    for j, path in enumerate(idx):
+        value, locked = x.scalar_path(daily[path], weights)
+        assert abs(v["ledger"][j]-value).max() < 1e-10
+        x.exact(v["flags"][j], locked)
+
+
+@pytest.mark.parametrize("replay", [True, False])
+def test_permanent_lock_and_transfer(replay):
+    daily = np.array([[0., 0., -.31], [.80, 0., .9], [0., -.5, .9],
+                      [-.5, .9, .9], [.9, .9, .9]])
+    weights = x.WEIGHTS["55/30/15"]
+    v = x.joint_paths(daily, np.arange(5)[None], weights, replay=replay, trace=True)
+    value, flags = x.scalar_path(daily, weights, replay=replay)
+    assert abs(value-v["ledger"][0]).max() < 1e-10
+    x.exact(flags, v["flags"][0])
+    assert flags[-1].all() and (value[:, 2] == value[0, 2]).all()
+    assert (value[2:, 1] == value[2, 1]).all()
+    x.exact(value[3], value[4])
+    move = 9900.-12900.*.55/(.55+.30)
+    assert value[1, 1] == pytest.approx(3000.+move*.9995)
+    assert value[1, 0] == pytest.approx(9900.-move)
+
+
+def test_transfer_cap_minimum_and_receivers():
+    value = np.array([[9000., 45., 5500.], [800., 4., 3000.], [200., 1., 1500.]])
+    before = value.copy()
+    w = np.array(x.WEIGHTS["55/30/15"])[:, None]
+    hit = x.rebalance(value, np.ones_like(value, dtype=bool), w)
+    x.exact(hit, [0])
+    assert value[0, 0] == 7500.
+    assert value[:, 0].sum() == pytest.approx(10000.-1500.*.0005)
+    assert value[1, 0] == pytest.approx(800.+1500.*.9995*2200/3500)
+    x.exact(value[:, 1:], before[:, 1:])
+
+
+def test_h1_levels_and_xs_sensitivity():
+    daily = np.array([[-.16, -.19, -.26], [-.15, -.20, .4], [.1, .1, -.5]])
+    weights = x.WEIGHTS["55/30/15"]
+    for limit in (None, .25, .30):
+        v = x.joint_paths(daily, np.arange(3)[None], weights, limit, trace=True)
+        value, flags = x.scalar_path(daily, weights, limit)
+        assert abs(value-v["ledger"][0]).max() < 1e-10
+        assert flags[0, 2] == (limit == .25)
+        assert flags[-1, 2] == (limit is not None)
+    value, _ = x.scalar_path(daily, x.WEIGHTS["65/35"])
+    for j, initial in enumerate((6500., 3500.)):
+        assert value[2, j] == pytest.approx(initial*(1+daily[0, j])*(1+.65*daily[1, j])*1.035)
+
+
+def test_schema_finite_and_diagnostics(certification):
+    data = certification
+    with pytest.raises(ValueError):
+        x.validate(dict(data, schema_version="bad"))
+    with pytest.raises(ValueError):
+        x.validate(dict(data, execution_mode="INDEP"))
+    with pytest.raises(ValueError):
+        x.validate(dict(data, bounds=[]))
+    for invalid in (np.nan, np.inf, -np.inf):
+        with pytest.raises(ValueError):
+            x.validate(dict(data, extra=[{"bad": invalid}]))
+    slow = data["C_3D_K3"]
+    for mode in ("INDEP", "NET_DRIFT"):
+        diag = slow["C_3D_K3_"+mode]
+        assert not diag["eligible_for_promotion"]
+        assert set(map(str, x.COSTS)) <= set(diag["curve"])
+    indep = slow["C_3D_K3_INDEP"]
+    assert set(map(str, x.SCAN)) <= set(indep["curve"])
+    assert len(indep["limits"]) == 3
+    assert all(not r["eligible_for_promotion"] for r in data["controls"].values())
+
+
+def passing_inputs(data, name):
+    from copy import deepcopy
+    result = deepcopy(data)
+    r = result[name]
+    r["execution"]["curve"]["TIER_2X"].update(sharpe=.80, maxdd_pct=25.,
+                                               min_intraday_equity_pct=20.01, exhausted=0)
+    for j, point in enumerate(v for v in r["plateau"].values() if v["adjacent"]):
+        point["NET_FIXED"]["7.5"].update(sharpe=1.10 if j < 7 else 0., cagr_pct=12.,
+                                         maxdd_pct=22., min_intraday_equity_pct=21., exhausted=0)
+    result["early"][name]["7.5"].update(ret_pct=.001, maxdd_pct=25., min_intraday_equity_pct=21.)
+    result["walk_forward"]["main_15.0"]["tests"]["15.0"]["sharpe"] = .80
+    r["concentration"]["leave_out"]["2"].update(cagr_pct=12., sharpe=.90, maxdd_pct=26.)
+    for event in r["shock"].values():
+        event.update(max_day_loss=.29999999999, min_equity=.200000001, breached=False)
+    for j, row in enumerate(r["utc"].values()):
+        row.update(sharpe=1. if j < 5 else .99, maxdd_pct=25.)
+    r["execution"]["delay"]["7.5"]["sharpe"] = .80
+    for group in result["joint"]["groups"].values():
+        base = group["65/35"]
+        for ratio, row in group[name][x.MAIN_CASE].items():
+            row["history"]["calmar"] = base["history"]["calmar"]+1
+            row.update(p95=base["p95"]-1, p99=base["p99"]-1,
+                       p_trip=base["p_trip"]+(0 if ratio == "55/30/15" else .01))
+    return result
+
+
+@pytest.mark.parametrize("name", x.CANDIDATES)
+def test_seven_exact_boundaries(certification, name):
+    result = passing_inputs(certification, name)
+    gates = x.evaluate(result, name)
+    assert all(v["passed"] for v in gates.values())
+    assert gates["2"]["inputs"]["count"] == 7
+    r = result[name]
+    r["execution"]["curve"]["TIER_2X"]["min_intraday_equity_pct"] = 20.
+    next(v for v in r["plateau"].values() if v["adjacent"])["NET_FIXED"]["7.5"]["sharpe"] = 1.099999999
+    result["walk_forward"]["main_15.0"]["tests"]["15.0"]["sharpe"] = .799999999
+    r["concentration"]["leave_out"]["2"]["maxdd_pct"] = 26.000000001
+    r["shock"]["short"]["max_day_loss"] = .30
+    r["utc"]["0"]["sharpe"] = .999999999
+    group = result["joint"]["groups"]["Q4_BASE"]
+    # 另一配比只在本组满足，禁止跨组拼凑。
+    cases = group[name][x.MAIN_CASE]
+    cases["60/30/10"]["p_trip"] = group["65/35"]["p_trip"]
+    cases["55/30/15"]["p99"] = group["65/35"]["p99"]
+    assert not any(v["passed"] for v in x.evaluate(result, name).values())
+
+
+def test_nonfinite_and_invalid_denominator(certification):
+    name = "C_1D_K4"
+    result = passing_inputs(certification, name)
+    result[name]["execution"]["curve"]["TIER_2X"]["sharpe"] = np.inf
+    result[name]["shock"]["long"]["min_equity"] = np.nan
+    result["joint"]["groups"]["Q4_BASE"]["65/35"]["history"]["maxdd_pct"] = 0.
+    g = x.evaluate(result, name)
+    assert all(not g[k]["passed"] for k in ("1", "5", "7"))
+
+
+def test_lexicographic_and_rejection(certification):
+    scores = {n: x.evaluate(passing_inputs(certification, n), n) for n in x.CANDIDATES}
+    a, b = x.CANDIDATES
+    scores[b]["1"]["inputs"]["sharpe"] += 1e-8
+    assert x.decide(scores)["winner"] == b
+    scores[b]["1"]["inputs"]["sharpe"] = .8+1e-10
+    scores[b]["5"]["inputs"]["short"]["max_day_loss"] = .299999999999
+    assert x.decide(scores)["winner"] == a
+    scores[b]["5"]["inputs"] = scores[a]["5"]["inputs"]
+    scores[b]["1"]["inputs"]["turnover"] = 0.
+    assert x.decide(scores)["winner"] == b
+    scores[b]["5"]["passed"] = False
+    assert x.decide(scores)["winner"] == a
+    for k in ("2", "3"):
+        scores[a][k]["passed"] = False
+    assert x.decide(scores)["verdict"] == "Conditional-Go"
+    scores[a]["4"]["passed"] = False
+    assert x.decide(scores)["verdict"] == "No-Go" and x.decide(scores)["winner"] is None
+    for bad in ("CTL_3D_K4", x.DAILY.key, "C_3D_K3_INDEP"):
+        with pytest.raises(ValueError):
+            x.decide({a: scores[a], bad: scores[b]})

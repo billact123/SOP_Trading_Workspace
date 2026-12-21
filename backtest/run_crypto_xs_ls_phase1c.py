@@ -1,4 +1,4 @@
-"""Phase 1C 第一阶段。只读本地数据，直接运行将模块 1–4 结果输出至标准输出。"""
+"""Phase 1C 终审。只读本地行情与归档，输出六个模块的离线研究结果。"""
 from __future__ import annotations
 
 import json
@@ -10,6 +10,9 @@ import numpy as np
 import pandas as pd
 
 import run_crypto_xs_ls_phase1b as b
+import run_a1_h1_cert as a1
+import run_dir3_cta_cert as dir3
+import cleanroom_core as clean
 
 START, END = b.START, b.END
 EARLY = "2020-03-01"
@@ -479,15 +482,19 @@ def pooled(v, start, period, group=0):
 
 def plateau(m, c):
     points, near = zip(*neighbors(c))
-    fixed = simulate(m, points)
-    diag = simulate(m, points, mode="INDEP") if c == SLOW else None
-    result, offset = {}, 0
-    for j, cfg in enumerate(points):
-        row = dict(adjacent=near[j], eligible_for_promotion=False, NET_FIXED=fixed.summary(j))
-        if diag:
-            row["INDEP"] = pooled(diag, offset, cfg.period, j)
-        result[cfg.key] = row
-        offset += cfg.period
+    result = {}
+    for fee in (7.5, 15.):
+        costs = [fee]*len(points)
+        fixed = simulate(m, points, costs)
+        diag = simulate(m, points, costs, mode="INDEP") if c == SLOW else None
+        offset = 0
+        for j, cfg in enumerate(points):
+            row = result.setdefault(cfg.key, dict(adjacent=near[j], eligible_for_promotion=False,
+                                                  NET_FIXED={}))
+            row["NET_FIXED"][str(fee)] = fixed.summary(j)
+            if diag:
+                row.setdefault("INDEP", {})[str(fee)] = pooled(diag, offset, cfg.period, j)
+            offset += cfg.period
     return result
 
 
@@ -745,12 +752,15 @@ def break_even(values, threshold, costs=SCAN):
                 non_monotonic=bool((np.diff(y) > 0).any() and (np.diff(y) < 0).any()))
 
 
-def execution(m, c):
+def execution(m, c, mode="NET_FIXED"):
     fees = SCAN + COSTS[-2:]
-    v = simulate(m, [c]*len(fees), fees)
-    curve = {str(f): v.summary(j) for j, f in enumerate(fees)}
+    v = simulate(m, [c]*len(fees), fees, mode=mode)
+    curve = {str(f): pooled(v, j*c.period, c.period, j) if mode == "INDEP" else v.summary(j)
+             for j, f in enumerate(fees)}
     limits = {f"{key}_{level}": break_even([curve[str(f)][key] for f in SCAN], level)
               for key, level in (("sharpe", 1.), ("sharpe", .8), ("cagr_pct", 0.))}
+    if mode == "INDEP":
+        return dict(curve=curve, limits=limits, eligible_for_promotion=False)
     delay = simulate(m, [c]*len(COSTS), COSTS, delay=True)
     return dict(curve=curve, limits=limits,
                 delay={str(f): delay.summary(j) for j, f in enumerate(COSTS)})
@@ -765,10 +775,12 @@ def research(raw, m, name, c):
     result["utc"] = {h: simulate(load_market(raw, hour=h), [c]).summary() for h in HOURS}
     if c == SLOW:
         diag = simulate(m, [c], mode="INDEP", bars=True)
-        result[name+"_INDEP"] = dict(**pooled(diag, 0, c.period),
+        result[name+"_INDEP"] = dict(**execution(m, c, "INDEP"),
                                      shocks=[deterministic(m, diag, j) for j in range(c.period)])
         del diag
-        result[name+"_NET_DRIFT"] = simulate(m, [c], mode="NET_DRIFT").summary()
+        drift = simulate(m, [c]*len(COSTS), COSTS, mode="NET_DRIFT")
+        result[name+"_NET_DRIFT"] = dict(eligible_for_promotion=False,
+                                         curve={str(f): drift.summary(j) for j, f in enumerate(COSTS)})
     result["stops"] = {}
     for level in (.25, .35):
         guarded = simulate(m, [c], bars=True, stop=level)
@@ -779,6 +791,407 @@ def research(raw, m, name, c):
             protection={s: shock[s]["max_day_loss"]-protected[s]["max_day_loss"] for s in shock})
         del guarded
     return result
+
+
+SCHEMA = "crypto_xs_ls_phase1c.v1"
+OUTPUT = b.HERE / "results_crypto_xs_ls_phase1c.json"
+CALENDAR = pd.date_range("2021-01-04", "2026-12-02").strftime("%Y-%m-%d").tolist()
+POOLS = {"Q4": "Q4_NEW34", "PIT30": "PIT_TOP30_27Y"}
+GROUPS = {f"{p}_{variant}": (pool, variant) for p, pool in POOLS.items()
+          for variant in ("BASE", "A1_US_150")}
+WEIGHTS = {"65/35": (.65, .35, 0.), "60/30/10": (.60, .30, .10),
+           "55/30/15": (.55, .30, .15), "55/25/20": (.55, .25, .20)}
+SAMPLE = dict(seed=20261213, block=30, horizon=1825, runs=5000)
+BREAKERS = {"30%": .30, "25%": .25, "off": None}
+MAIN_CASE = "TIER_1X_30%"
+
+
+def paired(dates, equity, us=False):
+    curve = pd.Series(equity, index=dates).reindex(CALENDAR)
+    if us:
+        curve = curve.ffill()
+    if not (np.isfinite(curve) & (curve > 0)).all():
+        raise ValueError("联合日历缺失或净值非正")
+    return curve.pct_change(fill_method=None).to_numpy()[1:]
+
+
+def foundations():
+    """全历史仅用于归档校验。历史联合和抽样均独立重开账户。"""
+    archive = json.loads((b.HERE / "results_a1_h1_cert.json").read_text(encoding="utf8"))
+    master = json.loads((b.HERE / "results_deployed_a96ebae_master.json").read_text(encoding="utf8"))
+    checks = {}
+
+    def verify(label, actual, expected):
+        keys = ("cagr_pct", "maxdd_pct", "calmar")
+        err = max(abs(actual[k]-expected[k]) for k in keys)
+        assert err < 1e-6, (label, actual["cagr_pct"], expected["cagr_pct"], err)
+        checks[label] = dict(start=actual["start_date"], end=actual["end_date"],
+                             max_error=err, **{k: actual[k] for k in keys})
+
+    data = clean.load_all_clean_us_data()
+    pools = a1.make_us_pools(data)
+    qqq = data["QQQUSDT"]
+    macro = clean.build_clean_us_macro(qqq, data["VIX"], vix_thr=28.)
+    spy = clean.build_clean_spy_r63(data["SPYUSDT"])
+    bundle = a1.load_crypto_bundle()
+    end = dir3.ms(CALENDAR[-1])
+    for coin in bundle["coins_main"][40].values():
+        times = {bar.open_ms for bar in coin.b4h}
+        assert all(end+i*14_400_000 in times for i in range(6))
+        assert not all(end+i*14_400_000 in times for i in range(6, 12))
+
+    def us_leg(pool, variant, start, raw=False):
+        cfg = dir3.us_cfg(pit=pool == POOLS["PIT30"], raw=raw)
+        args = (pools[pool], qqq, *macro, spy, cfg, start, a1.US_END)
+        if variant == "BASE":
+            return clean.run_clean_us(*args)
+        return a1.run_us_a1_h1(*args, a1_cap_mult=1.50)
+
+    def crypto_leg(raw=False):
+        return clean.run_clean_crypto(bundle["coins_main"], bundle["btc_atrp_main"],
+                                      bundle["funding_main"], dir3.ms(START),
+                                      dir3.ms("2027-01-01"), dir3.crypto_cfg(raw=raw))
+
+    for group, (pool, variant) in GROUPS.items():
+        key = "BASE" if variant == "BASE" else "A1_150"
+        verify(group, us_leg(pool, variant, a1.US_START[pool]), archive["us_a1"][key][pool])
+    verify("CORE6", crypto_leg(), master["crypto"]["CR_A96_MAIN_20BP"])
+    series = {}
+    for raw in (False, True):
+        cr = crypto_leg(raw)
+        assert cr["trips"] == 0  # 若历史已有柱内熔断，须先取得准确的触发日期。
+        crypto = paired(cr["_dates"], cr["_eq"])
+        for group, (pool, variant) in GROUPS.items():
+            us = us_leg(pool, variant, START, raw)
+            assert us["_dates"][0] == CALENDAR[0] and us["trips"] == 0
+            series[group, raw] = np.column_stack((paired(us["_dates"], us["_eq"], True), crypto))
+    return checks, series
+
+
+def scalar_path(daily, weights, xs_limit=.30, replay=True):
+    """独立标量参考。风控用不含划转的单腿净值，资金账用于组合收益。"""
+    value = [10000.*w for w in weights]
+    nav, peak = [1.]*3, [1.]*3
+    locked = [False]*3
+    limits = (.35, .40, xs_limit)
+    ledger, flags = [], []
+    for row in daily:
+        for j, r in enumerate(row):
+            if locked[j] or not weights[j]:
+                continue
+            dd = (peak[j]-nav[j])/peak[j]
+            mult = 1.
+            if replay and j < 2:
+                if dd >= (.22, .28)[j]:
+                    mult = .35
+                elif dd >= (.15, .18)[j]:
+                    mult = .65
+            factor = 1. + float(r)*mult
+            value[j] *= factor
+            nav[j] *= factor
+            peak[j] = max(peak[j], nav[j])
+            if limits[j] is not None and (peak[j]-nav[j])/peak[j] >= limits[j]:
+                locked[j] = True
+        live = [j for j in range(3) if not locked[j] and weights[j]]
+        if len(live) >= 2:
+            total = sum(value[j] for j in live)
+            denom = sum(weights[j] for j in live)
+            target = {j: weights[j]/denom for j in live}
+            if any(abs(value[j]/total-target[j]) >= .08 for j in live):
+                diff = {j: value[j]-total*target[j] for j in live}
+                excess = sum(max(x, 0.) for x in diff.values())
+                need = sum(max(-x, 0.) for x in diff.values())
+                move = min(excess, need, .15*total)
+                if move >= 10.:
+                    for j, x in diff.items():
+                        if x > 0:
+                            value[j] -= move*(x/excess)
+                        else:
+                            value[j] += (move*.9995)*(-x/need)
+        ledger.append(value.copy())
+        flags.append(locked.copy())
+    return np.array(ledger), np.array(flags)
+
+
+def rebalance(value, live, weights):
+    """先剔除已锁存的现金。多转出方和多接收方各按缺口比例分摊。"""
+    active = value*live
+    total = active.sum(axis=0)
+    targets = weights*live
+    targets /= np.where(live.any(axis=0), targets.sum(axis=0), 1.)
+    skew = abs(active/np.where(total > 0, total, 1.) - targets)
+    hit = np.flatnonzero((live.sum(axis=0) >= 2) & (skew >= .08).any(axis=0))
+    if not hit.size:
+        return hit
+    diff = active[:, hit] - total[hit]*targets[:, hit]
+    outflow, inflow = np.maximum(diff, 0.), np.maximum(-diff, 0.)
+    surplus, deficit = outflow.sum(axis=0), inflow.sum(axis=0)
+    move = np.minimum(np.minimum(surplus, deficit), .15*total[hit])
+    move[move < 10.] = 0.
+    value[:, hit] += ((move*.9995)*divide(inflow, deficit) - move*divide(outflow, surplus))
+    return hit[move > 0]
+
+
+def joint_paths(daily, indices, weights, xs_limit=.30, replay=True, trace=False):
+    """沿时间递推，列为独立抽样路径。历史底座已带 H1，只在抽样时重演。"""
+    if daily.shape[1] != 3 or not np.isfinite(daily).all() or (daily <= -1).any():
+        raise ValueError("联合日收益无效")
+    n, horizon = indices.shape
+    w = np.asarray(weights, dtype=float)[:, None]
+    nav = np.ones((3, n))
+    value, peak = 10000.*w*nav, nav.copy()
+    locked = np.zeros_like(nav, dtype=bool)
+    limit = np.array([.35, .40, 2. if xs_limit is None else xs_limit])[:, None]
+    low, high = np.array([.15, .18])[:, None], np.array([.22, .28])[:, None]
+    dd = np.zeros_like(nav)
+    top, mdd = np.full(n, 10000.), np.zeros(n)
+    counts = np.zeros(n, dtype=int)
+    ledger = np.empty((n, horizon, 3)) if trace else None
+    flags = np.empty_like(ledger, dtype=bool) if trace else None
+    for t, ix in enumerate(np.ascontiguousarray(indices.T)):
+        ret = daily[ix].T.copy()
+        if replay:
+            ret[:2] *= np.where(dd[:2] >= high, .35, np.where(dd[:2] >= low, .65, 1.))
+        ret[locked] = 0.
+        factor = 1. + ret
+        nav *= factor
+        value *= factor
+        np.maximum(peak, nav, out=peak)
+        dd = (peak-nav)/peak
+        locked |= (dd >= limit) & (w > 0)
+        counts[rebalance(value, ~locked & (w > 0), w)] += 1
+        total = value.sum(axis=0)
+        np.maximum(top, total, out=top)
+        np.maximum(mdd, (top-total)/top, out=mdd)
+        if trace:
+            ledger[:, t], flags[:, t] = value.T, locked.T
+    return dict(final=total, mdd_pct=mdd*100, trips=locked.any(axis=0),
+                ledger=ledger, flags=flags, rebals=counts)
+
+
+def joint_summary(history, raw, indices, weights, limit, baseline=None):
+    h = joint_paths(history, np.arange(len(history))[None, :], weights, limit,
+                    replay=False, trace=True)
+    hist = b.prior.metrics(h["ledger"][0].sum(axis=1)/10000.)
+    paths = joint_paths(raw, indices, weights, limit)
+    final = paths["final"]
+    ref = final if baseline is None else baseline
+    p50, p95, p99 = np.percentile(paths["mdd_pct"], [50, 95, 99])
+    return dict(history=hist, history_latched=h["flags"][0, -1].tolist(),
+                rebalances=int(h["rebals"][0]), p50=p50, p95=p95, p99=p99,
+                p_trip=paths["trips"].mean(), p_win=(final > ref).mean(),
+                p_tie=(final == ref).mean()), final
+
+
+def joint_group(args):
+    history, raw, xs, indices = args
+    h, r = [np.column_stack((leg, np.zeros(len(leg)))) for leg in (history, raw)]
+    base, ref = joint_summary(h, r, indices, WEIGHTS["65/35"], None)
+    rows = {"65/35": base}
+    for (name, cost), daily in xs.items():
+        h[:, 2] = r[:, 2] = daily
+        for label, limit in BREAKERS.items():
+            case = rows.setdefault(name, {}).setdefault(f"{cost}_{label}", {})
+            for key, weights in WEIGHTS.items():
+                if key != "65/35":
+                    case[key], _ = joint_summary(h, r, indices, weights, limit, ref)
+    return rows
+
+
+def joint_study(m):
+    from concurrent.futures import ProcessPoolExecutor
+
+    checks, series = foundations()
+    indices = dir3.block_indices(len(CALENDAR)-1, **SAMPLE)
+    xs = {}
+    for name, c in CANDIDATES.items():
+        costs = ("TIER_1X", 7.5)
+        v = simulate(m, [c]*2, costs)
+        for j, cost in enumerate(costs):
+            xs[name, cost] = paired(m.dates, v.nav[:, j])
+    jobs = [(series[g, False], series[g, True], xs, indices) for g in GROUPS]
+    with ProcessPoolExecutor(max_workers=4) as workers:
+        tables = dict(zip(GROUPS, workers.map(joint_group, jobs)))
+    return dict(archive=checks, groups=tables)
+
+
+def joint_gate(groups, name):
+    """同一配比必须在四个底座全部成立，保留每个失败的不等式。"""
+    cases = {}
+    for allocation in ("60/30/10", "55/30/15"):
+        details = {}
+        for group in GROUPS:
+            row = groups[group]
+            ref, candidate = row["65/35"], row[name][MAIN_CASE][allocation]
+            delta = {k: candidate[k]-ref[k] for k in ("p95", "p99", "p_trip")}
+            delta["calmar"] = candidate["history"]["calmar"]-ref["history"]["calmar"]
+            checks = {"卡尔玛未提高": delta["calmar"] > 0, "P95 未下降": delta["p95"] < 0,
+                      "P99 未下降": delta["p99"] < 0, "熔断率上升": delta["p_trip"] <= 0,
+                      "回撤分母无效": all(np.isfinite(v["history"]["maxdd_pct"]) and
+                                      v["history"]["maxdd_pct"] > 0 for v in (ref, candidate)),
+                      "指标非有限": np.isfinite(list(delta.values())).all()}
+            details[group] = dict(delta=delta, failures=[k for k, ok in checks.items() if not ok])
+        cases[allocation] = details
+    passed = [key for key, rows in cases.items() if all(not r["failures"] for r in rows.values())]
+    return passed, cases
+
+
+def evaluate(result, name):
+    c = CANDIDATES[name]
+    row = result[name]
+    if row["mode"] != "NET_FIXED" or row["config"] != c.key:
+        raise ValueError("候选执行口径不符")
+    gates = {}
+
+    def record(number, values, checks):
+        failed = [label for label, ok in checks.items() if not ok]
+        gates[str(number)] = dict(passed=not failed, inputs=values, failures=failed)
+
+    def valid(metrics, keys):
+        return np.isfinite([metrics[k] for k in keys]).all()
+
+    stress = row["execution"]["curve"]["TIER_2X"]
+    keys = ("sharpe", "maxdd_pct", "min_intraday_equity_pct", "exhausted", "turnover")
+    record(1, {k: stress[k] for k in keys},
+           {"夏普低于 0.80": stress["sharpe"] >= .8, "回撤超过 25%": stress["maxdd_pct"] <= 25.,
+            "盘中权益不高于 20%": stress["min_intraday_equity_pct"] > 20.,
+            "存在耗尽账户": stress["exhausted"] == 0, "指标非有限": valid(stress, keys)})
+    adjacent = {p.key: row["plateau"][p.key]["NET_FIXED"]["7.5"]
+                for p, near in neighbors(c) if near}
+    qualifying = [key for key, r in adjacent.items() if r["cagr_pct"] >= 12 and r["sharpe"] >= 1.1
+                  and r["maxdd_pct"] <= 22 and r["min_intraday_equity_pct"] > 20 and not r["exhausted"]]
+    record(2, dict(qualifying=qualifying, count=len(qualifying), total=len(adjacent)),
+           {"合格紧邻点少于 7 个": len(qualifying) >= 7,
+            "邻点指标非有限": all(valid(r, keys[:-1]+("cagr_pct",)) for r in adjacent.values())})
+    early = result["early"][name]["7.5"]
+    wf = result["walk_forward"]["main_15.0"]["tests"]["15.0"]["sharpe"]
+    fields = ("ret_pct", "maxdd_pct", "min_intraday_equity_pct")
+    record(3, dict(wf_sharpe=wf, **{k: early[k] for k in fields}),
+           {"前推收益非正": early["ret_pct"] > 0, "前推回撤超过 25%": early["maxdd_pct"] <= 25,
+            "前推盘中权益不高于 20%": early["min_intraday_equity_pct"] > 20,
+            "连续样本外夏普低于 0.80": wf >= .8, "指标非有限": valid(early, fields) and np.isfinite(wf)})
+    leave = row["concentration"]["leave_out"]["2"]
+    fields = ("cagr_pct", "sharpe", "maxdd_pct")
+    record(4, {k: leave[k] for k in fields},
+           {"年化低于 12%": leave["cagr_pct"] >= 12, "夏普低于 0.90": leave["sharpe"] >= .9,
+            "回撤超过 26%": leave["maxdd_pct"] <= 26, "指标非有限": valid(leave, fields)})
+    shocks = {s: {k: row["shock"][s][k] for k in ("max_day_loss", "min_equity", "breached")}
+              for s in ("long", "short")}
+    conditions = {}
+    for side, title in (("long", "暴雷"), ("short", "轧空")):
+        event = shocks[side]
+        conditions[title+"单日损失达到 30%"] = event["max_day_loss"] < .30
+        conditions[title+"盘中权益不高于 20%"] = event["min_equity"] > .20
+        conditions[title+"穿仓"] = not event["breached"]
+        conditions[title+"指标非有限"] = valid(event, ("max_day_loss", "min_equity"))
+    record(5, shocks, conditions)
+    hours = {str(h): row["utc"][str(h)] for h in HOURS}
+    passed = [h for h, r in hours.items() if r["sharpe"] >= 1. and r["maxdd_pct"] <= 25]
+    delay = row["execution"]["delay"]["7.5"]["sharpe"]
+    record(6, dict(hours=passed, delay_sharpe=delay),
+           {"达标时点少于 5 个": len(passed) >= 5, "延迟夏普低于 0.80": delay >= .8,
+            "指标非有限": np.isfinite(delay) and all(valid(r, ("sharpe", "maxdd_pct"))
+                                                 for r in hours.values())})
+    ratios, comparison = joint_gate(result["joint"]["groups"], name)
+    record(7, dict(ratios=ratios, comparison=comparison), {"无同一配比四组同时达标": bool(ratios)})
+    return gates
+
+
+def decide(scores):
+    if set(scores) != set(CANDIDATES):
+        raise ValueError("仅允许两名冻结主力")
+    counts = {n: sum(g[str(j)]["passed"] for j in range(1, 8)) for n, g in scores.items()}
+    winners = [n for n in CANDIDATES if counts[n] == 7]
+    if winners:
+        if len(winners) == 2:
+            def stress(n):
+                return scores[n]["1"]["inputs"]
+            def risk(n):
+                return max(x["max_day_loss"] for x in scores[n]["5"]["inputs"].values())
+            a, other = winners
+            if abs(stress(a)["sharpe"]-stress(other)["sharpe"]) < 1e-9:
+                winners.sort(key=lambda n: (risk(n), stress(n)["turnover"]))
+            else:
+                winners.sort(key=lambda n: -stress(n)["sharpe"])
+        return dict(verdict="Go", winner=winners[0], counts=counts)
+    conditional = any(counts[n] >= 5 and all(g[k]["passed"] for k in ("1", "5", "7"))
+                      for n, g in scores.items())
+    return dict(verdict="Conditional-Go" if conditional else "No-Go", winner=None, counts=counts)
+
+
+def require_fields(obj, fields, path):
+    if not isinstance(obj, dict):
+        raise ValueError(f"{path} 不是对象")
+    for key, expected in fields.items():
+        if key not in obj or type(obj[key]) not in expected:
+            raise ValueError(f"{path}.{key} 缺失或类型错误")
+
+
+def validate(data):
+    """检查序列化约束、必需字段、冻结维度及决策可复算性。"""
+    json.dumps(data, allow_nan=False)
+    root = {k: (dict,) for k in ("alignment", "prefix", "early", "walk_forward", "controls",
+                                 "bounds", "sampling", "joint", "gates", "decision", *CANDIDATES)}
+    require_fields(data, dict(root, schema_version=(str,), seed=(int,), execution_mode=(str,),
+                              limitation=(str,)), "根")
+    if data["execution_mode"] != "NET_FIXED" or set(data["gates"]) != set(CANDIDATES):
+        raise ValueError("执行口径或候选集合不符")
+    if data["schema_version"] != SCHEMA or data["sampling"] != SAMPLE or data["seed"] != SEED:
+        raise ValueError("版本或抽样参数不符")
+    if data["bounds"] != bounds() or set(data["controls"]) != set(CONTROLS):
+        raise ValueError("日历或对照集不符")
+    if any(v["eligible_for_promotion"] is not False for v in data["controls"].values()):
+        raise ValueError("对照不得晋级")
+    groups = data["joint"]["groups"]
+    if set(groups) != set(GROUPS) or set(data["joint"]["archive"]) != set(GROUPS) | {"CORE6"}:
+        raise ValueError("底座缺失")
+    for name, c in CANDIDATES.items():
+        row = data[name]
+        fields = {k: (dict,) for k in ("execution", "plateau", "attribution", "concentration",
+                                        "shock", "mc", "utc", "stops")}
+        require_fields(row, dict(fields, eligible_for_promotion=(bool,), mode=(str,), config=(str,)), name)
+        if set(data["gates"][name]) != set("1234567"):
+            raise ValueError("门禁数量不符")
+        for k, gate in data["gates"][name].items():
+            require_fields(gate, dict(passed=(bool,), inputs=(dict,), failures=(list,)), name+k)
+        if set(row["plateau"]) != {p.key for p, _ in neighbors(c)}:
+            raise ValueError("邻点集合不符")
+        if not row["eligible_for_promotion"] or row["mc"]["runs"] != 1000 or row["mc"]["seed"] != SEED:
+            raise ValueError("候选或冲击次数不符")
+        for p, near in neighbors(c):
+            point = row["plateau"][p.key]
+            if point["eligible_for_promotion"] or point["adjacent"] != near:
+                raise ValueError("扰动标记不符")
+            for mode in (("NET_FIXED", "INDEP") if c == SLOW else ("NET_FIXED",)):
+                if set(point[mode]) != {"7.5", "15.0"}:
+                    raise ValueError("邻点费用缺失")
+        for group in groups.values():
+            cases = group[name]
+            if set(cases) != {f"{fee}_{k}" for fee in ("TIER_1X", "7.5") for k in BREAKERS}:
+                raise ValueError("联合情景缺失")
+            for case in cases.values():
+                if set(case) != set(WEIGHTS)-{"65/35"}:
+                    raise ValueError("配比缺失")
+                for item in [group["65/35"], *case.values()]:
+                    require_fields(item, {k: (float, int) for k in
+                                         ("p50", "p95", "p99", "p_trip", "p_win", "p_tie")}, "联合")
+                    require_fields(item["history"], {k: (float, int) for k in
+                                   ("cagr_pct", "maxdd_pct", "sharpe", "calmar")}, "历史")
+                    if not 0 <= item["p50"] <= item["p95"] <= item["p99"] <= 100:
+                        raise ValueError("抽样回撤无效")
+                    if not (0 <= item["p_trip"] <= 1 and 0 <= item["p_win"] <= 1
+                            and 0 <= item["p_tie"] <= 1-item["p_win"]+1e-12):
+                        raise ValueError("抽样概率无效")
+        if evaluate(data, name) != data["gates"][name]:
+            raise ValueError("门禁无法复算")
+    if decide(data["gates"]) != data["decision"]:
+        raise ValueError("决选无法复算")
+
+
+def bounds():
+    return dict(warmup="2020-01-01", early=[EARLY, "2020-12-31"], main=[START, END],
+                wf=["2023-01-01", END], initial=CALENDAR[0], paired=[CALENDAR[1], CALENDAR[-1]],
+                paired_days=len(CALENDAR)-1, capital_usd=10000)
 
 
 def main():
@@ -798,7 +1211,17 @@ def main():
         result["controls"][name] = row
     for name, c in CANDIDATES.items():
         result[name] = research(raw, m, name, c)
-    print(json.dumps(result, ensure_ascii=False, allow_nan=False, default=float))
+        result[name]["eligible_for_promotion"] = True
+    result.update(schema_version=SCHEMA, bounds=bounds(), seed=SEED, sampling=SAMPLE,
+                  joint=joint_study(m), execution_mode="NET_FIXED")
+    # 统一整型日期、小时与费用键的磁盘表示，再按原始双精度值决选。
+    data = json.loads(json.dumps(result, allow_nan=False, default=float))
+    data["gates"] = {n: evaluate(data, n) for n in CANDIDATES}
+    data["decision"] = decide(data["gates"])
+    validate(data)
+    OUTPUT.write_text(json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False)+"\n",
+                      encoding="utf8")
+    print(OUTPUT.name, data["schema_version"], data["decision"])
 
 
 if __name__ == "__main__":
