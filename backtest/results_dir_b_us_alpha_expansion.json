@@ -1,0 +1,760 @@
+{
+  "metadata": {
+    "phase": "P1",
+    "scope": "双基线复现，未执行候选认证",
+    "us": {
+      "files": 109,
+      "csv": 108,
+      "registered": 102,
+      "loaded": 106,
+      "pit": 99
+    },
+    "pools": {
+      "Q4_NEW34": 34,
+      "PIT_TOP30_27Y": 99,
+      "LEGACY_27Y": 50
+    },
+    "starts": {
+      "59": "2021-01-01",
+      "89": "2018-01-01"
+    },
+    "joint_end": "2026-12-03",
+    "source_sha256": {
+      "backtest/data/us_27y_audit/meta_27y.json": "dee8e152593016c2fc2683a61b1989d89a61e2c4cec6694d7becad919677e669",
+      "backtest/data/us_27y_audit/us27y__VIX_1d.csv": "185ddff643f41069216e904febbc4af5c51af306e0508ce7aa996156e3627520",
+      "backtest/data/us_27y_audit/us27y_AAPL_1d.csv": "31b54c13a525374ce411ba213bb0f45d461cf607e6a5e55000994f9b0908633d",
+      "backtest/data/us_27y_audit/us27y_ABBV_1d.csv": "f32bc1c140a26b13fd83fe660aad9e09806081c874c1ccdb7c0ba2f9b3f1b671",
+      "backtest/data/us_27y_audit/us27y_ADBE_1d.csv": "c680639428007e3723890e701bf06bf61318e15547b6e05c303f803bd92190b2",
+      "backtest/data/us_27y_audit/us27y_AIG_1d.csv": "520ed5c0890c9babb03c93670e106bbfae603fc24274223d273b13e505b92e38",
+      "backtest/data/us_27y_audit/us27y_AMAT_1d.csv": "84f46ee2bf3162f384201dc04e82761d400bac394176e169dbd5b87032e6d06d",
+      "backtest/data/us_27y_audit/us27y_AMD_1d.csv": "b5688fc89e26e44313a78277c0ff6456ef02e170b57ecc3426ffeda18e1daf8e",
+      "backtest/data/us_27y_audit/us27y_AMZN_1d.csv": "fab790355d44836d8cb6ba453641374be0a558056fe87d02109e2701041dbf66",
+      "backtest/data/us_27y_audit/us27y_ARM_1d.csv": "f3170fa77bf98bd938e0ed9f18057bc1e9eb89597e73dbb80bf66c4612b874a2",
+      "backtest/data/us_27y_audit/us27y_AVGO_1d.csv": "b9ebb2a0858c7056e33ca75e5b7688e8f59a3a526a040f6bded4a6e57e07675e",
+      "backtest/data/us_27y_audit/us27y_AXP_1d.csv": "06ad7579e7180203b9d1410eef768cc1b06d349750cb44d18bf672457bd1d643",
+      "backtest/data/us_27y_audit/us27y_BA_1d.csv": "bea6f156d27ea638f6ca700b61c6ab4110a5ab7dc4690e1ae53c0265bfeb9397",
+      "backtest/data/us_27y_audit/us27y_BABA_1d.csv": "e3a871f5fe434a0a3fc30d99c9f7613979fbc07991c606c3736b416dffe38ccb",
+      "backtest/data/us_27y_audit/us27y_BAC_1d.csv": "b8cd90e0b1764b0921c23fc86704296a99c02e2169733ee604d2024bcafea5b9",
+      "backtest/data/us_27y_audit/us27y_BLK_1d.csv": "822659fb0eb6949daed39a9ce7c3b55ff4e9295d248a414e0a31eb4d8df05bfb",
+      "backtest/data/us_27y_audit/us27y_BRK-B_1d.csv": "11f65bfeaca940f31856183a2918d9d74f84b01bef97f8afa7ed7e6061d75199",
+      "backtest/data/us_27y_audit/us27y_BYND_1d.csv": "175b43d6b729d7b8b2e19ca96386e69b59fd1b0ffce0a2cecc884edeba3b8cac",
+      "backtest/data/us_27y_audit/us27y_C_1d.csv": "0057eafce1ee660d095a66480ebc307ac9cc85f1858d12073a16fa7c42d47f8a",
+      "backtest/data/us_27y_audit/us27y_CAT_1d.csv": "e07cc3db714192a3abf709480689e2fcc5c1ccba70379d3e6ebc777d2862f023",
+      "backtest/data/us_27y_audit/us27y_CCL_1d.csv": "71060ab1d2a3c884c64eb06517df5e124a404dfab62ae2edb875433f03b237d3",
+      "backtest/data/us_27y_audit/us27y_CHWY_1d.csv": "e50110679d9f6c03efc865921acf43abeb15a9f8ec5dd40269d0123f9ebc309d",
+      "backtest/data/us_27y_audit/us27y_COIN_1d.csv": "16c8a04e800217f77d486afdd49c77e769a0145df45a6d16f7f89b4d017619e6",
+      "backtest/data/us_27y_audit/us27y_COP_1d.csv": "373d8ef428ad4276775f7cd75e8a7075eb56be0fc32bac57f2b5ef80a3ee810c",
+      "backtest/data/us_27y_audit/us27y_COST_1d.csv": "daea938b2ded8ff532ac6533303ed7dd3dd37ec64da24b9d0e1947e13eb66176",
+      "backtest/data/us_27y_audit/us27y_CRWD_1d.csv": "2f6fa64e1c0ae75a147fa11175dcb7259255248d867caf3de250d024763e0033",
+      "backtest/data/us_27y_audit/us27y_CSCO_1d.csv": "1423e2c1fff7f38227ae3ed8642ed2299fd378c91a63ec7ad6d16f405b7931cd",
+      "backtest/data/us_27y_audit/us27y_CVX_1d.csv": "372b94e7ea7df5e4790b73e95bcb51382f8c115b046ac07f5fe0f5eeed154315",
+      "backtest/data/us_27y_audit/us27y_DE_1d.csv": "68f9dfb0d9effb007d64d75d5644d4e9998259f30021e8a1ea6464ce5fed3aa8",
+      "backtest/data/us_27y_audit/us27y_DELL_1d.csv": "e39ca767368b712296f2c0c9e36c3d8f03b7e713b18cdc87aac345dcf8fe3f6c",
+      "backtest/data/us_27y_audit/us27y_DHR_1d.csv": "6aaf9774aea7d5e20c575a774638df0b7a5338f3e3907fe3f84390abcf8a7b40",
+      "backtest/data/us_27y_audit/us27y_DIS_1d.csv": "233b6f835ff3c728dd289d94ee45a4d7d1c3c5c99970fab5bc94c3aa6c49a890",
+      "backtest/data/us_27y_audit/us27y_DOCU_1d.csv": "816fa3df69c3f2e7a258e7ec488a47fa411c76be35a27ea23e919b7fcdb214b9",
+      "backtest/data/us_27y_audit/us27y_ETSY_1d.csv": "f30d59e60aa2c33b2dc8e380d2d1e4d8bfef638c01864c1797fd4e82f106a9ee",
+      "backtest/data/us_27y_audit/us27y_F_1d.csv": "314ce0781e278dea3caa90bbaa26ad92e629d68d48f1eb7a119992e85e8755b4",
+      "backtest/data/us_27y_audit/us27y_GE_1d.csv": "164803812bc6eb35ebf232bd9c42af96f4df45b1e4800807e6db6efa2c8cab26",
+      "backtest/data/us_27y_audit/us27y_GILD_1d.csv": "5a4bbb9da8df586307989fcffedde9df7c25ac437babeacf350b56789b5f8f6b",
+      "backtest/data/us_27y_audit/us27y_GOOGL_1d.csv": "dad230a5ef3830e92ec9fe06970ecccb8ad479d8bced534aa8a3932cc84377d3",
+      "backtest/data/us_27y_audit/us27y_GS_1d.csv": "2ee440dc918652313fa5b6979c7be93758a6b292a23125e24ad4c295c21fda33",
+      "backtest/data/us_27y_audit/us27y_HD_1d.csv": "2f323dd9f8380d0e2f42389dc4ea669dc4994455e08dd995a43f2ccf84043e06",
+      "backtest/data/us_27y_audit/us27y_HON_1d.csv": "388e227936c0ed899bc679cfc8e9408d2d91477a706bdb989acfa0708623a9b6",
+      "backtest/data/us_27y_audit/us27y_HOOD_1d.csv": "78459df681176fa16a212afbe9e599619d54f9ec4b2168adaaee3351e24023f2",
+      "backtest/data/us_27y_audit/us27y_HPQ_1d.csv": "9d31ef79140db178e049d236b6ba4891ba3512e4b885bee90e325de05576699b",
+      "backtest/data/us_27y_audit/us27y_IBM_1d.csv": "da82a3bac336f242e89606e093a6e5716d0a1979b763e79f0733f1f63c247432",
+      "backtest/data/us_27y_audit/us27y_INTC_1d.csv": "44223eae02e9f7dc44a391519c738788110edaa5d924c3d14f2508a737dfdbf3",
+      "backtest/data/us_27y_audit/us27y_IWM_1d.csv": "f4721c770afe0d61577ec43e1cd2a7a4f9f357b0c2c29d322503fc537507cf90",
+      "backtest/data/us_27y_audit/us27y_JNJ_1d.csv": "8b1e13d333bd70321cf0791d6e5cbb95dcf0ae115e16f41215ed3d3fbbaf235e",
+      "backtest/data/us_27y_audit/us27y_JPM_1d.csv": "045edda45d2145d6fedc19e2d8e9f5f2bb61f47e4d75fb080d42458015ba208e",
+      "backtest/data/us_27y_audit/us27y_KLAC_1d.csv": "965d6a50d92616aad22c5ddd2c720810787b0b0cd37015d1d6a1c3f3767ddbf9",
+      "backtest/data/us_27y_audit/us27y_KO_1d.csv": "e79e931f7bec2a9251a50228600efb22d45e813fba0da63d4eb0f49a263fc2e8",
+      "backtest/data/us_27y_audit/us27y_LCID_1d.csv": "58b03f79eacc6563bfc403757a11a4dc948b2ae148b3ef977a60be43928155b5",
+      "backtest/data/us_27y_audit/us27y_LLY_1d.csv": "4435b1efea75e5ce086aa234138e5f8441683f8674f9f877a8162580843ca981",
+      "backtest/data/us_27y_audit/us27y_LOW_1d.csv": "6d5c6e836f68dcc6b1bee175ba6f7c83e2f88a6b9bd24d1ec1cfb27045b2b88f",
+      "backtest/data/us_27y_audit/us27y_LRCX_1d.csv": "b15ec6212b4de610f47eb882a41441331b8bb089221c4ee01cffbe4fc192146c",
+      "backtest/data/us_27y_audit/us27y_MA_1d.csv": "3d5cf92f0e955aa48aafb8b1c3feb4fa47cd1db3df75ad322a897f35884920ba",
+      "backtest/data/us_27y_audit/us27y_MCD_1d.csv": "ecd4049918d8b2e12be8ae4c6f3ca790ef55060d6f9fd84349999300e89bf07a",
+      "backtest/data/us_27y_audit/us27y_MDT_1d.csv": "9b50aba2db80874e1a6f57278ad484c9ed16ddfe9b7f21a7f12ed0c76046d8e1",
+      "backtest/data/us_27y_audit/us27y_META_1d.csv": "29aa5f1f00c5f44e8b30d29dd23aa0f0e8a10f7fdeb5fb2621c579f901faf12d",
+      "backtest/data/us_27y_audit/us27y_MMM_1d.csv": "baa657ca3ab7c1c9861690b1aafaef59ac725509bca3598d6ce4b43ec2811c3d",
+      "backtest/data/us_27y_audit/us27y_MRK_1d.csv": "cfd105b990b3739306158cac0b24c7b6bcf71de6d3263e50eefa1246405f27e3",
+      "backtest/data/us_27y_audit/us27y_MRNA_1d.csv": "d8c4d0c75c49f2caf0eedb5b2f8ce68b1f9a4d83b7884ec184aa340f753ff7e4",
+      "backtest/data/us_27y_audit/us27y_MRVL_1d.csv": "40444b63dcc6b71cbd51086c404f892754b63acd8d8ab39d1ce1fe6b7139bfbe",
+      "backtest/data/us_27y_audit/us27y_MSFT_1d.csv": "10219dba02da40dff372ac357d08ab059050e4b1628f663dcd8a23a9d5337dbb",
+      "backtest/data/us_27y_audit/us27y_MU_1d.csv": "d0faf498dc8039840fd3824362a03a4e6809ba78df3308f6ad66024b042d2367",
+      "backtest/data/us_27y_audit/us27y_NFLX_1d.csv": "fd213533459197649af0ff3e738ccef973f0c78647a078bb9ea21866eea2cdea",
+      "backtest/data/us_27y_audit/us27y_NIO_1d.csv": "0b2ff836e9163aef74879b7a22537fbc74eb8566e6450ee13ce45e16dfd428e7",
+      "backtest/data/us_27y_audit/us27y_NKE_1d.csv": "c7fd9f87bd7068cf118a0fe68cb00434a91c6ca7571644c92bcae179a98903ea",
+      "backtest/data/us_27y_audit/us27y_NOK_1d.csv": "f6e21e6006206aba915e2e65c5b12421073bb778eeb0b4b67d70bd0d0daf8214",
+      "backtest/data/us_27y_audit/us27y_NVDA_1d.csv": "8f1bd12e718a92a1962fde501b1b27d02f398b76a6c8311bdad0950115d20455",
+      "backtest/data/us_27y_audit/us27y_ORCL_1d.csv": "b4167d094ce2cc6749c240ed536972b1fdc44f5880c4ac829333884b4189eea2",
+      "backtest/data/us_27y_audit/us27y_PDD_1d.csv": "6fb645a0fd8ecdb77612c9447cc5db1eeb2bcfacf0e47b87366abcbc34388768",
+      "backtest/data/us_27y_audit/us27y_PEP_1d.csv": "849cb1926ba1c33c1bec270aca8097f4ff6a2ed27fe437355a8966fbf59593c6",
+      "backtest/data/us_27y_audit/us27y_PFE_1d.csv": "31b541146ca6146a92f92f547039e3156a3c88a439e349eafce9dc3b714cba9e",
+      "backtest/data/us_27y_audit/us27y_PG_1d.csv": "f647c1d610516481cc5513309e3eb7bfda8e37d7b5d2e3cdc5306c7bcf52798e",
+      "backtest/data/us_27y_audit/us27y_PLTR_1d.csv": "ade90515df0363cdc91693cf5dd79f8146536b4121d4f3227e5381a9db6c6678",
+      "backtest/data/us_27y_audit/us27y_PTON_1d.csv": "34ab7169f0cf9994dad6b036d7d88bbf40bf28346762954f5fdaf0b4a7a4ff74",
+      "backtest/data/us_27y_audit/us27y_PYPL_1d.csv": "c4e871080d1da52a00acd90eda28b8a0fb248b9d87d474b9bf6d6bd5b3baadb8",
+      "backtest/data/us_27y_audit/us27y_QCOM_1d.csv": "7d1bce8883947a41dba5bdf9410e1c78a3bb205079972fb77ab22bff41266ea7",
+      "backtest/data/us_27y_audit/us27y_QQQ_1d.csv": "0e3a58f5d400152ff5480cd8e74069448e1701ce00b29ee932c03836023871c6",
+      "backtest/data/us_27y_audit/us27y_RIVN_1d.csv": "9439e96b29f8f08a3022873f0250ac36cdca5ffe8c52e121c5d0a2e1ceca5261",
+      "backtest/data/us_27y_audit/us27y_RKT_1d.csv": "1489bbbf6bde0805ad5058af3f01e2121e408a0a0284e0a67b2e5a5670ed2c0f",
+      "backtest/data/us_27y_audit/us27y_ROKU_1d.csv": "ddb08a3899ef8081d3286b0deb9e5f221eef8de29c760fa74fd1db88af9c3176",
+      "backtest/data/us_27y_audit/us27y_RTX_1d.csv": "30b8b8d9d8f7f64fde789dc563cca836cd4586e8651d9ecd021a97834ed4ff7b",
+      "backtest/data/us_27y_audit/us27y_SBUX_1d.csv": "263a0e9744c452a18bf1826411fe3416749cfe78879a48dd2cfa3b3186fd1b93",
+      "backtest/data/us_27y_audit/us27y_SLB_1d.csv": "ca6e6d85ddddbce3a95e0a03e0445c56b54761d2e7913e30ab2870503d058963",
+      "backtest/data/us_27y_audit/us27y_SMH_1d.csv": "93d01f7dee8cb23cfa585358436df14adf6464d0b554a65d86b7dcc85d20f23c",
+      "backtest/data/us_27y_audit/us27y_SNAP_1d.csv": "67223441542bd0d6dc82236beaff75265972b5c92ce9318f2a4cf54254b73965",
+      "backtest/data/us_27y_audit/us27y_SOXL_1d.csv": "f84996da3a79240058501aceae3f66d6866efd6a0c3a1858b45ab1d4b2f3f0f6",
+      "backtest/data/us_27y_audit/us27y_SPY_1d.csv": "81e5bd4e028aa904db3f402e8a48aec98600b2184f036b65d7424d2bf50ea36c",
+      "backtest/data/us_27y_audit/us27y_T_1d.csv": "8af1d29b520a6d28722407f48233fb08d83f93d981e8baf096eb402a1b292bc6",
+      "backtest/data/us_27y_audit/us27y_TDOC_1d.csv": "9b22da1f7417e61ab5590c4e05a7acb9fe72d3217a30a61a9969e68dfb2e9254",
+      "backtest/data/us_27y_audit/us27y_TMO_1d.csv": "6ab6cb597073248cd027b529ab3140a223d90a1b49691d76b42db297baf27768",
+      "backtest/data/us_27y_audit/us27y_TQQQ_1d.csv": "8f2319e10cd6a46d28d60e9d18ea808a52e442c26687cbbb5785a22292a03c48",
+      "backtest/data/us_27y_audit/us27y_TSLA_1d.csv": "856030f42795fa436959a2352396eda6ff503c2afd3e0803fd17e62ea5e21b94",
+      "backtest/data/us_27y_audit/us27y_TSM_1d.csv": "6443d7c51b06691050f880a7ead6e6b48151bbf39b4a42cbc2db15e4a9b285eb",
+      "backtest/data/us_27y_audit/us27y_TXN_1d.csv": "b413d7f106a6945b7bb67156c2a01de66b607aae182cd190d1fe9d0cede8341d",
+      "backtest/data/us_27y_audit/us27y_U_1d.csv": "4e57ab7de31ff9f1db19f723ea0ec6a459560e5a6671f17e1d4b88430480e20c",
+      "backtest/data/us_27y_audit/us27y_UNH_1d.csv": "2bbaecc4f6c489447db0128e8111dabecc523a8a051b464768e7235234009009",
+      "backtest/data/us_27y_audit/us27y_UNP_1d.csv": "1c1f71a843743924536d8fb23c71c4d048ee6b81e7ac53bf8f463ac8171bef5f",
+      "backtest/data/us_27y_audit/us27y_UPS_1d.csv": "cccc935ca38f3d4d5e9019869247e7d78ca7934620a390d89e2292028dac6675",
+      "backtest/data/us_27y_audit/us27y_V_1d.csv": "585085cb0d311b5054f2d608c786794335032e0b5646c49916e57fba80f413dc",
+      "backtest/data/us_27y_audit/us27y_VZ_1d.csv": "5b3bf6918c8b902d82a32897890f8e78733f5dafd2925d50ec42c7bae5abc2cd",
+      "backtest/data/us_27y_audit/us27y_WBD_1d.csv": "9178c5c4230d0e2d1e6644bd13c2158ea84155bc899aef8c36dd6428e479ccaa",
+      "backtest/data/us_27y_audit/us27y_WFC_1d.csv": "57f8f40c7751a85165a9efadc0a395841159d4f6559479d6c8a22ec76081a83f",
+      "backtest/data/us_27y_audit/us27y_WMT_1d.csv": "5921ff1fba6c2e94645420b8a56c49636744a731aadc1d805978ae16a0d285d3",
+      "backtest/data/us_27y_audit/us27y_XOM_1d.csv": "d498668f0757d7ec4e0d1f10df537bac2c1e09b13a5e6044753c8d852cf37e5a",
+      "backtest/data/us_27y_audit/us27y_XRX_1d.csv": "61bc6c8d622c1b2c46a6b4062b991d851bbdcfc61dd95063a5f6d66bf105eee0",
+      "backtest/data/us_27y_audit/us27y_XYZ_1d.csv": "032484dba6897694f2b7aa7ab6e364af895909719d7af947c5d03d2f83e6ddf8",
+      "backtest/data/us_27y_audit/us27y_ZM_1d.csv": "2ae85c328461d7b4d6448b33805cb4b3ace7c76197b114c0923fadceee0ee82a",
+      "backtest/data/v6_longterm/crypto_BTCUSDT_4h.csv": "69e181d02a8969a0c4be9ffdb4b576492f6ecf60dc23fa8e2c60b6e21e1b415a",
+      "backtest/data/v6_longterm/crypto_ETHUSDT_4h.csv": "cb4a265421cff3da07e68d09f2aa3110c6b87e855941c1c1ad9ed32f7d6aa536",
+      "backtest/data/v6_longterm/crypto_SOLUSDT_4h.csv": "628e08ab4a9658a3b9c8e8e444d54295b6f0631f1df0397ce41ee107832dc8ab",
+      "backtest/data/v6_longterm/crypto_BNBUSDT_4h.csv": "51be7d2da2651a92cb7aeb039ff4e6dcb8f10ce660ca433b89d5072a500a58b9",
+      "backtest/data/v6_longterm/crypto_LINKUSDT_4h.csv": "86d17a9419df53589eefbe44995d8ce4e7e648e0f38cb62f7483a2684ce459b0",
+      "backtest/data/v6_longterm/crypto_SUIUSDT_4h.csv": "479e0c305b2e61605233769076f2cd87884a708b11a59f2742b2071c1583f239",
+      "backtest/data/crypto_v8_audit/funding_BTCUSDT.csv": "60d235824a95aebe5f52b3857b77296fa891bba3edd742d13847f7bc155b215e",
+      "backtest/data/crypto_v8_audit/funding_ETHUSDT.csv": "daea098d7a99335b32db10f28193a7c7a388944b97fa17a961764345060d8b2b",
+      "backtest/data/crypto_v8_audit/funding_SOLUSDT.csv": "07a4d79d32bd8a5b687fcc6e17fe0ac1d7220d446e6e0d73cc3468b6d43695dd",
+      "backtest/data/crypto_v8_audit/funding_BNBUSDT.csv": "18a2b83a75b2ff1538ee45739d244af136ca4292f5d9515df288d7eddc18bd98",
+      "backtest/data/crypto_v8_audit/funding_LINKUSDT.csv": "f45d0edce5094559b2059b7ca3bf6a62ccfbd3bee41c19bb495e525c07160e48",
+      "backtest/data/crypto_v8_audit/funding_SUIUSDT.csv": "43693cf4096477a9297225163b5cd36b2cfe4487ffc37304591f79cbaef4db9c",
+      "backtest/data/crypto_v8_audit/oos18_BTCUSDT_4h.csv": "24899db15fe4da16dc5370c796e20de9fa29547becf84b3f5b318813e391f483",
+      "backtest/data/crypto_v8_audit/oos18_ETHUSDT_4h.csv": "7db78ca2d71dc987472c1b055297f58580e2f34023ec67df72663eafd3273e92",
+      "backtest/data/crypto_v8_audit/oos18_BNBUSDT_4h.csv": "f1d991a18c1628ae19cc68d8dda791c1b4353aad547b0a51fcf20258a9948176",
+      "backtest/data/crypto_v8_audit/oos18_LINKUSDT_4h.csv": "1b619d042336905ea2101d800d79be5a1f71717ef31c653e4d3e2af4082213f7",
+      "backtest/data/crypto_v8_audit/oos18_ADAUSDT_4h.csv": "5566f6dda9fb144d7ba8e98df4c41bde6b7d1aaf9cd1a9a3152cca4176e0f3c4",
+      "backtest/data/crypto_v8_audit/oos18_XRPUSDT_4h.csv": "aa8b7de1ef214ae075b0890ffca44578d4e4e590641dba4760fffdc0d19d7139"
+    },
+    "boundary": "2000–2016 为独立历史检验段，固定 99 股母池存在残余幸存者偏差。ROKU、WBD 原始抓取失败，未纳入。"
+  },
+  "baselines": {
+    "BASE": {
+      "legs": {
+        "Q4_NEW34": {
+          "start": "2017-01-03",
+          "end": "2026-12-07",
+          "days": 2496,
+          "final_equity": 93907.61209734896,
+          "cagr_pct": 25.357423093262966,
+          "maxdd_pct": 24.594683868439894,
+          "ret_pct": 837.892224729157,
+          "trips": 0,
+          "trades": 239,
+          "max_abs_diff": 0.0,
+          "diff_by_field": {
+            "_dates": 0.0,
+            "_eq": 0.0,
+            "_idle_frac": 0.0
+          },
+          "sha256": {
+            "_dates": "9ce2acc664a10854c8f137ebe2f2bbf1a2ec83d4517cd1bf5de1ffed65936702",
+            "_eq": "d0aece7236c7561b97a86f3a64da9a15576e5e0d9eac232a69356872e72ce0ec",
+            "_idle_frac": "99f553a847f60c19604d646044c47f9339b072d0f7cd1ede0cd13b38dda010ee",
+            "_entries": "bd2ce44fb9d7d923c5d5f09ffa0c6ca95912f9f782fdd8748d8946da1bce9dc6",
+            "_members": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "_trade_log": "c786b68e65861527f9b9236bc67c1ce3d10e51d120ce64b1418a59873777f959"
+          }
+        },
+        "PIT_TOP30_27Y": {
+          "start": "2000-01-03",
+          "end": "2026-12-07",
+          "days": 6773,
+          "final_equity": 238808.3706124241,
+          "cagr_pct": 12.598327739522963,
+          "maxdd_pct": 32.92819517477048,
+          "ret_pct": 2326.7394481293786,
+          "trips": 0,
+          "trades": 352,
+          "max_abs_diff": 0.0,
+          "diff_by_field": {
+            "_dates": 0.0,
+            "_eq": 0.0,
+            "_idle_frac": 0.0
+          },
+          "sha256": {
+            "_dates": "633951da93ae77097ed7a90297db30f9b2b352fac0c27182cc977d72a924ba3b",
+            "_eq": "7134217b2d1ebd6846ca928b04fc7517eb93d5ff0977ccd9f9c49bfe162eb2f1",
+            "_idle_frac": "49076e9fe072da98b1b7d8b1a87ce6e5837cdb980cd120df6722e291a480ec3d",
+            "_entries": "2b84cb87e08a994bd8148f7dee1b8109b9abf7d7bd0671c00cec79b20f5a2904",
+            "_members": "16da980af022582248a346ba4772a3a8cb680b49977e1a4e29235c44c5bc9aa0",
+            "_trade_log": "704f43a8583e4c44ddd76b8b7b29289531a886ece39b5d1b453e5a253a043f62"
+          }
+        },
+        "LEGACY_27Y": {
+          "start": "2000-01-03",
+          "end": "2026-12-07",
+          "days": 6773,
+          "final_equity": 267099.87547626265,
+          "cagr_pct": 13.068355935477815,
+          "maxdd_pct": 28.61521964455054,
+          "ret_pct": 2614.23402264514,
+          "trips": 0,
+          "trades": 564,
+          "max_abs_diff": 0.0,
+          "diff_by_field": {
+            "_dates": 0.0,
+            "_eq": 0.0,
+            "_idle_frac": 0.0
+          },
+          "sha256": {
+            "_dates": "633951da93ae77097ed7a90297db30f9b2b352fac0c27182cc977d72a924ba3b",
+            "_eq": "b05d31e52424ae1a5c84b0803388b0607876668f8bdc0fd151c779a16d61dd1a",
+            "_idle_frac": "bd32d447652a010170b44c9a549942eccd2798718e58e599df7e094ef57e7b82",
+            "_entries": "fe441f7dc56d3dccd550d709653eaec11865bfccc313e27ad0828862b6e4b97b",
+            "_members": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "_trade_log": "5d422a9406141ff46dfca617699951af19e1c21fc1c7f251378be5682607acbf"
+          }
+        }
+      },
+      "independent_us": {
+        "Q4_59": {
+          "start": "2021-01-04",
+          "end": "2026-12-03",
+          "days": 1487,
+          "final_equity": 31949.824087377354,
+          "cagr_pct": 22.160983509252794,
+          "maxdd_pct": 24.594683868439898,
+          "ret_pct": 225.81484288352902,
+          "trips": 0,
+          "trades": 152,
+          "max_abs_diff": 0.0,
+          "diff_by_field": {
+            "_dates": 0.0,
+            "_eq": 0.0,
+            "_idle_frac": 0.0
+          },
+          "sha256": {
+            "_dates": "e3c61b9b1a18ce3184820ac793c8b990a27b8e2e8f47ea7cc698c9e291c5509b",
+            "_eq": "956380b0b5c84b0979cfe21d00be04126b28493689846c064bb574523da16d5f",
+            "_idle_frac": "9d00996ebde2b8e6c8a127af9a00b1e92693f92d99ecc55d3ec752c74db7835c",
+            "_entries": "aa048295b89099641828aa034c7d687cf8bf2f35670fdaa4d9076e6d665ad7a7",
+            "_members": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "_trade_log": "e1177ceb7b214067aa66c45c5c6f07e9b98ff40160cc214a28b5995275f972e5"
+          }
+        },
+        "PIT_59": {
+          "start": "2021-01-04",
+          "end": "2026-12-03",
+          "days": 1487,
+          "final_equity": 38383.22682579521,
+          "cagr_pct": 26.018586637276563,
+          "maxdd_pct": 22.866580607027203,
+          "ret_pct": 291.42077851220745,
+          "trips": 0,
+          "trades": 116,
+          "max_abs_diff": 0.0,
+          "diff_by_field": {
+            "_dates": 0.0,
+            "_eq": 0.0,
+            "_idle_frac": 0.0
+          },
+          "sha256": {
+            "_dates": "e3c61b9b1a18ce3184820ac793c8b990a27b8e2e8f47ea7cc698c9e291c5509b",
+            "_eq": "e4e5ebb745bd35e2b07a60ad18716f4e5185a90f993702f759e1cc42832a3823",
+            "_idle_frac": "d47a7219daf3d16b6da667c3457461c95382f44a318861b58e107620ef59559f",
+            "_entries": "410e55ac9847d894caabbe73c34c51171865b6b56abf7300a742d312c8c6870c",
+            "_members": "4826fe5e9b42183649e6f13f53fafc2a6793f1748ce80bb82bafddab2f56ef77",
+            "_trade_log": "b2764c1085cd93c9c0174eec967b0d63bd197e5f2f01c81f046081a9b638d92f"
+          }
+        },
+        "Q4_89": {
+          "start": "2018-01-02",
+          "end": "2026-12-03",
+          "days": 2243,
+          "final_equity": 72936.1619144324,
+          "cagr_pct": 24.85392274631146,
+          "maxdd_pct": 24.594683868439894,
+          "ret_pct": 621.2004968857394,
+          "trips": 0,
+          "trades": 223,
+          "max_abs_diff": 0.0,
+          "diff_by_field": {
+            "_dates": 0.0,
+            "_eq": 0.0,
+            "_idle_frac": 0.0
+          },
+          "sha256": {
+            "_dates": "56f8b9e5c6732c61b32464d546036e85077348938dca33cbd0dbb5feed602980",
+            "_eq": "aaf21b4d27b4f15cb1f7be8112a8176a8185c180db55334e7cf42f2b42a44052",
+            "_idle_frac": "7548f5635eae5a210254382c75cc608627c651c0cd74ba157cdc34375e0bd2d1",
+            "_entries": "36cdcf83737551f41ce440451de13e9479467ebf1196f5b7444b563bba7693e9",
+            "_members": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "_trade_log": "d92f02f0e7a416e3e35fc44c4caebc987562be2b43e8779b4f5adc6dbde36026"
+          }
+        },
+        "PIT_89": {
+          "start": "2018-01-02",
+          "end": "2026-12-03",
+          "days": 2243,
+          "final_equity": 97094.2321998193,
+          "cagr_pct": 28.932285229729903,
+          "maxdd_pct": 22.866580607027203,
+          "ret_pct": 860.0780555110728,
+          "trips": 0,
+          "trades": 168,
+          "max_abs_diff": 0.0,
+          "diff_by_field": {
+            "_dates": 0.0,
+            "_eq": 0.0,
+            "_idle_frac": 0.0
+          },
+          "sha256": {
+            "_dates": "56f8b9e5c6732c61b32464d546036e85077348938dca33cbd0dbb5feed602980",
+            "_eq": "f8b8932098eaa545c0deda055d5dc72226da6b4c6e02ab11843087608f83b1f9",
+            "_idle_frac": "cae47abeff263683ad3e1dffe10726480012b7d69ccd4554e2f9e01d969b1673",
+            "_entries": "65d26818f03cf8fd94dd07a296fc96fb2862ac55ad703a5172af1583719b9c6b",
+            "_members": "2b2ca5903b2977749bb8f1f371dbb071fe5faccd9665398bd0d59c8629a65d1a",
+            "_trade_log": "80c286cc05923689d46970ec3cc52b246c7e6c0c444a1add932327dbd5cbcba7"
+          }
+        }
+      },
+      "joint": {
+        "Q4_59": {
+          "start": "2021-01-04",
+          "end": "2026-12-03",
+          "days": 2160,
+          "final_equity": 49394.57901444443,
+          "cagr_pct": 31.00842959759047,
+          "maxdd_pct": 19.424806640076046,
+          "ret_pct": 393.94579014444435,
+          "rebal_count": 6,
+          "max_abs_diff": 0.0,
+          "diff_by_field": {
+            "_dates": 0.0,
+            "_eq": 0.0
+          },
+          "sha256": {
+            "_dates": "b426482c7ecbfa8177130af2b4eebac253905e9f4349f4dc06d676e195e7d935",
+            "_eq": "ed74cf6c116bac8747a4e986dcd97e1842153966d0aaf554d1d4e70bf32db499"
+          }
+        },
+        "PIT_59": {
+          "start": "2021-01-04",
+          "end": "2026-12-03",
+          "days": 2160,
+          "final_equity": 55066.278328105094,
+          "cagr_pct": 33.4386741558669,
+          "maxdd_pct": 17.216202598012593,
+          "ret_pct": 450.66278328105096,
+          "rebal_count": 6,
+          "max_abs_diff": 0.0,
+          "diff_by_field": {
+            "_dates": 0.0,
+            "_eq": 0.0
+          },
+          "sha256": {
+            "_dates": "b426482c7ecbfa8177130af2b4eebac253905e9f4349f4dc06d676e195e7d935",
+            "_eq": "1a42f11ba2d3732356d0a6f988e64597d5485664a28e69d8a13f4143bc93fab7"
+          }
+        },
+        "Q4_89": {
+          "start": "2018-01-02",
+          "end": "2026-12-03",
+          "days": 3258,
+          "final_equity": 181540.40900391922,
+          "cagr_pct": 38.40182127831431,
+          "maxdd_pct": 19.328486134127257,
+          "ret_pct": 1715.4040900391924,
+          "rebal_count": 10,
+          "max_abs_diff": 0.0,
+          "diff_by_field": {
+            "_dates": 0.0,
+            "_eq": 0.0
+          },
+          "sha256": {
+            "_dates": "2071622adf1148f06e069683864b57b78d30989ad4bbf201a25d305416ad804f",
+            "_eq": "34a395414ed37382ed2b26a6e6f5b0c7ed89149095573944d8f3a9911272be13"
+          }
+        },
+        "PIT_89": {
+          "start": "2018-01-02",
+          "end": "2026-12-03",
+          "days": 3258,
+          "final_equity": 223127.72671198245,
+          "cagr_pct": 41.63954549273543,
+          "maxdd_pct": 17.768870248224953,
+          "ret_pct": 2131.2772671198245,
+          "rebal_count": 11,
+          "max_abs_diff": 0.0,
+          "diff_by_field": {
+            "_dates": 0.0,
+            "_eq": 0.0
+          },
+          "sha256": {
+            "_dates": "2071622adf1148f06e069683864b57b78d30989ad4bbf201a25d305416ad804f",
+            "_eq": "50857d59b1333837c7ae3f49ceb14b6409171712c4196cc9afd496280b1cea4a"
+          }
+        }
+      }
+    },
+    "BASE_A1": {
+      "legs": {
+        "Q4_NEW34": {
+          "start": "2017-01-03",
+          "end": "2026-12-07",
+          "days": 2496,
+          "final_equity": 104178.11608692675,
+          "cagr_pct": 26.677932954390716,
+          "maxdd_pct": 24.265594076462026,
+          "ret_pct": 940.4677840553719,
+          "trips": 0,
+          "trades": 242,
+          "max_abs_diff": 0.0,
+          "diff_by_field": {
+            "_dates": 0.0,
+            "_eq": 0.0,
+            "_idle_frac": 0.0
+          },
+          "sha256": {
+            "_dates": "9ce2acc664a10854c8f137ebe2f2bbf1a2ec83d4517cd1bf5de1ffed65936702",
+            "_eq": "d9d46225d4a89851e4052af79e1a4c50f654a82021d20ff23e509a379da9253b",
+            "_idle_frac": "b9642fed1e6977aeafdceab67af4bce7d6e46568c1fc375d1094d2583e56e5ba",
+            "_entries": "3a3b2ae39f65055f3b04cdcfe1dc5ba668e9a50a91dc2f3c017e59cb230e10c8",
+            "_members": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "_trade_log": "1ad1a5dadd423b08f6c151f8ebecbfe74ef17b80a80f172e3a3e9e38c9f1facd"
+          }
+        },
+        "PIT_TOP30_27Y": {
+          "start": "2000-01-03",
+          "end": "2026-12-07",
+          "days": 6773,
+          "final_equity": 271447.62233127456,
+          "cagr_pct": 13.136302995487469,
+          "maxdd_pct": 32.272651135177256,
+          "ret_pct": 2658.41525790285,
+          "trips": 0,
+          "trades": 355,
+          "max_abs_diff": 0.0,
+          "diff_by_field": {
+            "_dates": 0.0,
+            "_eq": 0.0,
+            "_idle_frac": 0.0
+          },
+          "sha256": {
+            "_dates": "633951da93ae77097ed7a90297db30f9b2b352fac0c27182cc977d72a924ba3b",
+            "_eq": "245fbd718c421324049339b6eb1c2fa424a090a80e78e3f2bbde3fd951dc77e4",
+            "_idle_frac": "0c4b7819405d7425ebabe4f6f49ced5f1db10a46cb5a14d765c1c1d8b6a3c78f",
+            "_entries": "10e2ec920d7fe227143a3d097da3f5bd3e88fcae9c1718642748d030ee530029",
+            "_members": "16da980af022582248a346ba4772a3a8cb680b49977e1a4e29235c44c5bc9aa0",
+            "_trade_log": "231fd906f9efc327a868e922f36ce98db2e793c98e95ba627ebf0c35f8291599"
+          }
+        },
+        "LEGACY_27Y": {
+          "start": "2000-01-03",
+          "end": "2026-12-07",
+          "days": 6773,
+          "final_equity": 266597.51298664074,
+          "cagr_pct": 13.060436438761602,
+          "maxdd_pct": 28.61350265103237,
+          "ret_pct": 2609.1290806881243,
+          "trips": 0,
+          "trades": 568,
+          "max_abs_diff": 0.0,
+          "diff_by_field": {
+            "_dates": 0.0,
+            "_eq": 0.0,
+            "_idle_frac": 0.0
+          },
+          "sha256": {
+            "_dates": "633951da93ae77097ed7a90297db30f9b2b352fac0c27182cc977d72a924ba3b",
+            "_eq": "9a55519eac9fb58fc309850afc60f52ecd5f16563640b1f30c4431bbc1c2f0e4",
+            "_idle_frac": "4290c46838f9bcc4beac75ee0d2910c9ebf2ed5f4d696b0191b075d7a037f4fe",
+            "_entries": "1f468e6bccb997e3e30ba921df92dfcd08b71e0d44941cdaa8157756e84cde41",
+            "_members": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "_trade_log": "b93ba2d6da7615ea10552c2df761054973bcdada766c94c1dcc1d4288d843f99"
+          }
+        }
+      },
+      "independent_us": {
+        "Q4_59": {
+          "start": "2021-01-04",
+          "end": "2026-12-03",
+          "days": 1487,
+          "final_equity": 32797.715390182006,
+          "cagr_pct": 22.704431575076466,
+          "maxdd_pct": 24.265594076462058,
+          "ret_pct": 234.46138725416765,
+          "trips": 0,
+          "trades": 156,
+          "max_abs_diff": 0.0,
+          "diff_by_field": {
+            "_dates": 0.0,
+            "_eq": 0.0,
+            "_idle_frac": 0.0
+          },
+          "sha256": {
+            "_dates": "e3c61b9b1a18ce3184820ac793c8b990a27b8e2e8f47ea7cc698c9e291c5509b",
+            "_eq": "d913fb365844a02cd832afbe142edfa77fa7ecf7ba22038a26fc47afb9e0dc53",
+            "_idle_frac": "706d4190988d9c4139ddd9804e015fa47817821eb98f49e112d4c00ab92c4a6a",
+            "_entries": "b51c86d8ce029669f0872e18cd78afce0d6ca5c8d62bbc6c9043259c1f203ebd",
+            "_members": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "_trade_log": "ba9ade633014fd01b824629e92da73482be6aa1c888508e86fabfc152495e269"
+          }
+        },
+        "PIT_59": {
+          "start": "2021-01-04",
+          "end": "2026-12-03",
+          "days": 1487,
+          "final_equity": 40415.5102085441,
+          "cagr_pct": 27.125249899769322,
+          "maxdd_pct": 22.23338150630919,
+          "ret_pct": 312.145402511209,
+          "trips": 0,
+          "trades": 119,
+          "max_abs_diff": 0.0,
+          "diff_by_field": {
+            "_dates": 0.0,
+            "_eq": 0.0,
+            "_idle_frac": 0.0
+          },
+          "sha256": {
+            "_dates": "e3c61b9b1a18ce3184820ac793c8b990a27b8e2e8f47ea7cc698c9e291c5509b",
+            "_eq": "381505dea60784d696e2a669ca0dda7f0cb914b1dccde517aa09f88d50546da1",
+            "_idle_frac": "0d15c71aa9875e82d65f02d8a8d87c1464df0456ce74a5038c76e1ccb251ae83",
+            "_entries": "5c6b7cecd47438f0ab08fdd18d6730c8a22dfa3ab5900f16b423c2d31b419ac8",
+            "_members": "4826fe5e9b42183649e6f13f53fafc2a6793f1748ce80bb82bafddab2f56ef77",
+            "_trade_log": "e8cde3033c5dd2d9b0883f3fec92954b6c924d273ea1c2a1af9def8e099a74c6"
+          }
+        },
+        "Q4_89": {
+          "start": "2018-01-02",
+          "end": "2026-12-03",
+          "days": 2243,
+          "final_equity": 80699.75679527252,
+          "cagr_pct": 26.280888940787506,
+          "maxdd_pct": 24.265594076462055,
+          "ret_pct": 697.9677456511771,
+          "trips": 0,
+          "trades": 226,
+          "max_abs_diff": 0.0,
+          "diff_by_field": {
+            "_dates": 0.0,
+            "_eq": 0.0,
+            "_idle_frac": 0.0
+          },
+          "sha256": {
+            "_dates": "56f8b9e5c6732c61b32464d546036e85077348938dca33cbd0dbb5feed602980",
+            "_eq": "099c7943fc810bab08f90bd41b758006d26d6ecc40673194f66b5132f4b4b857",
+            "_idle_frac": "d17dd447fe520d138f0fdd8a89a960362af2203f75d717e5e46b62db3d7950b7",
+            "_entries": "72f61ecc931b26b5955becf2b8573dc6f0cd5f594ff345c42a3a9c13b69552fc",
+            "_members": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "_trade_log": "ce0c705a2aef313a159a762f0c193775a0f3f08c46ad7cfc42e5bdfcc827655c"
+          }
+        },
+        "PIT_89": {
+          "start": "2018-01-02",
+          "end": "2026-12-03",
+          "days": 2243,
+          "final_equity": 107503.60327527302,
+          "cagr_pct": 30.41599343510604,
+          "maxdd_pct": 22.325749561458395,
+          "ret_pct": 963.0070196193387,
+          "trips": 0,
+          "trades": 171,
+          "max_abs_diff": 0.0,
+          "diff_by_field": {
+            "_dates": 0.0,
+            "_eq": 0.0,
+            "_idle_frac": 0.0
+          },
+          "sha256": {
+            "_dates": "56f8b9e5c6732c61b32464d546036e85077348938dca33cbd0dbb5feed602980",
+            "_eq": "5e74a8aaaf5608a87fddc9b22be3feafd065ece484a5b137bdd079c1ef54a777",
+            "_idle_frac": "3afc556dbf2e75976e1eedf8e168489517b7657a96026acacbf1028b57f3a194",
+            "_entries": "5d75baa041f1adcf4f5519339bf02b14fea9a259e941e9900f36429cf41927c8",
+            "_members": "2b2ca5903b2977749bb8f1f371dbb071fe5faccd9665398bd0d59c8629a65d1a",
+            "_trade_log": "93efe2961049fb84f00d6e650c93249497d6b423114f01ad773c02705e785142"
+          }
+        }
+      },
+      "joint": {
+        "Q4_59": {
+          "start": "2021-01-04",
+          "end": "2026-12-03",
+          "days": 2160,
+          "final_equity": 50232.38545933474,
+          "cagr_pct": 31.381559865134044,
+          "maxdd_pct": 17.607709638654068,
+          "ret_pct": 402.32385459334745,
+          "rebal_count": 6,
+          "max_abs_diff": 0.0,
+          "diff_by_field": {
+            "_dates": 0.0,
+            "_eq": 0.0
+          },
+          "sha256": {
+            "_dates": "b426482c7ecbfa8177130af2b4eebac253905e9f4349f4dc06d676e195e7d935",
+            "_eq": "86b111e23563b67eacce59004b4b2452f072d0ac879ed14fc1915a52641092cc"
+          }
+        },
+        "PIT_59": {
+          "start": "2021-01-04",
+          "end": "2026-12-03",
+          "days": 2160,
+          "final_equity": 55433.834316173066,
+          "cagr_pct": 33.588868946901314,
+          "maxdd_pct": 15.987585319488035,
+          "ret_pct": 454.3383431617307,
+          "rebal_count": 4,
+          "max_abs_diff": 0.0,
+          "diff_by_field": {
+            "_dates": 0.0,
+            "_eq": 0.0
+          },
+          "sha256": {
+            "_dates": "b426482c7ecbfa8177130af2b4eebac253905e9f4349f4dc06d676e195e7d935",
+            "_eq": "ede6b4b89280bbb67644c143e6c78ec778f62a81ab055432408ef310fbe655ca"
+          }
+        },
+        "Q4_89": {
+          "start": "2018-01-02",
+          "end": "2026-12-03",
+          "days": 3258,
+          "final_equity": 187285.54672887523,
+          "cagr_pct": 38.88608700292924,
+          "maxdd_pct": 19.038508560651504,
+          "ret_pct": 1772.8554672887522,
+          "rebal_count": 7,
+          "max_abs_diff": 0.0,
+          "diff_by_field": {
+            "_dates": 0.0,
+            "_eq": 0.0
+          },
+          "sha256": {
+            "_dates": "2071622adf1148f06e069683864b57b78d30989ad4bbf201a25d305416ad804f",
+            "_eq": "112ea66c4ff73b3cc0a0406a6f376ef413ddf00fd358339aa0374be59c63fc1b"
+          }
+        },
+        "PIT_89": {
+          "start": "2018-01-02",
+          "end": "2026-12-03",
+          "days": 3258,
+          "final_equity": 224279.4334812516,
+          "cagr_pct": 41.72132019127594,
+          "maxdd_pct": 15.98759909097765,
+          "ret_pct": 2142.794334812516,
+          "rebal_count": 7,
+          "max_abs_diff": 0.0,
+          "diff_by_field": {
+            "_dates": 0.0,
+            "_eq": 0.0
+          },
+          "sha256": {
+            "_dates": "2071622adf1148f06e069683864b57b78d30989ad4bbf201a25d305416ad804f",
+            "_eq": "a51db769066e0acbd346f9d1a26bc1e842b00de7af8ede8ca591e9bd62ae9219"
+          }
+        }
+      }
+    }
+  },
+  "diagnostics": {
+    "crypto": {
+      "OOS6": {
+        "start": "2018-01-01",
+        "end": "2020-12-31",
+        "days": 1096,
+        "final_equity": 80962.56708371837,
+        "cagr_pct": 100.7670153703616,
+        "maxdd_pct": 19.367830079055405,
+        "ret_pct": 709.6256708371837,
+        "trips": 0,
+        "trades": 403,
+        "bars_4h": 6560,
+        "max_abs_diff": 0.0,
+        "diff_by_field": {
+          "_dates": 0.0,
+          "_eq": 0.0,
+          "_free_frac": 0.0,
+          "_times": 0.0,
+          "_4h_eq": 0.0
+        },
+        "sha256": {
+          "_dates": "4e43c534675300f32cb4b8bb29660d6d32fbf259445a2fa325bf391b3b1337ef",
+          "_eq": "7ff519c1931a65f02be53ff8fe4346c6bd4f32774305e149eb0ce42dc209b29d",
+          "_free_frac": "0ff5621d29bcc048970bc8f45d70c54ee6e76c76d22abd924a24a0894e6b829e",
+          "_times": "1354473a009e7bc9c8c1a334dd31a4c1600479e2b94f4ec3e6c31b2ea1b12399",
+          "_4h_eq": "51ebf28003ca45b88a302ca80b0e2c48a688a92f11d48be0d32e1304817cf5c1"
+        }
+      },
+      "CORE6": {
+        "start": "2021-01-01",
+        "end": "2026-12-03",
+        "days": 2163,
+        "final_equity": 80431.4329147321,
+        "cagr_pct": 42.19772158825346,
+        "maxdd_pct": 23.820496731728767,
+        "ret_pct": 704.3143291473209,
+        "trips": 0,
+        "trades": 862,
+        "bars_4h": 12973,
+        "max_abs_diff": 0.0,
+        "diff_by_field": {
+          "_dates": 0.0,
+          "_eq": 0.0,
+          "_free_frac": 0.0,
+          "_times": 0.0,
+          "_4h_eq": 0.0
+        },
+        "sha256": {
+          "_dates": "d0ccba92c5dc80eb3b425a4c936e8b520da7ac5c4fe3dc8c5aa6c3c49f6c1d96",
+          "_eq": "15fe7e8d80162ed65898d351beba9a71899532d1a7782acd5a935e2e06b6e039",
+          "_free_frac": "e857044531966d44291e096931c42717196173ce299dbc2e1439fe2446facdc3",
+          "_times": "9734afe99b4db26e8afa4e6c47a6e71f3202b67ea4358675a53fd364fbc8463d",
+          "_4h_eq": "f0bef316cefc38a0aa06559952a41d0b45f0bcd6c22cd7db31d1cd2db60ca60d"
+        }
+      },
+      "OOS6+CORE6": {
+        "start": "2018-01-01",
+        "end": "2026-12-03",
+        "days": 3259,
+        "final_equity": 651193.5282998591,
+        "cagr_pct": 59.6872372313491,
+        "maxdd_pct": 23.820496731728763,
+        "ret_pct": 6411.935282998591,
+        "max_abs_diff": 0.0,
+        "diff_by_field": {
+          "_dates": 0.0,
+          "_eq": 0.0,
+          "_free_frac": 0.0
+        },
+        "sha256": {
+          "_dates": "57c8d4dd6319a7dace2e6e3fccb4a4db93d4d9713b6a66c23d7981f1b9bfea53",
+          "_eq": "2adffa4b0b4a9e957a27ea7612d4e4670c7cb67796ad86624c06837c21d84c88",
+          "_free_frac": "52ed0e4120269fcf7a6fcdc569f8b313ac9f8500095d68f8529a2cfa5481d176"
+        }
+      }
+    }
+  },
+  "cases": {},
+  "delta_legs": {},
+  "delta_joint": {},
+  "friction": {},
+  "winners": {},
+  "neighbors": {},
+  "stress": {},
+  "gates": {},
+  "sampling": {}
+}
