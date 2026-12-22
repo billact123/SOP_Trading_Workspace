@@ -362,3 +362,142 @@ M	docs/dev_loop/20261222_a1_us_150_prod/02_HANDOFF.md
 ```text
 warning: unable to access 'C:\Users\AKK/.config/git/ignore': Permission denied
 ```
+
+## P1 第 4 轮定向修复（2026-12-22）
+
+本轮基线为 `910ba95`。目录中没有 `03_AUDIT_R3.md`，按同目录 `03_AUDIT_GLOBAL_R3.md` 的方案 A 及 `03_GLOBAL_REVIEW_ELDER_R3.md` 执行，已核对原独立审查单 `03_GLOBAL_REVIEW_ELDER.md`。R3 无 P0，本轮处理三项 P1。
+
+### 修改文件与逐项复核
+
+- `bot/runner.py`、`bot/storage/state_db.py` 实施以下三项修复。
+- `bot/tests/test_a1_us_150_trail_cap.py` 新增 11 个参数化实例，保留原事务中断及回滚检查，移除依赖独立回执重放的断言。
+- `docs/dev_loop/20261222_a1_us_150_prod/02_HANDOFF.md` 追加本节。
+
+**P1-02 已关仓的未决卖单核销**
+
+查单确认终态后，在 SQLite 写锁内复核同标的挂单快照。无开放持仓且增量不大于零时仅删除该挂单。过期订单或正增量不得走此分支。回归调用真实适配器并模拟钱包由 4 股降至 0 股、查单仍为 `NEW`，随后分别返回 `FILLED / CANCELED / EXPIRED / REJECTED` 累计 4 股。注入核销失败后保留挂单，再次对账恢复买入和退出权，平仓历史及成交流水各一笔 4 股。
+
+**P1-03 守护隔离与单事务入账**
+
+删除 `recover_initial_buys`、独立买入回执和 `stage_trail_sell` 及其重放分支。15 秒守护触发条件保持原样。首笔持仓、成交进度和流水同事务提交，未决买单在事务失败后由原有 `_reconcile_pending_buy_orders` 按终态累计量一次补录。前档已成交量、参考均价和晚到买入已平差额仅随原未决买单暂存，成功时同事务清除。回归覆盖损坏的旧回执与未决卖单并存时其他标的仍可止损，首次入账三个故障点回滚后重启，买入 10 股且已平 1 股时净仓为 9 股，以及前档 4 股、末档 0 或 6 股时无遗漏和重复。即时卖出失败验证整笔回滚，延迟卖出保留原有重试验证。
+
+**P1-05 峰值归属与日期防线**
+
+收盘评估前保存每个标的的入场日。移损及峰值写回均复核该批次，数据库事务拒绝早于入场日的保护日期，并按开放状态、入场日和信号日约束单调更新。回归模拟 08-11 旧仓评估峰值 120 后换仓，08-12 新仓仍为 100，保护日期为空，08-13 不误卖。另以新仓入场日 08-10 验证日期合法时仍须匹配原批次，并直接验证数据库拒绝入场前的移损和峰值更新。
+
+### 边界与遗留假设
+
+按方案 A 假设美股容器单进程单实例。P1-01 多实例抢占和 P1-04 卖出发单前意图持久化已划入独立运维任务，本轮未实施。自动恢复依赖可查询的未决订单，交易所已成交但本地首次提交失败且无未决订单时，仍需独立核对成交，不能依靠已移除的旧回执自动重放。前档参考价取适配器返回的成交均价，未扩展到 P2 的分档价差核算。未改动信号条件、策略公式、配置、Pine、加密执行逻辑或任何密钥，未推送、打标签、部署或实盘下单。
+
+### 实测命令和输出
+
+先用新增的 9 个场景复现三项缺陷，修改后按相同筛选条件回归。随后把钱包模拟加强为真实适配器离线测试并单独复跑。以下摘录各次实际末行，首次故障复现退出码为 1，后两次为 0。
+
+```powershell
+$py = '..\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe'
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -v -rs -k "wallet_closed or guard_ignores or old_peak or db_rejects_trail"
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -v -rs -k wallet_closed
+```
+
+```text
+====================== 9 failed, 97 deselected in 2.73s =======================
+====================== 9 passed, 97 deselected in 2.13s =======================
+====================== 4 passed, 104 deselected in 1.79s ======================
+```
+
+最终三组验收退出码均为 0，专项 108 项、一致性 3 项、全量 582 项全部通过，无跳过。以下为执行命令及对应原始收集行和汇总行。
+
+```powershell
+$py = '..\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe'
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -v -rs
+& $py -m pytest bot/tests/test_v3b_parity.py bot/tests/test_v4_parity.py -v -rs
+& $py -m pytest bot/tests -v -rs
+```
+
+```text
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -v -rs
+collecting ... collected 108 items
+============================ 108 passed in 28.77s =============================
+
+& $py -m pytest bot/tests/test_v3b_parity.py bot/tests/test_v4_parity.py -v -rs
+collecting ... collected 3 items
+============================== 3 passed in 2.41s ==============================
+
+& $py -m pytest bot/tests -v -rs
+collecting ... collected 582 items
+======================= 582 passed in 148.72s (0:02:28) =======================
+```
+
+### Git 验收与边界核对
+
+以下命令退出码均为 0。两次空白检查标准输出均为空。`main` 为 `4faa861`，相对其显示的删除和其他项目差异已存在于基线。`git diff --name-status main..HEAD` 与 `git diff --name-status main` 输出逐字一致，以下仅列前者命令及后者完整输出。本轮改动以 `git diff --name-status HEAD` 为准。四个未跟踪文件均为接手前已有，未改动。
+
+```text
+git diff --check main
+
+git diff --name-status main
+D	.gitattributes
+D	backtest/data/defensive_metals_27y/DBC.csv
+D	backtest/data/defensive_metals_27y/GOLD_27Y.csv
+D	backtest/data/defensive_metals_27y/SILVER_27Y.csv
+D	backtest/data/defensive_metals_27y/XLE_27Y.csv
+D	backtest/data/defensive_metals_27y/metadata.json
+D	backtest/data/defensive_metals_27y/raw_DBC.csv
+D	backtest/data/defensive_metals_27y/raw_GC=F.csv
+D	backtest/data/defensive_metals_27y/raw_GLD.csv
+D	backtest/data/defensive_metals_27y/raw_SI=F.csv
+D	backtest/data/defensive_metals_27y/raw_SLV.csv
+D	backtest/data/defensive_metals_27y/raw_XLE.csv
+D	backtest/fetch_defensive_metals_27y.py
+D	backtest/results_growth_frontier_cert.json
+D	backtest/run_growth_frontier_cert.py
+D	backtest/test_growth_frontier_cert.py
+M	bot/config/settings.example.yaml
+M	bot/core/models.py
+M	bot/core/strategy_us_v3b.py
+M	bot/runner.py
+M	bot/storage/state_db.py
+A	bot/tests/test_a1_us_150_trail_cap.py
+M	bot/tests/test_audit_round6_live_hardening.py
+A	docs/dev_loop/20261222_a1_us_150_prod/02_HANDOFF.md
+A	docs/dev_loop/20261222_a1_us_150_prod/03_AUDIT_GLOBAL_R1.md
+A	docs/dev_loop/20261222_a1_us_150_prod/03_AUDIT_GLOBAL_R2.md
+A	docs/dev_loop/20261222_a1_us_150_prod/03_AUDIT_P1_R1.md
+A	docs/dev_loop/20261222_a1_us_150_prod/03_GLOBAL_REVIEW_ELDER.md
+A	docs/dev_loop/20261222_a1_us_150_prod/03_GLOBAL_REVIEW_ELDER_R2.md
+D	docs/dev_loop/20261222_growth_frontier_cert/02_HANDOFF.md
+D	docs/dev_loop/20261222_growth_frontier_cert/03_AUDIT_GLOBAL_R1.md
+D	docs/dev_loop/20261222_growth_frontier_cert/03_AUDIT_P1_R1.md
+D	docs/dev_loop/20261222_growth_frontier_cert/03_AUDIT_P2_R1.md
+D	docs/dev_loop/20261222_growth_frontier_cert/03_GLOBAL_REVIEW_ELDER.md
+D	docs/dev_loop/20261222_growth_frontier_cert/03_GLOBAL_REVIEW_ELDER_R2.md
+D	docs/dev_loop/20261222_growth_frontier_cert/04_SIGNOFF.md
+D	docs/growth_frontier_cert_20261222.md
+M	"pine/SOP_US_v4_\345\270\201\345\256\21124H\345\205\250\350\207\252\345\212\250\347\211\210.pine"
+
+git status --short --untracked-files=all
+ M bot/runner.py
+ M bot/storage/state_db.py
+ M bot/tests/test_a1_us_150_trail_cap.py
+ M docs/dev_loop/20261222_a1_us_150_prod/02_HANDOFF.md
+?? docs/dev_loop/20261222_a1_us_150_prod/03_AUDIT_GLOBAL_R3.md
+?? docs/dev_loop/20261222_a1_us_150_prod/03_GLOBAL_REVIEW_ELDER_R3.md
+?? docs/dev_loop/20261222_a1_us_150_prod/codex_elder_session.json
+?? docs/dev_loop/20261222_a1_us_150_prod/codex_session.json
+
+git diff --check main..HEAD
+
+git diff --name-status HEAD
+M	bot/runner.py
+M	bot/storage/state_db.py
+M	bot/tests/test_a1_us_150_trail_cap.py
+M	docs/dev_loop/20261222_a1_us_150_prod/02_HANDOFF.md
+
+git diff --name-status main..HEAD
+```
+
+针对工作树的 Git 命令提示用户级忽略文件权限不足，状态命令提示两次。两条仅比较提交的命令无此提示。未修改权限和 Git 配置。
+
+```text
+warning: unable to access 'C:\Users\AKK/.config/git/ignore': Permission denied
+```
