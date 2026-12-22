@@ -223,3 +223,142 @@ M	docs/dev_loop/20261222_a1_us_150_prod/02_HANDOFF.md
 ```text
 warning: unable to access 'C:\Users\AKK/.config/git/ignore': Permission denied
 ```
+
+## P1 第 3 轮 · 2026-12-22 定向修复
+
+分支 `feat/a1-us-150-prod`，返工基线 `257a2e6`。任务目录未发现 `03_AUDIT_R2.md`。本轮依据同任务的 [R2 全局返工指令](./03_AUDIT_GLOBAL_R2.md) 和 [R2 独立复核单](./03_GLOBAL_REVIEW_ELDER_R2.md)，并核对了 [R1 独立复核单](./03_GLOBAL_REVIEW_ELDER.md)。R2 无 P0，明确采纳 4 项 P1。架构师已确认第 2 轮历史夹具的日期例外，本轮未再修改该文件。
+
+### 逐项修复及离线证据
+
+| 编号 | 本轮实现 | 新增回归与实测 |
+| --- | --- | --- |
+| P1-01 | 首次成交和全平期间晚到的引擎 A 买单先保存回执。`apply_initial_buy_fill_atomic` 用同一写事务完成建仓或合并残仓、推进末档进度、记入有幂等键的买入流水并删除回执。恢复时先重放未入账回执。 | 6 项通过。经 `run_market_open()` 注入持仓写入后、挂单进度更新后、流水插入前三处异常。首次 4 股回滚后挂单进度为 0。重启后买入流水为 4、6，合计 10 股。普通路径持有 10 股，晚到路径已卖 1 股后持有 9 股。 |
+| P1-02 | 取消独立的 `_retain_pending_buy_trail`。按标的、引擎 A 和入场日匹配所有未决买单，包括末档进度为 0 的订单。即时与延迟卖出均在事务中单调传递止损、峰值与来源日。 | 7 项通过。即时卖 4 股、先卖 0 或 1 股后确认累计 4 股，分别覆盖单档与末档未成交。重启看门狗补录后，6 股均保留止损 99、峰值 120、原始 ATR 4 和保护日期，买一价 98 触发原有守护。另验证同批次保护不放宽、其他日期或引擎不继承。 |
+| P1-03 | `apply_us_trail_atomic` 在 `BEGIN IMMEDIATE` 后重读 OPEN 持仓和挂单，按真实卖出量扣减，保护状态、卖单进度、平仓历史与流水同事务提交。提交失败保留待重放回执，不标记本次收盘完成。买单查单结果按快照复核，避免过期写回复活已核销订单。 | 8 项通过。两个独立实例共享磁盘库，分别让买、卖先提交，累计买 10 卖 4 后均剩 6 股。保护写入、关仓、历史、流水四处中断均可回滚并重启恢复。另验证延迟卖出失败保留首批进度、旧查单不能复活买单，无唯一键冲突。 |
+| P1-04 | 持仓末尾增加 `trail_date`，旧库在写锁内幂等补列，默认空串。随止损、峰值和补录状态提交，同一批次日期不倒退。策略和执行器拦截早于保护状态来源日的行情。 | 3 项通过。公开 `run_post_close()` 分别覆盖移损和只更新峰值。08-12 持仓已写入峰值 140、止损 119，双日期键被中断并保持 08-10。重启回退 08-11 后，移损与保护性卖出均为零。另验证旧库两次初始化、单调更新及重新开仓重置。 |
+
+### 本轮修改文件
+
+| 文件 | 修改内容 |
+| --- | --- |
+| `bot/core/models.py` | 兼容追加保护状态来源日。 |
+| `bot/core/strategy_us_v3b.py` | 引擎 A 移损前检查持仓来源日。 |
+| `bot/storage/state_db.py` | 共享表迁移、事务内读取与合并、回执重放、买卖入账及同批次保护传递。 |
+| `bot/runner.py` | 开盘、晚到、收盘及买卖对账接入事务方法。 |
+| `bot/tests/test_a1_us_150_trail_cap.py` | 新增 24 项，入场日池内外完整对象比较补充 `trail_date` 预期。 |
+| `docs/dev_loop/20261222_a1_us_150_prod/02_HANDOFF.md` | 追加本轮记录，保留前两轮原文。 |
+
+### 验证范围与遗留边界
+
+- 测试使用离线委托、临时磁盘 SQLite、两实例交错及触发器中断。恢复以本地已保存回执或可查证的交易所挂单为前提，未模拟交易所成交到回执首次落盘之间的主机断电，也未连接生产环境。
+- R2 未采纳 P2-01 累计均价差额和 P3-01 长期历史样本扩展。P2-02 新开仓领先基准日按裁决禁改。未修改加密策略与执行逻辑、初始止损、仓位、15 秒守护规则、Pine、真实配置或备份，未推送、打标签或部署。
+- 两份 R2 文档和两个会话文件在开始时已存在且未跟踪，本轮未改动。
+
+### 开发预跑
+
+工作树根目录使用主工作区 Python 3.12.10。首次预跑两处完整对象比较仅差新增日期字段，已补齐预期。首组新增用例曾从 `runner` 引用不存在的 `OrderPlan`，改从 `bot.core.models` 导入后通过。以下为预跑命令与 pytest 摘要，筛选运行用于定位缺陷。
+
+```powershell
+$py = '..\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe'
+```
+
+```text
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py bot/tests/test_pre_live_batch1_us.py bot/tests/test_write_api_hardening.py -v -rs
+======================= 2 failed, 207 passed in 28.37s ========================
+
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -v -rs -k 'crash_at_market_open or remaining_buy_guard or rolls_back_and_replays'
+================= 6 failed, 10 passed, 73 deselected in 6.55s =================
+
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -v -rs -k 'crash_at_market_open or remaining_buy_guard or rolls_back_and_replays'
+====================== 16 passed, 73 deselected in 7.28s ======================
+
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -v -rs -k 'two_instances_interleaved or matching_entry_batch or public_close_interrupt or trail_date_migration'
+====================== 6 passed, 89 deselected in 2.28s =======================
+```
+
+另对双实例交错、延迟卖单回滚、过期查单及公开收盘中断连续复跑三次。
+
+```powershell
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -v -rs -k 'two_instances_interleaved or delayed_sell_commit_failure or stale_buy_poll or public_close_interrupt'
+```
+
+```text
+====================== 6 passed, 91 deselected in 3.02s =======================
+====================== 6 passed, 91 deselected in 2.99s =======================
+====================== 6 passed, 91 deselected in 2.94s =======================
+```
+
+### 最终验收
+
+从工作树根目录复跑，以下三次 pytest 均返回 0，零失败、零跳过。全量包括原有 547 项及本轮新增的 24 项。
+
+```powershell
+$py = '..\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe'
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -v -rs
+& $py -m pytest bot/tests/test_v3b_parity.py bot/tests/test_v4_parity.py -v -rs
+& $py -m pytest bot/tests -v -rs
+```
+
+```text
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -v -rs
+collecting ... collected 97 items
+============================= 97 passed in 24.42s =============================
+
+& $py -m pytest bot/tests/test_v3b_parity.py bot/tests/test_v4_parity.py -v -rs
+collecting ... collected 3 items
+============================== 3 passed in 2.10s ==============================
+
+& $py -m pytest bot/tests -v -rs
+collecting ... collected 571 items
+======================= 571 passed in 143.73s (0:02:23) =======================
+```
+
+### Git 验收
+
+以下命令均返回 0，两条空白检查标准输出为空。相对 main 的差异含前两轮提交，相对 HEAD 的差异为本轮 6 个文件。
+
+```text
+git diff --check main
+
+git diff --name-status main
+M	bot/config/settings.example.yaml
+M	bot/core/models.py
+M	bot/core/strategy_us_v3b.py
+M	bot/runner.py
+M	bot/storage/state_db.py
+A	bot/tests/test_a1_us_150_trail_cap.py
+M	bot/tests/test_audit_round6_live_hardening.py
+A	docs/dev_loop/20261222_a1_us_150_prod/02_HANDOFF.md
+A	docs/dev_loop/20261222_a1_us_150_prod/03_AUDIT_GLOBAL_R1.md
+A	docs/dev_loop/20261222_a1_us_150_prod/03_AUDIT_P1_R1.md
+A	docs/dev_loop/20261222_a1_us_150_prod/03_GLOBAL_REVIEW_ELDER.md
+M	"pine/SOP_US_v4_\345\270\201\345\256\21124H\345\205\250\350\207\252\345\212\250\347\211\210.pine"
+
+git status --short --untracked-files=all
+ M bot/core/models.py
+ M bot/core/strategy_us_v3b.py
+ M bot/runner.py
+ M bot/storage/state_db.py
+ M bot/tests/test_a1_us_150_trail_cap.py
+ M docs/dev_loop/20261222_a1_us_150_prod/02_HANDOFF.md
+?? docs/dev_loop/20261222_a1_us_150_prod/03_AUDIT_GLOBAL_R2.md
+?? docs/dev_loop/20261222_a1_us_150_prod/03_GLOBAL_REVIEW_ELDER_R2.md
+?? docs/dev_loop/20261222_a1_us_150_prod/codex_elder_session.json
+?? docs/dev_loop/20261222_a1_us_150_prod/codex_session.json
+
+git diff --check main..HEAD
+
+git diff --name-status HEAD
+M	bot/core/models.py
+M	bot/core/strategy_us_v3b.py
+M	bot/runner.py
+M	bot/storage/state_db.py
+M	bot/tests/test_a1_us_150_trail_cap.py
+M	docs/dev_loop/20261222_a1_us_150_prod/02_HANDOFF.md
+```
+
+除 `git diff --check main..HEAD` 外，其余命令均提示用户级忽略文件读取权限不足，其中状态命令提示两次。未改动 Git 配置或权限。
+
+```text
+warning: unable to access 'C:\Users\AKK/.config/git/ignore': Permission denied
+```

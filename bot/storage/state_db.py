@@ -6,9 +6,10 @@ import json
 import math
 import sqlite3
 import threading
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from bot.core.models import PositionRecord, SignalCandidate
 from bot.core.strategy_us_v3b import _sanitize_positive_float
@@ -154,6 +155,7 @@ class StateDB:
                     tp_price REAL,
                     peak_fav REAL NOT NULL,
                     entry_atr REAL NOT NULL DEFAULT 0.0,
+                    trail_date TEXT NOT NULL DEFAULT '',
                     sl_order_id TEXT NOT NULL DEFAULT '',
                     tp_order_id TEXT NOT NULL DEFAULT '',
                     entry_date TEXT NOT NULL,
@@ -295,6 +297,8 @@ class StateDB:
                 cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({tbl})").fetchall()}
                 if "direction" not in cols:
                     conn.execute(f"ALTER TABLE {tbl} ADD COLUMN direction INTEGER NOT NULL DEFAULT 1")
+                if tbl == "positions" and "trail_date" not in cols:
+                    conn.execute("ALTER TABLE positions ADD COLUMN trail_date TEXT NOT NULL DEFAULT ''")
                 if tbl == "positions" and "entry_atr" not in cols:
                     try:
                         conn.execute("ALTER TABLE positions ADD COLUMN entry_atr REAL NOT NULL DEFAULT 0.0")
@@ -1212,30 +1216,32 @@ class StateDB:
     def get_open_positions(self) -> Dict[str, PositionRecord]:
         with self._connect() as conn:
             rows = conn.execute("SELECT * FROM positions WHERE status = 'OPEN'").fetchall()
-        res: Dict[str, PositionRecord] = {}
-        for r in rows:
-            res[r["symbol"]] = PositionRecord(
-                symbol=r["symbol"],
-                cn_name=r["cn_name"],
-                engine=r["engine"],
-                qty=float(r["qty"]),
-                entry_price=float(r["entry_price"]),
-                initial_sl=float(r["initial_sl"]),
-                cur_sl=float(r["cur_sl"]),
-                tp_price=float(r["tp_price"]) if r["tp_price"] is not None else None,
-                peak_fav=float(r["peak_fav"]),
-                entry_atr=_sanitize_positive_float(r["entry_atr"]),
-                sl_order_id=r["sl_order_id"],
-                tp_order_id=r["tp_order_id"],
-                entry_date=r["entry_date"],
-                hold_days=int(r["hold_days"]),
-                pending_exit=bool(r["pending_exit"]),
-                pending_exit_reason=r["pending_exit_reason"],
-                status=r["status"],
-                direction=int(r["direction"]) if "direction" in r.keys() else 1,
-                created_at=str(r["created_at"]) if ("created_at" in r.keys() and r["created_at"]) else "",
-            )
-        return res
+        return {r["symbol"]: self._position_from_row(r) for r in rows}
+
+    @staticmethod
+    def _position_from_row(r: sqlite3.Row) -> PositionRecord:
+        return PositionRecord(
+            symbol=r["symbol"],
+            cn_name=r["cn_name"],
+            engine=r["engine"],
+            qty=float(r["qty"]),
+            entry_price=float(r["entry_price"]),
+            initial_sl=float(r["initial_sl"]),
+            cur_sl=float(r["cur_sl"]),
+            tp_price=float(r["tp_price"]) if r["tp_price"] is not None else None,
+            peak_fav=float(r["peak_fav"]),
+            entry_atr=_sanitize_positive_float(r["entry_atr"]),
+            trail_date=r["trail_date"],
+            sl_order_id=r["sl_order_id"],
+            tp_order_id=r["tp_order_id"],
+            entry_date=r["entry_date"],
+            hold_days=int(r["hold_days"]),
+            pending_exit=bool(r["pending_exit"]),
+            pending_exit_reason=r["pending_exit_reason"],
+            status=r["status"],
+            direction=int(r["direction"]) if "direction" in r.keys() else 1,
+            created_at=str(r["created_at"]) if ("created_at" in r.keys() and r["created_at"]) else "",
+        )
 
     def upsert_position(self, pos: PositionRecord, allow_reopen: bool = False) -> bool:
         """写入或更新持仓；默认严格单调（禁止旧对象覆写复活已 CLOSED 仓位），仅新开仓/孤儿接管可传 allow_reopen=True。"""
@@ -1251,8 +1257,8 @@ class StateDB:
             INSERT INTO positions(
                 symbol, cn_name, engine, qty, entry_price, initial_sl, cur_sl, tp_price,
                 peak_fav, sl_order_id, tp_order_id, entry_date, hold_days,
-                pending_exit, pending_exit_reason, status, direction, created_at, updated_at, entry_atr
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                pending_exit, pending_exit_reason, status, direction, created_at, updated_at, entry_atr, trail_date
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(symbol) DO UPDATE SET
                 cn_name=excluded.cn_name, engine=excluded.engine, qty=excluded.qty,
                 entry_price=excluded.entry_price, initial_sl=excluded.initial_sl,
@@ -1261,6 +1267,8 @@ class StateDB:
                 entry_date=excluded.entry_date, hold_days=excluded.hold_days,
                 pending_exit=excluded.pending_exit, pending_exit_reason=excluded.pending_exit_reason,
                 entry_atr=excluded.entry_atr,
+                trail_date=CASE WHEN positions.status='OPEN' AND positions.entry_date=excluded.entry_date
+                    THEN MAX(positions.trail_date, excluded.trail_date) ELSE excluded.trail_date END,
                 status=excluded.status, direction=excluded.direction, updated_at=excluded.updated_at{where_clause}
             """,
             (
@@ -1269,7 +1277,7 @@ class StateDB:
                 pos.sl_order_id, pos.tp_order_id, pos.entry_date, pos.hold_days,
                 1 if pos.pending_exit else 0, pos.pending_exit_reason,
                 pos.status, 1 if getattr(pos, "direction", 1) >= 0 else -1, now, now,
-                _sanitize_positive_float(pos.entry_atr),
+                _sanitize_positive_float(pos.entry_atr), pos.trail_date,
             ),
         )
         return cur.rowcount > 0
@@ -1287,7 +1295,7 @@ class StateDB:
                 UPDATE positions SET
                     cn_name=?, engine=?, qty=?, entry_price=?, initial_sl=?, cur_sl=?, tp_price=?,
                     peak_fav=?, sl_order_id=?, tp_order_id=?, entry_date=?, hold_days=?,
-                    pending_exit=?, pending_exit_reason=?, direction=?, entry_atr=?, updated_at=?
+                    pending_exit=?, pending_exit_reason=?, direction=?, entry_atr=?, trail_date=MAX(trail_date, ?), updated_at=?
                 WHERE symbol=? AND status='OPEN'
                 """,
                 (
@@ -1296,10 +1304,114 @@ class StateDB:
                     pos.sl_order_id, pos.tp_order_id, pos.entry_date, pos.hold_days,
                     1 if pos.pending_exit else 0, pos.pending_exit_reason,
                     1 if getattr(pos, "direction", 1) >= 0 else -1,
-                    _sanitize_positive_float(pos.entry_atr), now, pos.symbol,
+                    _sanitize_positive_float(pos.entry_atr), pos.trail_date, now, pos.symbol,
                 ),
             )
             return cur.rowcount > 0
+
+    @staticmethod
+    def _orders_in_tx(conn: sqlite3.Connection, key: str) -> Dict[str, Dict]:
+        row = conn.execute("SELECT value FROM bot_state WHERE key=?", (key,)).fetchone()
+        return json.loads(row["value"] or "{}") if row else {}
+
+    @staticmethod
+    def _save_orders_in_tx(conn: sqlite3.Connection, key: str, orders: Dict[str, Dict]) -> None:
+        conn.execute(
+            "INSERT INTO bot_state(key, value, updated_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+            (key, json.dumps(orders, ensure_ascii=False) if orders else "", _utc_now()),
+        )
+
+    def patch_pending_buy(
+        self, key: str, changes: Optional[Dict], *, expected: Optional[Dict] = None, create: bool = False,
+    ) -> bool:
+        """锁内只改目标买单，过期查单结果不得恢复已核销的记录或覆盖保护状态。"""
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            orders = self._orders_in_tx(conn, "pending_buy_orders_json")
+            old = orders.get(key)
+            if (old is None and not create) or (expected is not None and old != expected):
+                return False
+            if changes is None:
+                del orders[key]
+            else:
+                item = {**(old or {}), **changes}
+                item.setdefault("recorded_filled_qty", 0.0)
+                item.setdefault("created_ms", int(datetime.now(timezone.utc).timestamp() * 1000))
+                orders[key] = item
+            self._save_orders_in_tx(conn, "pending_buy_orders_json", orders)
+            return True
+
+    def _merge_buy_in_tx(self, conn: sqlite3.Connection, pos: PositionRecord) -> None:
+        row = conn.execute("SELECT * FROM positions WHERE symbol=? AND status='OPEN'", (pos.symbol,)).fetchone()
+        if row and row["qty"] > 0:
+            current = self._position_from_row(row)
+            total = current.qty + pos.qty
+            current.entry_price = (current.qty * current.entry_price + pos.qty * pos.entry_price) / total
+            current.qty = total
+            current.peak_fav = max(current.peak_fav, pos.entry_price)
+            if current.engine == pos.engine == "A":
+                current.entry_atr = current.entry_atr or _sanitize_positive_float(pos.entry_atr)
+                if current.entry_date == pos.entry_date:
+                    current.cur_sl = max(current.cur_sl, pos.cur_sl)
+                    current.peak_fav = max(current.peak_fav, pos.peak_fav)
+                    current.trail_date = max(current.trail_date, pos.trail_date)
+            pos = current
+        self._write_position(conn, pos, allow_reopen=True)
+
+    def apply_initial_buy_fill_atomic(
+        self, pos: PositionRecord, pending_key: str, tier_filled: float, order_ref: str,
+        expected_px: float, fee: float, note: str, remaining: float, sell_progress: Optional[float] = None,
+    ) -> None:
+        """先保存可重放的成交回执。实际入账和删除回执在同一事务内完成。"""
+        idem = f"US_INITIAL:{pos.symbol}:{pos.entry_date}:{pending_key or order_ref}"
+        receipt = dict(pos=vars(pos), pending_key=pending_key, tier_filled=tier_filled, expected_px=expected_px,
+                       fee=fee, note=note, remaining=remaining, sell_progress=sell_progress)
+        self.set_state(idem, json.dumps(receipt, ensure_ascii=False))
+        self._commit_initial_buy(idem)
+
+    def recover_initial_buys(self) -> None:
+        with self._connect() as conn:
+            keys = conn.execute("SELECT key FROM bot_state WHERE key GLOB 'US_INITIAL:*'").fetchall()
+        for row in keys:
+            self._commit_initial_buy(row["key"])
+
+    def _commit_initial_buy(self, idem: str) -> None:
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT value FROM bot_state WHERE key=?", (idem,)).fetchone()
+            if not row:
+                return
+            rec = json.loads(row["value"])
+            conn.execute("DELETE FROM bot_state WHERE key=?", (idem,))
+            if conn.execute("SELECT 1 FROM execution_fills WHERE idempotency_key=?", (idem,)).fetchone():
+                return
+            pos = PositionRecord(**rec["pos"])
+            qty, px = pos.qty, pos.entry_price
+            key = rec["pending_key"]
+            orders = self._orders_in_tx(conn, "pending_buy_orders_json") if key else {}
+            if key and key not in orders:
+                # 另一实例已按终态累计量核销该买单，不能再叠加首批数量。
+                return
+            if rec["remaining"] > 0:
+                pos.qty = rec["remaining"]
+                self._merge_buy_in_tx(conn, pos)
+            if key:
+                orders[key]["recorded_filled_qty"] = rec["tier_filled"]
+                self._save_orders_in_tx(conn, "pending_buy_orders_json", orders)
+            if rec["sell_progress"] is not None:
+                sells = self._orders_in_tx(conn, "pending_sell_orders_json")
+                sells[pos.symbol]["recorded_filled_qty"] = rec["sell_progress"]
+                self._save_orders_in_tx(conn, "pending_sell_orders_json", sells)
+            slip = calc_adverse_slippage_bps("OPEN", rec["expected_px"], px, direction=1)
+            conn.execute(
+                """INSERT INTO execution_fills(
+                    ts, trade_date, symbol, engine, side, expected_price, filled_price,
+                    slippage_bps, qty, notional_usdt, fee_usdt, note, idempotency_key, direction, category
+                ) VALUES (?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, ?, ?, ?, 1, 'ENTRY')""",
+                (_utc_now(), pos.entry_date, pos.symbol, pos.engine, rec["expected_px"], px,
+                 slip, qty, px * qty, rec["fee"], rec["note"], idem),
+            )
 
     def apply_pending_buy_fill_atomic(
         self, key: str, expected_order: Dict[str, Any], cumulative_qty: float,
@@ -1308,8 +1420,7 @@ class StateDB:
         """终态买单补录。写锁内复核挂单快照，持仓、终态清理和成交流水同生效。"""
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            row = conn.execute("SELECT value FROM bot_state WHERE key='pending_buy_orders_json'").fetchone()
-            orders = json.loads(row["value"] or "{}") if row else {}
+            orders = self._orders_in_tx(conn, "pending_buy_orders_json")
             rec = orders.get(key)
             if rec is None or rec != expected_order:
                 return False
@@ -1322,39 +1433,21 @@ class StateDB:
             oid = str(rec["order_id"]).strip()
             idem = f"US_BUY:{sym}:{oid}:{cumulative_qty}"
             now = _utc_now()
-            existing = conn.execute(
-                "SELECT qty, entry_price, engine, entry_atr FROM positions WHERE symbol=? AND status='OPEN'",
-                (sym,),
-            ).fetchone()
             entry_atr = _sanitize_positive_float(rec.get("entry_atr")) if eng == "A" else 0.0
-            if existing and existing["qty"] > 0:
-                total = existing["qty"] + qty
-                avg = (existing["qty"] * existing["entry_price"] + qty * fill_price) / total
-                atr = _sanitize_positive_float(existing["entry_atr"])
-                if not atr and existing["engine"] == "A":
-                    atr = entry_atr
-                conn.execute(
-                    """UPDATE positions SET qty=?, entry_price=?, peak_fav=MAX(peak_fav, ?),
-                       entry_atr=?, updated_at=? WHERE symbol=? AND status='OPEN'""",
-                    (total, avg, fill_price, atr, now, sym),
-                )
-            else:
-                initial_sl = float(rec.get("initial_sl") or 0.0)
-                pos = PositionRecord(
-                    symbol=sym, cn_name=rec.get("cn_name") or fallback_name, engine=eng,
-                    qty=qty, entry_price=fill_price, initial_sl=initial_sl,
-                    cur_sl=max(initial_sl, _sanitize_positive_float(rec.get("trail_sl"))),
-                    tp_price=None, peak_fav=max(fill_price, _sanitize_positive_float(rec.get("trail_peak"))),
-                    sl_order_id="MACRO_SHIELD" if eng == "CORE" else "CLIENT_GUARD",
-                    tp_order_id="", entry_date=rec.get("exec_date") or trade_date, entry_atr=entry_atr,
-                )
-                self._write_position(conn, pos, allow_reopen=True)
+            initial_sl = float(rec.get("initial_sl") or 0.0)
+            pos = PositionRecord(
+                symbol=sym, cn_name=rec.get("cn_name") or fallback_name, engine=eng,
+                qty=qty, entry_price=fill_price, initial_sl=initial_sl,
+                cur_sl=max(initial_sl, _sanitize_positive_float(rec.get("trail_sl"))),
+                tp_price=None, peak_fav=max(fill_price, _sanitize_positive_float(rec.get("trail_peak"))),
+                sl_order_id="MACRO_SHIELD" if eng == "CORE" else "CLIENT_GUARD",
+                tp_order_id="", entry_date=rec.get("exec_date") or trade_date, entry_atr=entry_atr,
+                trail_date=str(rec.get("trail_date") or ""),
+            )
+            self._merge_buy_in_tx(conn, pos)
 
             del orders[key]
-            conn.execute(
-                "UPDATE bot_state SET value=?, updated_at=? WHERE key='pending_buy_orders_json'",
-                (json.dumps(orders, ensure_ascii=False) if orders else "", now),
-            )
+            self._save_orders_in_tx(conn, "pending_buy_orders_json", orders)
             expected_px = float(rec.get("limit_price") or fill_price)
             slip = calc_adverse_slippage_bps("OPEN", expected_px, fill_price, direction=1)
             # 不能使用 INSERT OR IGNORE，流水冲突或写入失败必须回滚前两步。
@@ -1463,6 +1556,92 @@ class StateDB:
             )
         return net_r
 
+    def stage_trail_sell(self, rec: Dict[str, Any]) -> None:
+        """先记下交易所回执。若后续本地事务失败，看门狗据此补账，不重复下单。"""
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            orders = self._orders_in_tx(conn, "pending_sell_orders_json")
+            if rec["symbol"] in orders:
+                raise RuntimeError("同标的已有未决卖单")
+            orders[rec["symbol"]] = rec
+            self._save_orders_in_tx(conn, "pending_sell_orders_json", orders)
+
+    def _protect_pending_buys(self, conn: sqlite3.Connection, pos: PositionRecord) -> None:
+        orders = self._orders_in_tx(conn, "pending_buy_orders_json")
+        changed = False
+        for rec in orders.values():
+            if (rec.get("symbol") != pos.symbol or rec.get("engine") != "A"
+                    or rec.get("exec_date") != pos.entry_date):
+                continue
+            rec["trail_sl"] = max(_sanitize_positive_float(rec.get("trail_sl")), pos.cur_sl)
+            rec["trail_peak"] = max(_sanitize_positive_float(rec.get("trail_peak")), pos.peak_fav)
+            rec["trail_date"] = max(str(rec.get("trail_date") or ""), pos.trail_date)
+            rec["entry_atr"] = pos.entry_atr or _sanitize_positive_float(rec.get("entry_atr"))
+            changed = True
+        if changed:
+            self._save_orders_in_tx(conn, "pending_buy_orders_json", orders)
+
+    def apply_us_trail_atomic(
+        self, symbol: str, entry_date: str, trail_date: str, peak: float, sl: float = 0.0,
+        sl_order_id: Optional[str] = None, *, sell: Optional[Dict] = None,
+        filled: float = 0.0, price: float = 0.0, trade_date: str = "",
+        estimate_fee: Optional[Callable[[float], float]] = None,
+    ) -> bool:
+        """以写锁内的实仓为准，同步保护线、同批次买单、卖单进度及平仓账本。"""
+        with self._lock, self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT * FROM positions WHERE symbol=? AND status='OPEN'", (symbol,)).fetchone()
+            if not row or row["engine"] != "A" or row["entry_date"] != entry_date:
+                return False
+            pos = self._position_from_row(row)
+            if sell is None and trail_date < pos.trail_date:
+                return False
+            pos.cur_sl = max(pos.cur_sl, sl)
+            pos.peak_fav = max(pos.peak_fav, peak)
+            pos.trail_date = max(pos.trail_date, trail_date)
+            if sl_order_id is not None:
+                pos.sl_order_id = sl_order_id
+            pending = False
+            receipt = {}
+            if sell is not None:
+                sells = self._orders_in_tx(conn, "pending_sell_orders_json")
+                if sells.get(symbol) != sell:
+                    return False
+                receipt = sell.get("receipt", {})
+                pending = receipt.get("pending", False)
+                if pending:
+                    sells[symbol].pop("receipt")
+                    sells[symbol]["recorded_filled_qty"] = receipt["last_filled"]
+                else:
+                    del sells[symbol]
+                self._save_orders_in_tx(conn, "pending_sell_orders_json", sells)
+
+            conn.execute(
+                "UPDATE positions SET cur_sl=?, peak_fav=?, trail_date=?, sl_order_id=?, updated_at=? "
+                "WHERE symbol=? AND status='OPEN'",
+                (pos.cur_sl, pos.peak_fav, pos.trail_date, pos.sl_order_id, _utc_now(), symbol),
+            )
+            self._protect_pending_buys(conn, pos)
+            if filled > 0:
+                if not sell or not estimate_fee or filled > pos.qty + 1e-8 or not _sanitize_positive_float(price):
+                    raise ValueError("移损卖出回执与最新持仓不匹配")
+                remaining = max(0.0, pos.qty - filled)
+                closed = remaining <= 1e-8 or (not pending and (
+                    remaining < sell["min_qty"] or remaining * price < sell["min_notional"]
+                ))
+                fee = estimate_fee(price * filled)
+                phase = "first" if receipt else "final"
+                applied, _ = self.apply_close_position_atomic(
+                    pos, trade_date, price, filled, estimate_fee(pos.entry_price * filled) + fee,
+                    0.0, "收盘追踪止损击穿平仓" if receipt else "未决卖单终态增量成交",
+                    closed, remaining, fill_side="SL_CLOSE", expected_price=sl,
+                    fill_fee_usdt=fee, idempotency_key=f"US_TRAIL:{symbol}:{sell['fill_id']}:{phase}",
+                    fill_category="SL", _conn=conn,
+                )
+                if not applied:
+                    raise RuntimeError("移损卖出未入账")
+            return True
+
     def apply_close_position_atomic(
         self,
         pos: PositionRecord,
@@ -1481,6 +1660,7 @@ class StateDB:
         idempotency_key: Optional[str] = None,
         fill_category: str = "",
         pending_sell_orders_json: Optional[str] = None,
+        _conn: Optional[sqlite3.Connection] = None,
     ) -> Tuple[bool, float]:
         """在单个 BEGIN IMMEDIATE 事务内原子完成持仓扣减/关仓、历史盈亏落库与滑点记录（防撕裂与幂等防重）。"""
         qty = float(filled_qty)
@@ -1504,18 +1684,15 @@ class StateDB:
         f_fee = float(fill_fee_usdt) if fill_fee_usdt is not None else float(fee_usdt)
 
         with self._lock:
-            conn = sqlite3.connect(str(self.db_path), timeout=15.0, isolation_level=None)
-            conn.row_factory = sqlite3.Row
-            try:
-                conn.execute("PRAGMA journal_mode=WAL;")
-                conn.execute("BEGIN IMMEDIATE;")
+            with (self._connect() if _conn is None else nullcontext(_conn)) as conn:
+                if _conn is None:
+                    conn.execute("BEGIN IMMEDIATE")
                 if idempotency_key:
                     dup = conn.execute(
                         "SELECT 1 FROM trade_history WHERE idempotency_key = ? LIMIT 1",
                         (idempotency_key,),
                     ).fetchone()
                     if dup is not None:
-                        conn.execute("COMMIT;")
                         return False, 0.0
                 if is_fully_closed:
                     cur = conn.execute(
@@ -1529,7 +1706,7 @@ class StateDB:
                         UPDATE positions SET
                             cn_name=?, engine=?, qty=?, entry_price=?, initial_sl=?, cur_sl=?, tp_price=?,
                             peak_fav=?, sl_order_id=?, tp_order_id=?, entry_date=?, hold_days=?,
-                            pending_exit=?, pending_exit_reason=?, direction=?, updated_at=?
+                            pending_exit=?, pending_exit_reason=?, direction=?, trail_date=MAX(trail_date, ?), updated_at=?
                         WHERE symbol=? AND status='OPEN'
                         """,
                         (
@@ -1537,13 +1714,12 @@ class StateDB:
                             pos.initial_sl, pos.cur_sl, pos.tp_price, pos.peak_fav,
                             pos.sl_order_id, pos.tp_order_id, pos.entry_date, pos.hold_days,
                             1 if pos.pending_exit else 0, pos.pending_exit_reason,
-                            direction, now_iso, pos.symbol,
+                            direction, pos.trail_date, now_iso, pos.symbol,
                         ),
                     )
                 if cur.rowcount == 0:
-                    conn.execute("COMMIT;")
                     return False, 0.0
-                conn.execute(
+                trade = conn.execute(
                     """
                     INSERT OR IGNORE INTO trade_history(
                         symbol, cn_name, engine, entry_date, exit_date, entry_price, exit_price,
@@ -1557,8 +1733,10 @@ class StateDB:
                         gross, fee_usdt, funding_usdt, net, net_r, exit_reason, direction, now_iso, idempotency_key,
                     ),
                 )
+                if _conn is not None and not trade.rowcount:
+                    raise RuntimeError("保护性卖出历史未写入")
                 if record_fill:
-                    conn.execute(
+                    fill = conn.execute(
                         """
                         INSERT OR IGNORE INTO execution_fills(
                             ts, trade_date, symbol, engine, side, expected_price, filled_price,
@@ -1570,6 +1748,8 @@ class StateDB:
                             slip_bps, qty, notional, f_fee, exit_reason, idempotency_key, direction, cat_u,
                         ),
                     )
+                    if _conn is not None and not fill.rowcount:
+                        raise RuntimeError("保护性卖出流水未写入")
                 if pending_sell_orders_json is not None:
                     # 在同一事务中推进未决卖单进度，防止重启后再次扣减同一笔成交。
                     conn.execute(
@@ -1577,16 +1757,7 @@ class StateDB:
                         "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
                         (pending_sell_orders_json, now_iso),
                     )
-                conn.execute("COMMIT;")
                 return True, net_r
-            except Exception:
-                try:
-                    conn.execute("ROLLBACK;")
-                except Exception:
-                    pass
-                raise
-            finally:
-                conn.close()
 
     def record_equity_snapshot(
         self,

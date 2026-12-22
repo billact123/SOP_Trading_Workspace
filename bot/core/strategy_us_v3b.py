@@ -161,6 +161,9 @@ class StrategyUsV3B(BaseStrategy):
         if pos.entry_date and sig_date < pos.entry_date:
             result.diagnostics[symbol] = f"基准日 {sig_date} 早于入场日，跳过移损"
             return
+        if pos.trail_date and sig_date < pos.trail_date:
+            result.diagnostics[symbol] = f"基准日 {sig_date} 早于持仓保护状态日期 {pos.trail_date}，跳过移损"
+            return
         bars = [bar for bar in bars if bar.date_str <= sig_date]
         if any(prev.date_str >= cur.date_str for prev, cur in zip(bars, bars[1:])):
             result.diagnostics[symbol] = "日线日期非严格递增，跳过移损"
