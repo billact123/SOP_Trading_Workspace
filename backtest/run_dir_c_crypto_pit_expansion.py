@@ -107,6 +107,17 @@ def coin(sym, bars, btc):
     # 只复用原始 4H 指标。所有日线派生字段完全替换，缺日不填充。
     days, amount = complete(bars)
     cd = cr.CleanCoinData(sym, [b for b in bars if valid(b)], btc)
+    # 当柱开盘只看报价和此前已确认的停牌状态。零量从下一柱起冻结，
+    # 恢复柱收盘确认有效后才重新接受开盘委托。
+    cd.opens = {}
+    suspended = False
+    for b in bars:
+        if not suspended and b.open_ms % H4 == 0 and math.isfinite(b.open) and b.open > 0:
+            cd.opens[b.open_ms] = b.open
+        if b.open_ms in cd.idx4h:
+            suspended = False
+        elif b.volume == 0 and b.close_ms < b.open_ms + H4:
+            suspended = True
     cd.b1d = days
     cd.keys = [b.open_ms for b in days]
     close = [b.close for b in days]
@@ -179,12 +190,12 @@ def load_market(oos=False, end=None, root=PIT, truncated=False):
             events[s] = funding_events(ts, rates, stop)
         else:
             events[s] = {t: [.0001] for t in range(first + H4, stop, 2 * H4)}
-        raw[s] = [b for b in bars if b.close_ms < stop]
+        raw[s] = [b for b in bars if b.open_ms < stop]
         info[s] = dict(zero_total=sum(b.volume == 0 for b in bars),
                        zero_used=sum(b.volume == 0 for b in raw[s]),
                        events=sum(map(len, events[s].values())))
     btc = complete(raw["BTCUSDT"])[0]
-    coins = {s: coin(s, bars, btc) for s, bars in raw.items() if any(map(valid, bars))}
+    coins = {s: coin(s, bars, btc) for s, bars in raw.items() if bars}
     for s, cd in coins.items():
         info[s]["days"] = len(cd.keys)
         if not oos and any(not any(t + j * H4 in events[s] for j in range(6))
@@ -232,9 +243,15 @@ def admit(book, log, o, price, t, i, cash, cfg, plan, mult):
         d.fill(book, log, o, price, amount, risk, cash, t, i, d.BASE, amount * cfg.fee_side)
 
 
-def stop(p, x, b):
-    if p.d * (b.open - x.cur_sl) <= 0:
-        return b.open, "SL_GAP"
+def stop(p, x, opening, b, native):
+    if opening is not None:
+        if p.d * (opening - x.cur_sl) <= 0:
+            return opening, "SL_GAP"
+        # 候选在开盘已越过止盈价时，不等待当柱高低价决定退出。
+        if not native and x.tp > 0 and p.d * (opening - x.tp) >= 0:
+            return opening, "TP"
+    if b is None:
+        return None
     if b.low <= x.cur_sl if p.d > 0 else b.high >= x.cur_sl:
         return x.cur_sl, "SL_HIT"
     if x.tp > 0 and (b.high >= x.tp if p.d > 0 else b.low <= x.tp):
@@ -256,8 +273,8 @@ def transfer(v, xs, w, v_margin, xs_margin):
     return max(-max(0., xs - xs_margin), min(total * w - xs, max(0., v - v_margin)))
 
 
-def targets(rank, bars, plan):
-    pool = [s for s in list(rank)[:plan.k] if s in bars and math.isfinite(rank[s][1])
+def targets(rank, prices, plan):
+    pool = [s for s in list(rank)[:plan.k] if s in prices and math.isfinite(rank[s][1])
             and rank[s][2] > 0]
     pool.sort(key=lambda s: (-rank[s][1], s))
     n = plan.side_n
@@ -301,9 +318,8 @@ class Cross:
             else:
                 batch.pop(s, None)
 
-    def rebalance(self, day, rank, bars, mult):
-        w = targets(rank, bars, self.plan)
-        prices = {s: b.open for s, b in bars.items()}
+    def rebalance(self, day, rank, prices, mult):
+        w = targets(rank, prices, self.plan)
         idx = day % len(self.batches)
         if not w:
             for batch in self.batches:
@@ -312,13 +328,14 @@ class Cross:
         budget = max(0., self.eq) * self.plan.gross * mult / len(self.batches)
         self.trade(self.batches[idx], {s: budget * a / prices[s] for s, a in w.items()}, prices)
 
-    def close_bar(self, bars, marks, events, t):
+    def close_bar(self, bars, marks, events, t, opens):
         worst = self.eq
         for s, q in self.holdings():
             b = bars.get(s)
-            start = b.open if b else marks[s]
-            close = b.close if b else start
-            adverse = (b.low if q > 0 else b.high) if b else start
+            # 旧仓已计开盘跳空。按调仓后数量从开盘盯回末次有效价，避免重复计价。
+            start = opens[s] if s in opens else marks[s]
+            close = b.close if b else marks[s]
+            adverse = (b.low if q > 0 else b.high) if b else close
             payment = sum(q * close * r for r in events[s].get(t, ()))
             self.funding += payment
             self.eq += q * (close - start) - payment
@@ -358,36 +375,46 @@ def replay(market, plan, *, raw=False, sl=.002, extra=0., fee=.00075, trace=Fals
                 pool = fixed
             elif ds.endswith("-01") or step == 0:
                 pool = tuple(list(market.ranks[t])[:plan.k])
-        bars = {s: cd.b4h[i] for s, cd in coins.items() if (i := cd.idx4h.get(t)) is not None}
+        if native:
+            bars = {s: cd.b4h[i] for s, cd in coins.items() if (i := cd.idx4h.get(t)) is not None}
+            opens = {s: b.open for s, b in bars.items()}
+        else:
+            opens = {s: cd.opens[t] for s, cd in coins.items() if t in cd.opens}
+            for s, price in opens.items():
+                marks.setdefault(s, price)
         mtm = cash
         for s, p in active.items():
-            if s in bars or not native:
-                opening = bars[s].open if s in bars else marks[s]
+            if s in opens or not native:
+                opening = opens[s] if s in opens else marks[s]
                 mtm += p.d * p.qty * (opening - p.entry)
         shift = 0.
         if coupled and not latched:
             for s, q in xs.holdings():
-                if s in bars:
-                    xs.eq += q * (bars[s].open - marks[s])
+                if s in opens:
+                    xs.eq += q * (opens[s] - marks[s])
             if midnight:
                 if ds.endswith("-01"):
-                    opens = {**marks, **{s: b.open for s, b in bars.items()}}
+                    valuation = {**marks, **opens}
                     shift = transfer(mtm, xs.eq, plan.w_xs,
-                                     sum(p.qty * opens[s] for s, p in active.items()) / 5,
-                                     xs.margin(opens))
+                                     sum(p.qty * valuation[s] for s, p in active.items()) / 5,
+                                     xs.margin(valuation))
                     cash -= shift
                     xs.eq += shift
                     flows += shift
                     transfers += int(shift != 0.)
-                xs.rebalance(step // 6, market.ranks[t], bars, mult)
+                xs.rebalance(step // 6, market.ranks[t], opens, mult)
         elif not coupled:
             mult = throttle(mtm, peak, cfg)
 
         for o in sorted(pending, key=lambda x: -x.score):
-            if not latched and o.sym in pool and o.sym in bars:
-                admit(active, log, o, bars[o.sym].open, t, coins[o.sym].idx4h[t],
-                      cash, cfg, plan, mult)
+            if not latched and o.sym in pool and o.sym in opens:
+                # 挂单来自上一根已确认柱，入场序号不依赖本柱能否收全。
+                idx = coins[o.sym].idx4h
+                i = idx[t] if native else idx[o.time] + 1
+                admit(active, log, o, opens[o.sym], t, i, cash, cfg, plan, mult)
         pending = []
+        if not native:
+            bars = {s: cd.b4h[i] for s, cd in coins.items() if (i := cd.idx4h.get(t)) is not None}
         worst_v = cash
         for s, p in list(active.items()):
             b = bars.get(s)
@@ -398,17 +425,15 @@ def replay(market, plan, *, raw=False, sl=.002, extra=0., fee=.00075, trace=Fals
                 funding += payment
                 extreme = (b.low if p.d > 0 else b.high) if b else marks[s]
                 worst_v += p.d * p.qty * (extreme - p.entry) - payment
-            if b is None:
-                continue
             for x in list(p.tranches):
-                hit = stop(p, x, b)
+                hit = stop(p, x, opens.get(s), b, native)
                 if hit:
-                    cash += d.settle(p, x, hit[0], b.close_ms, hit[1], cfg, log,
+                    cash += d.settle(p, x, hit[0], b.close_ms if native else t + H4 - 1, hit[1], cfg, log,
                                      market.events.get(s) if native else None)
             if not p.tranches:
                 del active[s]
         if coupled:
-            worst_x = xs.close_bar(bars, marks, market.events, t)
+            worst_x = xs.close_bar(bars, marks, market.events, t, opens)
             min_x = min(min_x, worst_x / prev_x if prev_x > 0 else 0.)
             min_total = min(min_total, (worst_x + worst_v) / prev if prev > 0 else 0.)
         for s, b in bars.items():
@@ -786,8 +811,10 @@ def report(r):
         lines.append(f"| {name} | {len(n)} | {min(n)} 至 {max(n)} | {sum(i < 12 for i in n)} |")
     ton = r["markets"]["main"]["info"]["TONUSDT"]
     lines += ["", f"TONUSDT 自 2026-06-23 12:00 UTC 起全文件有 {ton['zero_total']:,} 根零量占位柱，"
-              f"配对窗口内有 {ton['zero_used']} 根。遇到无效柱按末次有效收盘价估值，禁止开仓及常规退出，"
-              "不按未来停牌日预排除。完整日按六根足时、合法且正量的柱累计，缺日跳过。", "",
+              f"配对窗口内有 {ton['zero_used']} 根。候选开盘按正有限开盘价和此前已确认的状态撮合挂单、"
+              "处理跳空和调仓。残柱或零量柱不撤销已发生的开盘成交，收柱时按末次有效收盘价估值，"
+              "不推进指标或生成信号。确认零量后暂停开盘交易，恢复有效收柱后解除。"
+              "完整日按六根足时、合法且正量的柱累计，缺日跳过。", "",
               "### 六币主段起跑前的预热差异", "",
               "| 标的 | 扩池数据完整日 | 原生数据日数 |", "|---|---:|---:|"]
     for k, z in r["warmup"].items():

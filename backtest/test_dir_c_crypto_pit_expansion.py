@@ -65,10 +65,10 @@ def test_funding():
         c.funding_events([T, T+1], [1., 2.], T)
     x = c.Cross(C, 0.)
     x.batches[0]["A"] = 1
-    x.close_bar({"A": bar(T)}, {}, {"A": f}, T)
+    x.close_bar({"A": bar(T)}, {}, {"A": f}, T, {"A": 100.})
     assert x.funding == 900.
     x.liquidate({"A": 100})
-    x.close_bar({}, {}, {"A": f}, T+H)
+    x.close_bar({}, {}, {"A": f}, T+H, {})
     assert x.funding == 900.
 
 
@@ -79,15 +79,87 @@ def test_ton(market):
     assert market.info[s]["zero_total"] == 1056
     assert market.info[s]["zero_used"] == 975
     assert t-H in cd.idx4h and t not in cd.idx4h
+    assert t in cd.opens and t+H not in cd.opens
     assert t//DAY*DAY not in cd.keys
     assert s in market.ranks[t//DAY*DAY]
     x = c.Cross(C, .00075)
     x.batches[0][s] = 2.
-    assert x.close_bar({}, {s: 3.}, {s: {}}, t) == x.eq == 3000.
+    assert x.close_bar({}, {s: 3.}, {s: {}}, t, {}) == x.eq == 3000.
     x.rebalance(0, {}, {}, 1.)
     assert x.batches[0][s] == 2.
-    x.rebalance(0, {}, {s: bar(t+H)}, 1.)
+    x.rebalance(0, {}, {s: 100.}, 1.)
     assert not x.batches[0] and x.cost > 0.
+
+
+@pytest.fixture(scope="module")
+def spot():
+    return c.load_market(oos=True)
+
+
+@pytest.mark.parametrize("plan", [A, B, C])
+def test_oos18_pending(spot, plan):
+    r = c.replay(spot, plan, trace=True)
+    cases = [("2019-11-13", "BNBUSDT", 20.97970)]
+    if plan != C:
+        cases.append(("2018-11-14", "XLMUSDT", .26121))
+    for date, sym, price in cases:
+        t = d.ms(date)
+        cd = spot.coins[sym]
+        assert cd.opens[t] == price and t not in cd.idx4h and t not in cd.keys
+        step = spot.times.index(t)
+        assert any(o.sym == sym and o.time == t-H for o in r["_trace"][step-1][1])
+        fill, = [o for o in r["_journal"].orders if o["time"] == t and o["sym"] == sym]
+        assert fill["amount"] > 0 and fill["amount"]/fill["qty"] == pytest.approx(price)
+        assert not any(o.sym == sym for o in r["_trace"][step][1])
+
+
+def test_oos18_due_batches(spot):
+    history = c.replay(spot, C, trace=True)["_trace"]
+    for date in ("2018-11-14", "2019-03-12", "2019-05-15", "2019-08-15",
+                 "2019-11-13", "2019-11-25", "2020-04-25", "2020-06-28"):
+        t = d.ms(date)
+        step = spot.times.index(t)
+        prices = {s: cd.opens[t] for s, cd in spot.coins.items() if t in cd.opens}
+        assert prices and all(t not in cd.idx4h for cd in spot.coins.values())
+        before, after = history[step-1][-1], history[step][-1]
+        due = step // 6 % C.rebal_days
+        assert [i for i in range(C.rebal_days) if before[i] != after[i]] == [due]
+        amounts = {s: q * prices[s] for s, q in after[due]}
+        gross = sum(map(abs, amounts.values()))
+        assert len(amounts) == 6 and gross > 0
+        assert {s: v/gross for s, v in amounts.items()} == pytest.approx(
+            c.targets(spot.ranks[t], prices, C))
+
+
+def test_oos18_open_invariance(monkeypatch, spot):
+    # 从真实残柱构造足时对照，再逐项破坏收盘字段，重建索引并回放相同历史。
+    t = d.ms("2019-11-13")
+    step = spot.times.index(t)
+    raw = {s: cr.load_crypto_4h_csv(c.SPOT / f"oos18_{s}_4h.csv") for s in spot.coins}
+    prefixes = {s: [b for b in rows if b.open_ms < t] for s, rows in raw.items()}
+    original = {s: next(b for b in rows if b.open_ms == t) for s, rows in raw.items()}
+    assert all(b.close_ms == t+H//2-1 for b in original.values())
+
+    def snapshot(m):
+        prices = {s: cd.opens[t] for s, cd in m.coins.items()}
+        r = c.replay(replace(m, times=m.times[:step+1]), C, trace=True)
+        fill, = [o for o in r["_journal"].orders if o["time"] == t and o["sym"] == "BNBUSDT"]
+        batch = r["_trace"][-1][-1][step // 6 % C.rebal_days]
+        assert batch and fill["amount"]/fill["qty"] == pytest.approx(20.97970)
+        return fill, prices, c.targets(m.ranks[t], prices, C), batch
+
+    expected = snapshot(spot)
+    for change in ({}, {"high": 0.}, {"low": 0.}, {"close": math.nan}, {"volume": 0.},
+                   {"close_ms": t+DAY}):
+        def load(path):
+            s = path.name[6:-7]
+            full = replace(original[s], close_ms=t+H-1)
+            return prefixes[s] + [replace(full, **change)]
+
+        monkeypatch.setattr(cr, "load_crypto_4h_csv", load)
+        m = c.load_market(oos=True, end="2019-11-13")
+        assert all((t in cd.idx4h) == (not change) for cd in m.coins.values())
+        assert snapshot(m) == expected
 
 
 @pytest.mark.parametrize("cut", ["2023-06-30", "2024-12-31"])
@@ -156,7 +228,7 @@ def synthetic(times, symbols):
     for s in symbols:
         bars = [bar(t) for t in times]
         coins[s] = SimpleNamespace(sym=s, b4h=bars, idx4h={t: i for i, t in enumerate(times)},
-                                   atr14=[2.]*len(times))
+                                   opens={t: 100. for t in times}, atr14=[2.]*len(times))
     ranks = {t: {s: (10., i, 1.) for i, s in enumerate(symbols)} for t in times if t % DAY == 0}
     return c.Market(coins, {}, {s: {} for s in symbols}, times, ranks, {})
 
@@ -166,6 +238,28 @@ def signal(cd, i, p, *args):
         return order(cd.sym, t=cd.b4h[i].open_ms)
 
 
+@pytest.mark.parametrize("price", [90., 102.])
+def test_incomplete_position_marks(monkeypatch, price):
+    times = [T, T+H, T+2*H]
+    m = synthetic(times, ["X"])
+    monkeypatch.setattr(d, "crypto_signal", signal)
+    rows = [bar(T), bar(T+H), replace(bar(T+2*H, price), low=1., close=5.)]
+    for change in ({"volume": 0.}, {"close_ms": T+3*H-2}):
+        cd = c.coin("X", rows[:2]+[replace(rows[-1], **change)], [])
+        m.coins["X"] = cd
+        r = c.replay(m, A)
+        if price == 90.:
+            exit_row, = r["_journal"].exits
+            assert exit_row["tag"] == "SL_GAP" and exit_row["ex"] == price*(1-.002)
+        else:
+            assert not r["_journal"].exits and r["_4h_eq"][-1] == 10000.
+        x = c.Cross(C, 0.)
+        x.batches[0]["X"] = 2.
+        x.eq += 2.*(price-100.)
+        x.close_bar({}, {"X": 100.}, m.events, T+2*H, {"X": price})
+        assert x.eq == 3000.
+
+
 def test_month_rollover(monkeypatch):
     t = d.ms("2021-02-01")
     market = synthetic(list(range(t-DAY, t+DAY, H)), ["X", "Y", "Z"])
@@ -173,7 +267,9 @@ def test_month_rollover(monkeypatch):
     monkeypatch.setattr(d, "crypto_signal", lambda cd, i, p, *a:
                         signal(cd, i, p) if cd.sym == "X" or i == 5 else None)
     del market.coins["X"].idx4h[t+H]
+    del market.coins["X"].opens[t+H]
     market.coins["X"].b4h[8] = bar(t+2*H, 90.)
+    market.coins["X"].opens[t+2*H] = 90.
     r = c.replay(market, replace(A, k=2), trace=True)
     assert [x["sym"] for x in r["_journal"].orders] == ["X"]
     assert r["_trace"][5][1][0].sym == "Y"
@@ -189,12 +285,12 @@ def test_cross_extremes_and_transfer():
     assert c.transfer(6500, 3500, .3, 0, 0) == -500
     x = c.Cross(C, 0.)
     x.batches[0]["X"], x.batches[1]["X"] = 5., -5.
-    worst = x.close_bar({"X": bar(T)}, {}, {"X": {}}, T)
+    worst = x.close_bar({"X": bar(T)}, {}, {"X": {}}, T, {"X": 100.})
     assert worst == 2990. and x.eq == 3000.
     assert c.throttle(8200, 10000, d.crypto_cfg()) == .65
     assert c.throttle(7200, 10000, d.crypto_cfg()) == .35
     assert c.throttle(6000, 10000, d.crypto_cfg(raw=True)) == 1.
-    assert not c.targets({"X": (1., 1., 1.)}, {"X": bar(T)}, C)
+    assert not c.targets({"X": (1., 1., 1.)}, {"X": 100.}, C)
 
 
 def test_coupled_feedback_and_latch(monkeypatch):
