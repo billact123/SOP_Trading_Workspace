@@ -21,7 +21,7 @@ from bot.core.strategy_us_v3b import (
     _effective_trail_atr,
     _sanitize_positive_float,
 )
-from bot.exchange.binance_equity_spot import BinanceEquitySpotAdapter
+from bot.exchange.binance_equity_spot import BinanceAPIError, BinanceEquitySpotAdapter
 from bot.storage.state_db import StateDB
 from bot.tests.test_pre_live_batch1_us import OfflineBroker
 
@@ -938,3 +938,191 @@ def test_prior_tier_survives_uncommitted_buy_with_empty_last_tier(engine, termin
     assert (saved.qty, saved.entry_atr) == (4 + terminal_qty, 4)
     assert saved.entry_price == pytest.approx((400 + 102 * terminal_qty) / saved.qty)
     assert opening_fills(restarted.db) == [4 + terminal_qty]
+
+
+@pytest.mark.parametrize("total,first,last", [(0.3, 0.1, 0.2), (4.1, 3.0, 1.1)])
+def test_fractional_wallet_sell_terminal_after_restart(engine, monkeypatch, total, first, last):
+    monkeypatch.setattr("bot.exchange.binance_equity_spot.is_nyse_rth_now", lambda: False)
+    engine.db.open_new_position(position(qty=total))
+    broker = engine.broker
+    spec = replace(broker.get_contract_specs([SYM])[SYM], step_size=0.1, min_qty=0.1)
+    broker.get_contract_specs = Mock(return_value={SYM: spec})
+    broker.get_book_ticker.return_value = (98, 98.01)
+    broker.cancel_all_orders = Mock()
+    broker._get_funding_symbol_qty.side_effect = [total, total - first, 0]
+    broker._poll_order_detail.side_effect = [
+        ("CANCELED", first, 98), ("NEW", 0, 0), ("NEW", 0, 0),
+    ]
+    broker.close_position_protective = BinanceEquitySpotAdapter.close_position_protective.__get__(broker)
+    post_close(engine, [bar(i) for i in range(220)])
+    assert broker._place_equity_order.call_count == 2
+    assert not engine.db.get_open_positions()
+    rec = engine._get_pending_sell_orders()[SYM]
+    assert rec["recorded_filled_qty"] == total - first
+    assert 0 < last - rec["recorded_filled_qty"] < 1e-8
+    assert not engine._apply_trail_sell(rec, 2e-8, 98, DAY)
+    assert not engine._can_submit_new_buy()
+    restarted = make_engine(engine.db.db_path)
+    restarted.broker._poll_order_detail.return_value = ("FILLED", last, 98)
+    assert not restarted._reconcile_pending_sell_orders()
+    assert not restarted._reconcile_pending_sell_orders()
+    assert restarted._can_submit_new_buy() and restarted._try_begin_symbol_exit(SYM)
+    restarted._end_symbol_exit(SYM)
+    with restarted.db._connect() as conn:
+        for table in ("trade_history", "execution_fills"):
+            assert tuple(conn.execute(f"SELECT COUNT(*), SUM(qty) FROM {table}").fetchone()) == (1, total)
+
+
+def run_tiered_buy(engine, monkeypatch, qty):
+    save_signal(engine)
+    monkeypatch.setattr(runner, "compute_order_plan", lambda **kw: OrderPlan(
+        True, SYM, "A", qty=qty, initial_sl=92, target_notional=qty * 101,
+    ))
+    spec = replace(engine.broker.get_contract_specs([SYM])[SYM], step_size=0.1, min_qty=0.1)
+    engine.broker.get_contract_specs = Mock(return_value={SYM: spec})
+    return engine.run_market_open(exec_date_override=DAY)
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_fractional_buy_terminal_after_restart(engine, monkeypatch, legacy):
+    engine.broker._poll_order_detail.side_effect = [
+        ("PARTIALLY_FILLED", 1, 100), ("CANCELED", 1, 100),
+        ("PARTIALLY_FILLED", 0.3, 100), ("NEW", 0.3, 100),
+    ]
+    run_tiered_buy(engine, monkeypatch, 2)
+    (key, rec), = engine._get_pending_buy_orders().items()
+    assert (rec["order_id"], rec["qty"]) == ("two", 0.7)
+    if legacy:
+        engine.db.patch_pending_buy(key, {"recorded_filled_qty": 1.0 - 0.7})
+    else:
+        assert rec["recorded_filled_qty"] == 0.3
+    restarted = make_engine(engine.db.db_path)
+    restarted.broker._poll_order_detail.return_value = ("CANCELED", 0.29, 100)
+    assert restarted._reconcile_pending_buy_orders()["still_pending"]
+    assert not restarted._can_submit_new_buy()
+    restarted.broker._poll_order_detail.return_value = ("CANCELED", 0.3, 100)
+    assert restarted._reconcile_pending_buy_orders()["resolved"] == [key]
+    assert not restarted._get_pending_buy_orders() and restarted._can_submit_new_buy()
+    assert restarted.db.get_open_positions()[SYM].qty == 1.3
+    assert opening_fills(restarted.db) == [1.3]
+
+
+@pytest.mark.parametrize("last", [0, 6])
+def test_second_poll_failure_preserves_first_buy(engine, monkeypatch, last):
+    engine.broker._poll_order_detail.side_effect = [
+        ("PARTIALLY_FILLED", 4, 99), ("CANCELED", 4, 99), RuntimeError("second poll"),
+    ]
+    result = run_tiered_buy(engine, monkeypatch, 10)
+    assert "second poll" in result["skipped"][0]["reason"]
+    (key, rec), = engine._get_pending_buy_orders().items()
+    assert (rec["order_id"], rec["qty"], rec["prior_filled_qty"], rec["prior_fill_price"]) == ("two", 6, 4, 99)
+    assert "replace_key" not in rec and not opening_fills(engine.db)
+    restarted = make_engine(engine.db.db_path)
+    restarted.broker._poll_order_detail.return_value = ("FILLED" if last else "CANCELED", last, 100 if last else 0)
+    assert restarted._reconcile_pending_buy_orders()["resolved"] == [key]
+    assert not restarted._reconcile_pending_buy_orders()["resolved"]
+    assert restarted._can_submit_new_buy()
+    saved = restarted.db.get_open_positions()[SYM]
+    assert (saved.qty, saved.entry_atr, saved.cur_sl, saved.sl_order_id) == (4 + last, 4, 92, "CLIENT_GUARD")
+    assert saved.entry_price == (396 + last * 100) / saved.qty
+    assert opening_fills(restarted.db) == [4 + last]
+
+
+def test_guard_partial_close_preserves_concurrent_peak(engine):
+    engine.db.open_new_position(position(cur_sl=105))
+    selling, resume = Event(), Event()
+
+    def sell(symbol, qty, spec, slip):
+        assert qty == 10
+        selling.set()
+        assert resume.wait(10)
+        return sell_result(10, 3)
+
+    engine.broker.get_book_ticker.return_value = (98, 98.01)
+    engine.broker.close_position_protective.side_effect = sell
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        guard = pool.submit(engine.run_client_sl_guard, force_session_open=True)
+        try:
+            assert selling.wait(10)
+            post_close(engine, [bar(i) for i in range(223)])
+            assert engine.db.get_open_positions()[SYM].peak_fav == 120
+        finally:
+            resume.set()
+        assert guard.result(timeout=10)["triggered"][0]["filled_qty"] == 3
+    saved = engine.db.get_open_positions()[SYM]
+    assert (saved.qty, saved.peak_fav, saved.trail_date, saved.entry_atr, saved.cur_sl) == (
+        7, 120, "2026-08-11", 4, 105,
+    )
+    engine.broker.get_book_ticker.return_value = (110, 110.01)
+    post_close(engine, [bar(i, 110, 112, 108, 110) for i in range(224)])
+    assert engine.db.get_open_positions()[SYM].cur_sl == 106
+    engine.broker.close_position_protective.assert_called_once()
+
+
+def test_partial_close_uses_live_batch_quantity_and_protection(engine):
+    old = position()
+    live = replace(old, qty=12, cur_sl=105, peak_fav=120, trail_date=DAY, sl_order_id="live", entry_atr=5)
+    engine.db.open_new_position(live)
+    stale = replace(old, entry_date="2025-12-31")
+    assert engine.db.apply_close_position_atomic(stale, DAY, 98, 3, 0, 0, "旧批次", False, 7) == (False, 0.0)
+    assert not engine.db.get_recent_trades()
+    assert engine.db.apply_close_position_atomic(old, DAY, 98, 3, 0, 0, "同批次", False, 7)[0]
+    saved = engine.db.get_open_positions()[SYM]
+    assert (saved.qty, saved.cur_sl, saved.peak_fav, saved.trail_date, saved.sl_order_id, saved.entry_atr) == (
+        9, 105, 120, DAY, "live", 5,
+    )
+
+
+def test_tier_replacement_rollback_keeps_first_order(engine, monkeypatch):
+    engine.broker._poll_order_detail.return_value = ("CANCELED", 4, 99)
+    inject_failure(engine.db, """AFTER UPDATE ON bot_state WHEN NEW.key='pending_buy_orders_json'
+                                  AND NEW.value LIKE '%prior_filled_qty%'""")
+    result = run_tiered_buy(engine, monkeypatch, 10)
+    assert "injected" in result["skipped"][0]["reason"]
+    engine.broker._place_equity_order.assert_called_once()
+    (key, rec), = engine._get_pending_buy_orders().items()
+    assert rec["order_id"] == "one" and not opening_fills(engine.db)
+    remove_failure(engine.db)
+    restarted = make_engine(engine.db.db_path)
+    restarted.broker._poll_order_detail.return_value = ("CANCELED", 4, 99)
+    assert restarted._reconcile_pending_buy_orders()["resolved"] == [key]
+    assert restarted.db.get_open_positions()[SYM].qty == 4
+    assert opening_fills(restarted.db) == [4]
+
+
+@pytest.mark.parametrize("other", [True, False])
+def test_tier_retry_other_order_or_explicit_rejection(engine, monkeypatch, other):
+    def poll(oid, **kwargs):
+        if other:
+            engine._upsert_pending_buy_order({"symbol": "OTHER", "order_id": "other"})
+        return "CANCELED", 4, 99
+
+    engine.broker._poll_order_detail.side_effect = poll
+    engine.broker._place_equity_order.side_effect = ["one", BinanceAPIError(-1013, "明确拒绝", 400)]
+    run_tiered_buy(engine, monkeypatch, 10)
+    assert engine.broker._place_equity_order.call_count == (1 if other else 2)
+    assert list(engine._get_pending_buy_orders()) == (["other"] if other else [])
+    assert engine._can_submit_new_buy() == (not other)
+    assert engine.db.get_open_positions()[SYM].qty == 4
+    assert opening_fills(engine.db) == [4]
+
+
+@pytest.mark.parametrize("sold", [1, 4])
+def test_trail_db_tolerates_terminal_roundoff_without_new_trade(engine, sold):
+    engine.db.open_new_position(position(qty=4))
+    configure_trail_sell(engine, sold)
+    engine.broker.close_position_protective.return_value = replace(
+        engine.broker.close_position_protective.return_value, order_status="NEW",
+    )
+    post_close(engine, [bar(i) for i in range(220)])
+    rec = engine._get_pending_sell_orders()[SYM]
+    assert engine.db.apply_us_trail_atomic(
+        SYM, rec["entry_date"], rec["trail_date"], rec["trail_peak"], rec["cur_sl"],
+        sell=rec, filled=1e-8, price=98, trade_date=DAY, estimate_fee=engine._estimate_leg_fee,
+    )
+    assert not engine._get_pending_sell_orders()
+    assert len(engine.db.get_recent_trades()) == 1
+    if sold == 4:
+        assert not engine.db.get_open_positions()
+    else:
+        assert engine.db.get_open_positions()[SYM].qty == 3

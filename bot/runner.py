@@ -332,12 +332,20 @@ class SopBotEngine:
         submitted_keys = []
 
         def submitted(rec):
-            key = self._upsert_pending_buy_order({
+            order = {
                 **rec, "exec_date": exec_date, "initial_sl": initial_sl, "cn_name": cn_name,
                 "entry_atr": _sanitize_positive_float(entry_atr),
-            })
-            if key not in submitted_keys:
-                submitted_keys.append(key)
+            }
+            old_key = order.pop("replace_key", None)
+            if old_key:
+                with self._op_lock:
+                    index = submitted_keys.index(old_key)
+                    self.db.replace_pending_buy_order(old_key, order)
+                    submitted_keys[index] = order["client_order_id"]
+            else:
+                key = self._upsert_pending_buy_order(order)
+                if key not in submitted_keys:
+                    submitted_keys.append(key)
 
         def settled(cid):
             self._remove_pending_buy_order(cid)
@@ -362,12 +370,15 @@ class SopBotEngine:
         reserved = float(getattr(res, "unresolved_notional", 0.0) or round(rem * limit_px, 6))
         filled = float(res.filled_qty or 0.0)
         # 返回值是各档总成交，查单却只返回当前订单累计成交。
-        if current.get("qty"):
+        last = getattr(res, "last_order_filled_qty", None)
+        if last is not None:
+            filled = float(last)
+        elif current.get("qty"):
             filled = min(filled, max(0.0, float(current["qty"]) - rem))
         # 末档查单不含前档成交。首次入账成功时在同一事务中清除这部分差额。
         prior_qty = float(res.filled_qty or 0.0) - filled
         prior = {"prior_filled_qty": prior_qty, "prior_fill_price": res.avg_price} if (
-            engine == "A" and prior_qty > 1e-8
+            engine == "A" and prior_qty > 1e-8 and not current.get("prior_filled_qty")
         ) else {}
         key = self._upsert_pending_buy_order({
             **prior, "symbol": symbol, "engine": engine, "order_id": str(getattr(res, "order_id", "") or ""),
@@ -494,7 +505,7 @@ class SopBotEngine:
                             still_pending.append(current)
                         continue
                     if (st_u not in ("FILLED", "CANCELED", "REJECTED", "EXPIRED")
-                            or not math.isfinite(float(fq)) or float(fq) < float(rec.get("recorded_filled_qty") or 0)
+                            or not math.isfinite(float(fq)) or float(fq) < float(rec.get("recorded_filled_qty") or 0) - 1e-8
                             or (st_u == "FILLED" and not fq)):
                         status = st_u or "UNKNOWN"
                         if self.db.patch_pending_buy(key, {"status": status}, expected=rec):
@@ -504,7 +515,9 @@ class SopBotEngine:
                     delta_fq = prior_qty + float(fq) - float(rec.get("recorded_filled_qty") or 0.0)
                     if delta_fq > 1e-8:
                         fill_px = float(apx or 0.0) if apx and apx > 0 else float(rec.get("limit_price") or 0.0)
-                        if prior_qty:
+                        if prior_qty > 0 and float(fq) == 0:
+                            fill_px = rec["prior_fill_price"]
+                        elif prior_qty:
                             fill_px += (rec["prior_fill_price"] - fill_px) * prior_qty / delta_fq
                         if not math.isfinite(fill_px) or fill_px <= 0:
                             still_pending.append(rec)
@@ -539,7 +552,7 @@ class SopBotEngine:
                 return False
             return True
 
-    def _can_submit_new_buy(self) -> bool:
+    def _can_submit_new_buy(self, settled_key: Optional[str] = None) -> bool:
         """B01/B09/B11: 下单前最终短锁门禁（防中途被 /pause、/flatten、熔断、流水/快照降级、生息在途或未决买单抢占）。"""
         with self._op_lock:
             if self.db.is_paused():
@@ -552,7 +565,11 @@ class SopBotEngine:
                 return False
             if self.db.get_state("nav_snapshot_degraded", "0") == "1":
                 return False
-            if self._has_unresolved_buy_orders() or self._get_pending_sell_orders():
+            # 仅本次换档允许保留已终态的首档，其余未决委托仍须拦截。
+            pending = self._get_pending_buy_orders()
+            if settled_key:
+                pending.pop(settled_key, None)
+            if pending or self._get_pending_sell_orders():
                 return False
             return True
 
@@ -2831,6 +2848,8 @@ class SopBotEngine:
                     self._alert_pending_sell(rec)
                     continue
                 delta = float(fq) - recorded
+                if delta <= 1e-8:
+                    delta = 0.0
                 if rec.get("trail_date") and rec.get("fill_id"):
                     with self._op_lock:
                         self._apply_trail_sell(rec, delta, px, now_et().strftime("%Y-%m-%d"))
@@ -4203,7 +4222,9 @@ class SopBotEngine:
                             sl_price_protect=bool(exe_cfg.get("sl_price_protect", True)),
                             max_notional_budget=sat_notional_cap,
                             max_cash_budget=quote_free_post,
-                            pre_submit_check=self._can_submit_new_buy,
+                            pre_submit_check=lambda: self._can_submit_new_buy(
+                                sat_submitted_keys[-1] if eng == "A" and sat_submitted_keys else None
+                            ),
                             on_order_submitted=submitted, on_order_settled=settled,
                         )
                         pending_key, tier_filled, reserved = self._finish_buy_submission(

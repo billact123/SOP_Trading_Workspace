@@ -2305,6 +2305,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         unresolved_notional = 0.0
         unresolved_status = ""
         unresolved_cid = ""
+        prev_settled_cid: Optional[str] = None
         pre_wallet_qty = self._get_funding_symbol_qty(symbol)
 
         for idx, slip in enumerate((entry_slippage_pct, retry_slippage_pct)):
@@ -2377,9 +2378,16 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 "reserved_notional": round(float(rem) * float(limit_px), 6),
                 "status": "SUBMITTING", "recorded_filled_qty": 0.0,
             }
+            if engine == "A" and filled_total > 0:
+                intent.update(prior_filled_qty=float(filled_total), prior_fill_price=weighted_notional / filled_total)
+            if prev_settled_cid:
+                intent["replace_key"] = prev_settled_cid
             if on_order_submitted is not None:
                 # 登记失败必须在发单前退出，不能被发送异常处理误认成在途单。
                 on_order_submitted(dict(intent))
+                # 后续补写交易所订单号时只更新本档，不能再次替换。
+                intent.pop("replace_key", None)
+                prev_settled_cid = None
             try:
                 oid = self._place_equity_order(**place_kw)
             except Exception as exc:
@@ -2397,7 +2405,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                     success=False, symbol=symbol, action="EQUITY_OPEN_PENDING_UNKNOWN",
                     order_id="", requested_qty=target_qty, order_status="SUBMIT_UNKNOWN",
                     unresolved_qty=float(rem), unresolved_notional=intent["reserved_notional"],
-                    client_order_id=cid, filled_qty=filled_total,
+                    client_order_id=cid, filled_qty=filled_total, last_order_filled_qty=0.0,
                     avg_price=weighted_notional / filled_total if filled_total else 0.0,
                     sl_order_id="CLIENT_GUARD" if filled_total else "",
                     message=f"[美股现货] 买单发送结果未知({symbol}, {cid})，保留预留等待核查: {exc}",
@@ -2449,10 +2457,16 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                     unresolved_notional,
                 )
                 break
-            if on_order_settled is not None:
+            if engine == "A" and idx == 0 and filled_total < target_qty * 0.99 and on_order_submitted is not None:
+                # 首档成交随下一档意图原子交接。若预算或门禁阻止重试，循环后再清理。
+                prev_settled_cid = cid
+            elif on_order_settled is not None:
                 on_order_settled(cid)
             if filled_total >= target_qty * 0.99:
                 break
+
+        if prev_settled_cid and on_order_settled is not None:
+            on_order_settled(prev_settled_cid)
 
         if filled_total < spec.min_qty:
             if unresolved_qty > 0.0:
@@ -2466,6 +2480,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                     unresolved_qty=unresolved_qty,
                     unresolved_notional=unresolved_notional,
                     client_order_id=unresolved_cid or last_cid,
+                    last_order_filled_qty=float(fq),
                     message=f"[美股现货] 保护性限价买单未成交且撤单未确认终态({unresolved_status}, {symbol})",
                 )
             return ExecutionResult(
@@ -2511,6 +2526,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             unresolved_qty=unresolved_qty,
             unresolved_notional=unresolved_notional,
             client_order_id=unresolved_cid or last_cid,
+            last_order_filled_qty=float(fq) if unresolved_qty > 0 else None,
             message=f"[美股现货] 成交 {filled_total:.4f} 股 @ {avg_entry:.2f}（tokenize=false，客户端止损守护 {initial_sl:.2f}）",
         )
 

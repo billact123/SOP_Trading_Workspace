@@ -1323,6 +1323,19 @@ class StateDB:
             (key, json.dumps(orders, ensure_ascii=False) if orders else "", _utc_now()),
         )
 
+    def replace_pending_buy_order(self, old_key: str, rec: Dict[str, Any]) -> None:
+        """下一档发送前，原子地用包含前档成交的委托替换原挂单。"""
+        key = rec["client_order_id"]
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            orders = self._orders_in_tx(conn, "pending_buy_orders_json")
+            old = orders.get(old_key)
+            if not old or key in orders or old["symbol"] != rec["symbol"] or old["exec_date"] != rec["exec_date"]:
+                raise ValueError("分档买单替换时原订单缺失或批次不匹配")
+            del orders[old_key]
+            orders[key] = {**rec, "created_ms": int(datetime.now(timezone.utc).timestamp() * 1000)}
+            self._save_orders_in_tx(conn, "pending_buy_orders_json", orders)
+
     def patch_pending_buy(
         self, key: str, changes: Optional[Dict], *, expected: Optional[Dict] = None, create: bool = False,
     ) -> bool:
@@ -1580,7 +1593,7 @@ class StateDB:
                 elif sells.get(symbol) != sell:
                     return False
             row = conn.execute("SELECT * FROM positions WHERE symbol=? AND status='OPEN'", (symbol,)).fetchone()
-            if not row and sell is not None and not initial_sell and filled <= 0:
+            if not row and sell is not None and not initial_sell and filled <= 1e-8:
                 # 钱包补记已关仓，终态仅核销写锁内复核过的同一笔挂单。
                 del sells[symbol]
                 self._save_orders_in_tx(conn, "pending_sell_orders_json", sells)
@@ -1608,7 +1621,7 @@ class StateDB:
                 (pos.cur_sl, pos.peak_fav, pos.trail_date, pos.sl_order_id, _utc_now(), symbol, entry_date, trail_date),
             )
             self._protect_pending_buys(conn, pos)
-            if filled > 0:
+            if filled > 1e-8:
                 if not sell or not estimate_fee or filled > pos.qty + 1e-8 or not _sanitize_positive_float(price):
                     raise ValueError("移损卖出回执与最新持仓不匹配")
                 remaining = max(0.0, pos.qty - filled)
@@ -1686,7 +1699,22 @@ class StateDB:
                         (now_iso, pos.symbol),
                     )
                 else:
-                    # 部分平仓只扣减原仓，保留库内信号日 entry_atr。
+                    # 守护卖出期间可能已有收盘保护更新，按写锁内的同批次实仓扣减。
+                    row = conn.execute(
+                        "SELECT * FROM positions WHERE symbol=? AND status='OPEN'", (pos.symbol,),
+                    ).fetchone()
+                    update_pos = pos
+                    if row and row["engine"] == "A" and int(row["direction"] or 1) == 1:
+                        if row["entry_date"] != pos.entry_date:
+                            return False, 0.0
+                        remaining_qty = max(0.0, float(row["qty"]) - qty)
+                        update_pos = replace(
+                            self._position_from_row(row),
+                            cur_sl=max(float(row["cur_sl"]), pos.cur_sl),
+                            peak_fav=max(float(row["peak_fav"]), pos.peak_fav),
+                            trail_date=max(row["trail_date"] or "", pos.trail_date or ""),
+                            sl_order_id=row["sl_order_id"] or pos.sl_order_id,
+                        )
                     cur = conn.execute(
                         """
                         UPDATE positions SET
@@ -1696,11 +1724,11 @@ class StateDB:
                         WHERE symbol=? AND status='OPEN'
                         """,
                         (
-                            pos.cn_name, pos.engine, float(remaining_qty), pos.entry_price,
-                            pos.initial_sl, pos.cur_sl, pos.tp_price, pos.peak_fav,
-                            pos.sl_order_id, pos.tp_order_id, pos.entry_date, pos.hold_days,
-                            1 if pos.pending_exit else 0, pos.pending_exit_reason,
-                            direction, pos.trail_date, now_iso, pos.symbol,
+                            update_pos.cn_name, update_pos.engine, float(remaining_qty), update_pos.entry_price,
+                            update_pos.initial_sl, update_pos.cur_sl, update_pos.tp_price, update_pos.peak_fav,
+                            update_pos.sl_order_id, update_pos.tp_order_id, update_pos.entry_date, update_pos.hold_days,
+                            1 if update_pos.pending_exit else 0, update_pos.pending_exit_reason,
+                            direction, update_pos.trail_date, now_iso, update_pos.symbol,
                         ),
                     )
                 if cur.rowcount == 0:

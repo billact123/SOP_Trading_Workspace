@@ -501,3 +501,169 @@ git diff --name-status main..HEAD
 ```text
 warning: unable to access 'C:\Users\AKK/.config/git/ignore': Permission denied
 ```
+
+## P1 第 5 轮定向修复（2026-12-22）
+
+工作树起点为 `9efbbd4`，任务基线为 `719b40f`。本目录未提供 `03_AUDIT_R4.md`。已完整阅读当前提交对应的 `03_AUDIT_GLOBAL_R4.md`、`03_GLOBAL_REVIEW_ELDER_R4.md` 及原独立审查单 `03_GLOBAL_REVIEW_ELDER.md`。依据 R4 方案 A 仅处理 4 项 P1，未发现需处理的 P0。
+
+### 修改文件
+
+- `bot/exchange/binance_equity_spot.py` 返回实际末档成交量，第二档提交前传递首档成交量、均价和待替换的订单键。
+- `bot/runner.py` 调整买卖数量容差、分档委托登记及恢复，保留原有止损触发规则。
+- `bot/storage/state_db.py` 处理碎股末档尾差、原子替换未决买单、复核部分平仓的批次和最新保护状态。
+- `bot/tests/test_a1_us_150_trail_cap.py` 新增 13 个离线回归实例。
+- `docs/dev_loop/20261222_a1_us_150_prod/02_HANDOFF.md` 追加本节。
+
+### 逐项修复与回归证据
+
+**P1-01　碎股卖单终态核销**
+
+执行器将容差内的尾差归零。数据库在 `apply_us_trail_atomic` 内以 `1e-8` 为上限处理零增量，已关仓但真实增量超过容限时仍拒绝清理。真实适配器配合离线盘口、钱包和委托模拟，分别卖出 0.3 与 4.1 股，首档为 0.1 与 3 股。末档钱包补记低于终态 0.2 与 1.1 股的浮点尾差不再阻塞重启核销。买入门禁和退出权恢复，平仓历史及流水各一笔。另验有仓、无仓两种情况下恰好 `1e-8` 不重复记账。
+
+**P1-02　分档买入数量精度**
+
+实际的 `ExecutionResult` 定义在 `bot/core/models.py`，已有 `last_order_filled_qty: Optional[float] = None`，`bot/exchange/base.py` 直接导入该类型。复用现有字段，无须再改模型和基类。首档 1 股、末档 0.3 股、未决 0.7 股时直接使用查单成交量，兼容旧返回值的反推逻辑。重启后分别验证新记录和旧记录 `0.30000000000000004`。终态 0.29 股保留挂单，0.3 股正确核销，持仓与唯一买入流水均为 1.3 股。
+
+**P1-03　第二档查单中断**
+
+在仓库实际入口 `open_position_with_protection` 中延后引擎 A 首档清理。第二档发出前以 `BEGIN IMMEDIATE` 原子替换挂单，订单号回写时不重复换档。换档门禁只排除本次已终态首档，仍拦截其他未决委托。首档 4 股后在第二档真实离线查单处注入异常，重启后末档 0 或 6 股分别恢复 4 或 10 股，均仅一笔买入流水，入场 ATR 为 4、初始保护为 92。末档零成交直接采用首档均价。另验换档事务失败时首档可恢复且第二档未发送，其他在途买单阻止重试，第二档明确被拒时首档仍正确入账。
+
+**P1-04　守护部分平仓与收盘峰值交错**
+
+部分平仓事务重读开放持仓。引擎 A 多头拒绝跨入场日扣减，按库内最新数量减实际卖出量，保留更高止损、峰值、较新保护日期、库内保护单号和入场 ATR。其他引擎及空头沿用原更新语义。事件屏障使 10 股守护卖出暂停至 08-11 收盘写入峰值 120，随后成交 3 股。剩余 7 股保持峰值 120、保护日 08-11、ATR 4、止损 105，次日 ATR 4 时止损升至 106。另验旧批次拒写及同批次实仓 12 股卖出 3 股剩 9 股。
+
+### 适用范围
+
+沿用方案 A 单进程单实例假设，恢复依赖可查的未决委托。多实例争抢与发单前卖出意图持久化仍属独立运维任务。本轮未处理 P2/P3，未重新引入回执重放，未改动加密文件、开仓过滤、定仓或 15 秒守护触发条件。未推送、打标签、部署或执行实盘操作。
+
+### 实测命令和原始结果
+
+最初 8 个定向场景在修复前均复现缺陷，退出码 1。修复后同一命令返回 0，再补充 5 个边界实例并通过。以下依次列出修复前、修复后和扩充后的实际汇总行。
+
+```powershell
+$py = '..\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe'
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -q -rs -k "fractional or second_poll_failure or guard_partial_close or partial_close_uses_live"
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -q -rs -k "fractional or second_poll_failure or guard_partial_close or partial_close_uses_live or tier_replacement or tier_retry or tolerates_terminal"
+```
+
+```text
+8 failed, 108 deselected in 3.21s
+8 passed, 108 deselected in 3.44s
+13 passed, 108 deselected in 5.19s
+```
+
+R4 审计单和规格书要求的 5 条测试命令全部返回 0。专项两次各通过 121 项，V3B/V4 历史一致性通过 3 项，全量两次各通过 595 项，均无跳过。以下保留命令、详细模式收集行及每次原始汇总行。
+
+```powershell
+$py = '..\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe'
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -q -rs
+& $py -m pytest bot/tests -q -rs
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -v -rs
+& $py -m pytest bot/tests/test_v3b_parity.py bot/tests/test_v4_parity.py -v -rs
+& $py -m pytest bot/tests -v -rs
+```
+
+```text
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -q -rs
+121 passed in 39.74s
+
+& $py -m pytest bot/tests -q -rs
+595 passed in 180.93s (0:03:00)
+
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -v -rs
+collecting ... collected 121 items
+============================ 121 passed in 43.14s =============================
+
+& $py -m pytest bot/tests/test_v3b_parity.py bot/tests/test_v4_parity.py -v -rs
+collecting ... collected 3 items
+============================== 3 passed in 2.08s ==============================
+
+& $py -m pytest bot/tests -v -rs
+collecting ... collected 595 items
+======================= 595 passed in 177.37s (0:02:57) =======================
+```
+
+### Git 验收
+
+以下命令退出码均为 0，两次空白检查的标准输出均为空。两次状态命令的输出完全相同，仅展示一次。相对 `main`（`a531cae`）的名称状态清单与 `main..HEAD` 相比只多出美股适配器一行，清单中的删除均为既有分支差异。本轮实际改动见 `git diff --name-status HEAD` 的五个文件，四个未跟踪文件为接手前已有。
+
+```powershell
+git diff --check 719b40f
+git status --short
+git diff --check main
+git diff --name-status main
+git status --short --untracked-files=all
+git diff --name-status HEAD
+git diff --name-status main..HEAD
+```
+
+```text
+git status --short
+ M bot/exchange/binance_equity_spot.py
+ M bot/runner.py
+ M bot/storage/state_db.py
+ M bot/tests/test_a1_us_150_trail_cap.py
+ M docs/dev_loop/20261222_a1_us_150_prod/02_HANDOFF.md
+?? docs/dev_loop/20261222_a1_us_150_prod/03_AUDIT_GLOBAL_R4.md
+?? docs/dev_loop/20261222_a1_us_150_prod/03_GLOBAL_REVIEW_ELDER_R4.md
+?? docs/dev_loop/20261222_a1_us_150_prod/codex_elder_session.json
+?? docs/dev_loop/20261222_a1_us_150_prod/codex_session.json
+
+git diff --name-status main
+D	.gitattributes
+D	backtest/data/defensive_metals_27y/DBC.csv
+D	backtest/data/defensive_metals_27y/GOLD_27Y.csv
+D	backtest/data/defensive_metals_27y/SILVER_27Y.csv
+D	backtest/data/defensive_metals_27y/XLE_27Y.csv
+D	backtest/data/defensive_metals_27y/metadata.json
+D	backtest/data/defensive_metals_27y/raw_DBC.csv
+D	backtest/data/defensive_metals_27y/raw_GC=F.csv
+D	backtest/data/defensive_metals_27y/raw_GLD.csv
+D	backtest/data/defensive_metals_27y/raw_SI=F.csv
+D	backtest/data/defensive_metals_27y/raw_SLV.csv
+D	backtest/data/defensive_metals_27y/raw_XLE.csv
+D	backtest/fetch_defensive_metals_27y.py
+D	backtest/results_growth_frontier_cert.json
+D	backtest/run_growth_frontier_cert.py
+D	backtest/test_growth_frontier_cert.py
+M	bot/config/settings.example.yaml
+M	bot/core/models.py
+M	bot/core/strategy_us_v3b.py
+M	bot/exchange/binance_equity_spot.py
+M	bot/runner.py
+M	bot/storage/state_db.py
+A	bot/tests/test_a1_us_150_trail_cap.py
+M	bot/tests/test_audit_round6_live_hardening.py
+A	docs/dev_loop/20261222_a1_us_150_prod/02_HANDOFF.md
+A	docs/dev_loop/20261222_a1_us_150_prod/03_AUDIT_GLOBAL_R1.md
+A	docs/dev_loop/20261222_a1_us_150_prod/03_AUDIT_GLOBAL_R2.md
+A	docs/dev_loop/20261222_a1_us_150_prod/03_AUDIT_GLOBAL_R3.md
+A	docs/dev_loop/20261222_a1_us_150_prod/03_AUDIT_P1_R1.md
+A	docs/dev_loop/20261222_a1_us_150_prod/03_GLOBAL_REVIEW_ELDER.md
+A	docs/dev_loop/20261222_a1_us_150_prod/03_GLOBAL_REVIEW_ELDER_R2.md
+A	docs/dev_loop/20261222_a1_us_150_prod/03_GLOBAL_REVIEW_ELDER_R3.md
+D	docs/dev_loop/20261222_growth_frontier_cert/02_HANDOFF.md
+D	docs/dev_loop/20261222_growth_frontier_cert/03_AUDIT_GLOBAL_R1.md
+D	docs/dev_loop/20261222_growth_frontier_cert/03_AUDIT_P1_R1.md
+D	docs/dev_loop/20261222_growth_frontier_cert/03_AUDIT_P2_R1.md
+D	docs/dev_loop/20261222_growth_frontier_cert/03_GLOBAL_REVIEW_ELDER.md
+D	docs/dev_loop/20261222_growth_frontier_cert/03_GLOBAL_REVIEW_ELDER_R2.md
+D	docs/dev_loop/20261222_growth_frontier_cert/04_SIGNOFF.md
+D	docs/dev_loop/20261222_track1b_h1_bear_gold/01_DESIGN_REVIEW.md
+D	docs/dev_loop/20261222_track1b_h1_bear_gold/01_SPEC.md
+D	docs/growth_frontier_cert_20261222.md
+M	"pine/SOP_US_v4_\345\270\201\345\256\21124H\345\205\250\350\207\252\345\212\250\347\211\210.pine"
+
+git diff --name-status HEAD
+M	bot/exchange/binance_equity_spot.py
+M	bot/runner.py
+M	bot/storage/state_db.py
+M	bot/tests/test_a1_us_150_trail_cap.py
+M	docs/dev_loop/20261222_a1_us_150_prod/02_HANDOFF.md
+```
+
+工作树命令均提示用户级忽略文件读取权限不足，两条状态命令各提示两次。仅比较提交的命令无此告警。未修改 Git 配置或权限。
+
+```text
+warning: unable to access 'C:\Users\AKK/.config/git/ignore': Permission denied
+```
