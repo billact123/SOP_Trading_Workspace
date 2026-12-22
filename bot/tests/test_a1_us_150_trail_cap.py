@@ -1846,3 +1846,49 @@ def test_r10_01_486218_missing_partial_qty_blocks_zero_cancel(
     assert opening_fills(engine.db) == [4, 3]
     assert engine.db.get_open_positions()[SYM].qty == 7
     trigger_pending_buy_guard(engine, 7)
+
+
+@pytest.mark.parametrize(
+    "partial_qty,repoll_source",
+    [("", "detail"), ("", "history"), ("0", "detail"), ("0", "history")],
+)
+def test_r12_01_second_tier_missing_partial_cancel_repoll(
+    engine, monkeypatch, r9_adapter, partial_qty, repoll_source,
+):
+    first = dict(status="CANCELED", filledQty="4", avgFilledPrice="99")
+    missing_partial = dict(orderId="two", status="PARTIALLY_FILLED", executedQty=partial_qty, avgPrice="100")
+    zero_cancel = dict(orderId="two", status="CANCELED", filledQty="0")
+    final_3 = dict(orderId="two", status="CANCELED", executedQty="3", avgPrice="100")
+
+    if repoll_source == "detail":
+        detail_seq = [first, first, BinanceAPIError(486218, "Order not found", 400),
+                      TimeoutError("详情超时"), zero_cancel]
+        hist_seq = [{"rows": [missing_partial]}, {"rows": [zero_cancel]}]
+    else:
+        detail_seq = [first, first, BinanceAPIError(486218, "Order not found", 400),
+                      TimeoutError("详情超时"), BinanceAPIError(486218, "Order not found", 400)]
+        hist_seq = [{"rows": [missing_partial]}, {"rows": [zero_cancel]}, {"rows": [zero_cancel]}]
+    details = Mock(side_effect=detail_seq)
+    hists = Mock(side_effect=hist_seq)
+
+    def request(method, path, params=None):
+        if path.endswith("/detail"):
+            return details()
+        return hists()
+
+    r9_adapter._signed_request.side_effect = request
+    run_tiered_buy(engine, monkeypatch, 10)
+    assert opening_fills(engine.db) == [4]
+    (key, rec), = engine._get_pending_buy_orders().items()
+    assert rec["order_id"] == "two"
+    assert rec["status"] == "PARTIALLY_FILLED"
+    assert not engine._can_submit_new_buy()
+
+    # 下一轮收敛至可信累计成交 3 股（总 7 股），正确补差并解除门禁，守护完整卖出 7 股。
+    r9_adapter._signed_request.side_effect = [final_3]
+    engine.broker.get_exchange_positions.return_value = {SYM: {"qty": 7}}
+    assert engine._reconcile_pending_buy_orders()["resolved"] == [key]
+    assert not engine._get_pending_buy_orders() and engine._can_submit_new_buy()
+    assert opening_fills(engine.db) == [4, 3]
+    assert engine.db.get_open_positions()[SYM].qty == 7
+    trigger_pending_buy_guard(engine, 7)

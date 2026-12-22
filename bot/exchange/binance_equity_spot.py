@@ -2457,6 +2457,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                     logger.warning("买单已发送，更新订单号失败(%s, %s): %s", symbol, oid, exc)
             st, fq, apx = self._poll_order_detail(oid, timeout_sec=10.0)
             st_final = str(st or "").upper()
+            missing_partial = st_final == "PARTIALLY_FILLED" and fq <= 1e-8
             if st_final != "FILLED":
                 try:
                     self._cancel_order(oid)
@@ -2465,18 +2466,26 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 try:
                     st_after, fq_after, apx_after = self._poll_order_detail(oid, timeout_sec=2.0)
                 except Exception as exc:
-                    logger.warning("买单 %s 撤单复查异常，保留已确认成交 %s 股: %s", oid, fq, exc)
-                    st_final = "UNKNOWN"
+                    logger.warning("买单 %s 撤单复查异常，保留已确认成交 %s 股（无量部分成交=%s）: %s",
+                                   oid, fq, missing_partial, exc)
+                    st_final = "PARTIALLY_FILLED" if missing_partial else "UNKNOWN"
                 else:
                     st_final = str(st_after or "").upper()
-                    if _invalid_terminal_qty(st_final, fq_after, fq):
-                        logger.warning("买单 %s 撤单复查忽略终态 %s，成交量 %s 不可信，已观测 %s 股",
-                                       oid, st_final, fq_after, fq)
-                        st_final = "PARTIALLY_FILLED" if fq > 1e-8 else "UNKNOWN"
-                    elif fq_after >= fq:
-                        if apx_after > 0:
-                            apx = apx_after
-                        fq = fq_after
+                    if _invalid_terminal_qty(st_final, fq_after, fq) or (
+                        missing_partial
+                        and st_final in ("FILLED", "CANCELED", "REJECTED", "EXPIRED")
+                        and fq_after <= 1e-8
+                    ):
+                        logger.warning("买单 %s 撤单复查忽略终态 %s，成交量 %s 不可信，已观测 %s 股（无量部分成交=%s）",
+                                       oid, st_final, fq_after, fq, missing_partial)
+                        st_final = "PARTIALLY_FILLED" if (fq > 1e-8 or missing_partial) else "UNKNOWN"
+                    else:
+                        if missing_partial and st_final not in ("FILLED", "CANCELED", "REJECTED", "EXPIRED") and fq_after <= 1e-8:
+                            st_final = "PARTIALLY_FILLED"
+                        if fq_after >= fq:
+                            if apx_after > 0:
+                                apx = apx_after
+                            fq = fq_after
             if fq <= 0 and pre_wallet_qty is not None:
                 cur_wq = self._get_funding_symbol_qty(symbol)
                 if cur_wq is not None:
