@@ -2138,9 +2138,10 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 if isinstance(e, BinanceAPIError) and e.code == 486218:
                     # 币安美股现货下单异步落库，首查可能短暂返回 486218 Order not found；回退查 history 并重试
                     detail = self._lookup_order_in_history(order_id)
-                elif filled_qty > 0:
-                    logger.warning("订单 %s 轮询异常，保留已确认成交 %s 股: %s", order_id, filled_qty, e)
-                    return "UNKNOWN", filled_qty, avg_px
+                elif filled_qty > 0 or saw_partial_without_qty:
+                    logger.warning("订单 %s 轮询异常，保留已确认成交 %s 股（无量部分成交=%s）: %s",
+                                   order_id, filled_qty, saw_partial_without_qty, e)
+                    return ("PARTIALLY_FILLED" if saw_partial_without_qty else "UNKNOWN"), filled_qty, avg_px
                 else:
                     raise
             if isinstance(detail, dict):
@@ -2148,11 +2149,12 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 raw_qty = detail.get("filledQty")
                 if raw_qty in (None, ""):
                     raw_qty = detail.get("executedQty")
-                if status == "PARTIALLY_FILLED" and raw_qty in (None, ""):
-                    saw_partial_without_qty = True
+                if raw_qty in (None, ""):
                     seen_qty = 0.0
                 else:
                     seen_qty = float(raw_qty or 0.0)
+                if status == "PARTIALLY_FILLED" and seen_qty <= 1e-8:
+                    saw_partial_without_qty = True
                 seen_px = float(detail.get("avgFilledPrice") or detail.get("avgPrice") or detail.get("limitPrice") or 0.0)
                 if _invalid_terminal_qty(status, seen_qty, filled_qty) or (
                     saw_partial_without_qty

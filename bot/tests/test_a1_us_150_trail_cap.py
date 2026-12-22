@@ -1795,17 +1795,25 @@ def test_r9_06_terminal_delta_matches_wallet_once(engine, monkeypatch, r9_adapte
     assert engine.db.get_open_positions()[SYM].qty == engine.broker.get_exchange_positions()[SYM]["qty"] == 7
 
 
-@pytest.mark.parametrize("zero_source", ["detail", "history"])
-def test_r10_01_486218_missing_partial_qty_blocks_zero_cancel(engine, monkeypatch, r9_adapter, zero_source):
+@pytest.mark.parametrize(
+    "partial_qty,zero_source",
+    [("", "detail"), ("", "history"), ("", "timeout_history"), ("0", "detail"), ("0", "history")],
+)
+def test_r10_01_486218_missing_partial_qty_blocks_zero_cancel(
+    engine, monkeypatch, r9_adapter, partial_qty, zero_source,
+):
     key = r9_pending_second(engine, monkeypatch, r9_adapter, send_timeout=True)
     raw_new = dict(symbol="NVDA", side="BUY", orderId="two", clientOrderId=key,
                    status="NEW", quantity="6", limitPrice="100.25")
-    missing_partial = dict(orderId="two", status="PARTIALLY_FILLED", executedQty="", avgPrice="100")
+    missing_partial = dict(orderId="two", status="PARTIALLY_FILLED", executedQty=partial_qty, avgPrice="100")
     zero_cancel = dict(orderId="two", status="CANCELED", filledQty="0")
     final_3 = dict(orderId="two", status="CANCELED", executedQty="3", avgPrice="100")
 
     if zero_source == "detail":
         detail_seq = [BinanceAPIError(486218, "Order not found", 400), zero_cancel]
+        hist_seq = [{"rows": [missing_partial]}, {"rows": [zero_cancel]}]
+    elif zero_source == "timeout_history":
+        detail_seq = [BinanceAPIError(486218, "Order not found", 400), TimeoutError("详情超时")]
         hist_seq = [{"rows": [missing_partial]}, {"rows": [zero_cancel]}]
     else:
         detail_seq = [BinanceAPIError(486218, "Order not found", 400),
