@@ -21,6 +21,7 @@ from bot.core.strategy_us_v3b import (
     _effective_trail_atr,
     _sanitize_positive_float,
 )
+from bot.exchange import binance_equity_spot
 from bot.exchange.binance_equity_spot import BinanceAPIError, BinanceEquitySpotAdapter
 from bot.storage.state_db import StateDB
 from bot.tests.test_pre_live_batch1_us import OfflineBroker
@@ -1072,19 +1073,28 @@ def test_partial_close_uses_live_batch_quantity_and_protection(engine):
     )
 
 
-def test_tier_replacement_rollback_keeps_first_order(engine, monkeypatch):
+@pytest.mark.parametrize("initial_failure", [False, True])
+def test_tier_replacement_rollback_keeps_first_order(engine, monkeypatch, initial_failure, caplog):
     engine.broker._poll_order_detail.return_value = ("CANCELED", 4, 99)
     inject_failure(engine.db, """AFTER UPDATE ON bot_state WHEN NEW.key='pending_buy_orders_json'
                                   AND NEW.value LIKE '%prior_filled_qty%'""")
+    # 二档登记回滚后应立即保护首档。仅在首次入账也失败时才需要重启恢复。
+    if initial_failure:
+        monkeypatch.setattr(engine.db, "apply_initial_buy_fill_atomic", Mock(side_effect=OSError("首次入账失败")))
     result = run_tiered_buy(engine, monkeypatch, 10)
-    assert "injected" in result["skipped"][0]["reason"]
+    assert "第二档买入准备失败" in caplog.text and "injected" in caplog.text
     engine.broker._place_equity_order.assert_called_once()
-    (key, rec), = engine._get_pending_buy_orders().items()
-    assert rec["order_id"] == "one" and not opening_fills(engine.db)
+    if initial_failure:
+        assert "首次入账失败" in result["skipped"][0]["reason"]
+        (key, rec), = engine._get_pending_buy_orders().items()
+        assert rec["order_id"] == "one" and not opening_fills(engine.db)
+    else:
+        assert result["opened"] and not engine._get_pending_buy_orders()
+        assert engine.db.get_open_positions()[SYM].qty == 4 and opening_fills(engine.db) == [4]
     remove_failure(engine.db)
     restarted = make_engine(engine.db.db_path)
     restarted.broker._poll_order_detail.return_value = ("CANCELED", 4, 99)
-    assert restarted._reconcile_pending_buy_orders()["resolved"] == [key]
+    assert restarted._reconcile_pending_buy_orders()["resolved"] == ([key] if initial_failure else [])
     assert restarted.db.get_open_positions()[SYM].qty == 4
     assert opening_fills(restarted.db) == [4]
 
@@ -1621,6 +1631,165 @@ def test_r8_06_terminal_convergence_reopens_buy_gate(engine, monkeypatch):
     for _ in range(2):
         assert not engine.run_watchdog(skip_yield_sync=True)["orphans"]
     assert history.call_count == 2
+    assert not engine._get_pending_buy_orders() and engine._can_submit_new_buy()
+    assert opening_fills(engine.db) == [4, 2, 1]
+    assert engine.db.get_open_positions()[SYM].qty == engine.broker.get_exchange_positions()[SYM]["qty"] == 7
+
+
+@pytest.fixture
+def r9_adapter(engine, monkeypatch):
+    # 仅在适配器模块内推进轮询时间，详情、历史、活动单均从离线原始响应解析。
+    clock = Mock()
+    clock.time.return_value = 1_800_000_000.0
+
+    def advance(seconds):
+        clock.time.return_value += seconds
+
+    clock.sleep.side_effect = advance
+    monkeypatch.setattr(binance_equity_spot, "time", clock)
+    adapter = BinanceEquitySpotAdapter([CFG])
+    adapter._signed_request = Mock()
+    engine.broker._poll_order_detail = adapter._poll_order_detail
+    engine.broker._lookup_order_in_history = adapter._lookup_order_in_history
+    engine.broker._lookup_order_by_client_id_in_history = adapter._lookup_order_by_client_id_in_history
+    return adapter
+
+
+def r9_pending_second(engine, monkeypatch, adapter, *, send_timeout=False):
+    first = dict(status="CANCELED", filledQty="4", avgFilledPrice="99")
+    adapter._signed_request.side_effect = [first, first, TimeoutError("末档详情超时")]
+    if send_timeout:
+        engine.broker._place_equity_order.side_effect = ["one", TimeoutError("末档发送超时")]
+    run_tiered_buy(engine, monkeypatch, 10)
+    assert opening_fills(engine.db) == [4]
+    (key, rec), = engine._get_pending_buy_orders().items()
+    assert rec["order_id"] == ("" if send_timeout else "two")
+    assert not engine._can_submit_new_buy()
+    return key
+
+
+@pytest.mark.parametrize("failure", [TimeoutError("重报价超时"), {}], ids=["timeout", "empty"])
+def test_r9_01_requote_failure_protects_first_fill(engine, monkeypatch, r9_adapter, failure, caplog):
+    broker = engine.broker
+    first = dict(status="CANCELED", filledQty="4", avgFilledPrice="99")
+    r9_adapter._signed_request.return_value = first
+    r9_adapter._market_get = Mock(return_value=dict(bidPrice="99.99", askPrice="100"))
+    broker.get_book_ticker.side_effect = r9_adapter.get_book_ticker
+
+    def place(**kwargs):
+        r9_adapter._market_get.side_effect = [failure]
+        return "one"
+
+    broker._place_equity_order.side_effect = place
+    assert run_tiered_buy(engine, monkeypatch, 10)["opened"]
+    assert "第二档买入准备失败" in caplog.text
+    broker._place_equity_order.assert_called_once()
+    assert not engine._get_pending_buy_orders() and opening_fills(engine.db) == [4]
+    pos = engine.db.get_open_positions()[SYM]
+    assert (pos.qty, pos.entry_price, pos.cur_sl, pos.sl_order_id) == (4, 99, 92, "CLIENT_GUARD")
+    broker.get_book_ticker.side_effect = None
+    trigger_pending_buy_guard(engine, 4)
+
+
+def test_r9_02_unknown_positive_delta_guard(engine, monkeypatch, r9_adapter):
+    r9_pending_second(engine, monkeypatch, r9_adapter)
+    for _ in range(2):
+        r9_adapter._signed_request.side_effect = [
+            dict(status="PARTIALLY_FILLED", filledQty="2", avgFilledPrice="100"),
+            TimeoutError("详情超时"), {"rows": []},
+        ]
+        assert engine._reconcile_pending_buy_orders()["still_pending"]
+        assert r9_adapter._signed_request.call_args.args[1].endswith("/history")
+        assert_pending_protection(engine, 6)
+        assert opening_fills(engine.db) == [4, 2]
+    trigger_pending_buy_guard(engine, 6)
+
+
+@pytest.mark.parametrize("source", ["filled", "missing", "history_missing"])
+def test_r9_03_raw_open_order_blocks_zero_cancel(engine, monkeypatch, r9_adapter, source):
+    key = r9_pending_second(engine, monkeypatch, r9_adapter, send_timeout=True)
+    fields = dict(avgFilledPrice="100", avgPrice="100", limitPrice="100.25")
+    if source == "filled":
+        fields.update(filledQty="2", executedQty="2")
+    raw = dict(symbol="NVDA", side="BUY", orderId="two", clientOrderId=key,
+               status="PARTIALLY_FILLED", quantity="6", **fields)
+    zero = dict(orderId="two", status="CANCELED", filledQty="0")
+
+    # 历史无量时，首轮详情超时，第二轮再收到零量终态。
+    hist = zero
+    if source == "history_missing":
+        hist = dict(raw, executedQty="")
+        raw["status"] = "NEW"
+    details = Mock(side_effect=[TimeoutError("详情超时"), zero] if source == "history_missing" else [zero, zero])
+
+    def request(method, path, params=None):
+        if path.endswith("/detail"):
+            return details()
+        if path.endswith("/open-orders"):
+            return {"data": [raw]}
+        return {"rows": [hist]}
+
+    r9_adapter._signed_request.side_effect = request
+    engine.broker.get_open_orders = r9_adapter.get_open_orders
+    row, = engine.broker.get_open_orders(SYM)
+    assert {k: row.get(k) for k in fields} == fields
+    for _ in range(2):
+        rec, = engine._reconcile_pending_buy_orders()["still_pending"]
+        assert rec["order_id"] == "two" and not engine._can_submit_new_buy()
+        if source == "filled":
+            assert_pending_protection(engine, 6)
+            assert opening_fills(engine.db) == [4, 2]
+        else:
+            assert rec["recorded_filled_qty"] == 0 and opening_fills(engine.db) == [4]
+
+
+def r9_history_regression(engine, adapter):
+    zero = dict(orderId="two", status="CANCELED", filledQty="0")
+    adapter._signed_request.reset_mock()
+    adapter._signed_request.side_effect = [
+        dict(status="PARTIALLY_FILLED", filledQty="2", avgFilledPrice="100"),
+        BinanceAPIError(486218, "Order not found", 400), {"rows": [zero]}, {"rows": [zero]},
+    ]
+    assert engine._reconcile_pending_buy_orders()["still_pending"]
+    assert [c.args[1].rsplit("/", 1)[-1] for c in adapter._signed_request.call_args_list] == [
+        "detail", "detail", "history", "history",
+    ]
+    assert_pending_protection(engine, 6)
+    assert opening_fills(engine.db) == [4, 2]
+
+
+def test_r9_04_history_regression_after_486218(engine, monkeypatch, r9_adapter):
+    r9_pending_second(engine, monkeypatch, r9_adapter)
+    r9_history_regression(engine, r9_adapter)
+
+
+def test_r9_05_cancel_regression_stops_second_tier(engine, monkeypatch, r9_adapter):
+    broker = engine.broker
+
+    def detail(method, path, params):
+        if broker._cancel_order.called:
+            return dict(status="CANCELED", filledQty="0")
+        return dict(status="PARTIALLY_FILLED", filledQty="2", avgFilledPrice="99")
+
+    r9_adapter._signed_request.side_effect = detail
+    run_tiered_buy(engine, monkeypatch, 10)
+    broker._cancel_order.assert_called_once_with("one")
+    broker._place_equity_order.assert_called_once()
+    rec = assert_pending_protection(engine, 2)
+    assert (rec["status"], rec["order_id"], rec["qty"]) == ("PARTIALLY_FILLED", "one", 8)
+    assert rec["reserved_notional"] == pytest.approx(8 * rec["limit_price"])
+    assert opening_fills(engine.db) == [2]
+
+
+def test_r9_06_terminal_delta_matches_wallet_once(engine, monkeypatch, r9_adapter):
+    key = r9_pending_second(engine, monkeypatch, r9_adapter)
+    r9_history_regression(engine, r9_adapter)
+    r9_adapter._signed_request.side_effect = [
+        dict(status="FILLED", filledQty="0"), dict(status="CANCELED", executedQty="3", avgPrice="100"),
+    ]
+    engine.broker.get_exchange_positions.return_value = {SYM: {"qty": 7}}
+    assert engine._reconcile_pending_buy_orders()["resolved"] == [key]
+    assert not engine._reconcile_pending_buy_orders()["resolved"]
     assert not engine._get_pending_buy_orders() and engine._can_submit_new_buy()
     assert opening_fills(engine.db) == [4, 2, 1]
     assert engine.db.get_open_positions()[SYM].qty == engine.broker.get_exchange_positions()[SYM]["qty"] == 7

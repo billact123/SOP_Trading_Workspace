@@ -458,11 +458,22 @@ class SopBotEngine:
                   or _sanitize_positive_float(item.get("avgPrice")) or item.get("limitPrice"))
             return valid_detail(item.get("status"), qty, px)
 
+        def partial_without_qty(raw, parsed):
+            return (isinstance(raw, dict) and str(raw.get("status") or "").strip().upper() == "PARTIALLY_FILLED"
+                    and (not parsed or parsed[1] <= 1e-8))
+
+        # 找回订单号后下轮不再查活动单，沿用挂单状态保留无量部分成交的证据。
+        raw_row = row
+        row = parse_detail(raw_row)
+        missing_qty = partial_without_qty(raw_row, row) or (
+            rec.get("status") == "PARTIALLY_FILLED" and recorded <= 1e-8
+        )
+
         def confirmed(detail, observed):
             return (detail and detail[0] in terminal and detail[1] >= max(recorded, observed) - 1e-8
+                    and (not missing_qty or detail[1] > 1e-8)
                     and (detail[0] != "FILLED" or detail[1] > 0))
 
-        row = parse_detail(row)
         if confirmed(row, 0.0):
             return row
         if cancel and hasattr(self.broker, "_cancel_order"):
@@ -481,7 +492,9 @@ class SopBotEngine:
         lookup = getattr(self.broker, "_lookup_order_in_history", None)
         if lookup and not confirmed(polled, row[1] if row else 0.0):
             try:
-                hist = parse_detail(lookup(oid, since_ms=rec.get("created_ms")))
+                raw_hist = lookup(oid, since_ms=rec.get("created_ms"))
+                hist = parse_detail(raw_hist)
+                missing_qty = missing_qty or partial_without_qty(raw_hist, hist)
             except Exception as exc:
                 logger.warning("未决单 %s 历史查询失败，保留已有观测: %s", oid, exc)
 
@@ -500,7 +513,9 @@ class SopBotEngine:
                 regressed = True
                 logger.warning("未决单 %s 终态 %s 成交量回退，忽略该终态：回报 %s，最大观测 %s，已入账 %s",
                                oid, status, qty, max_obs_qty, recorded)
-        if regressed:
+        if missing_qty:
+            status = "PARTIALLY_FILLED"
+        elif regressed:
             status = "PARTIALLY_FILLED" if max_obs_qty > 1e-8 else "UNKNOWN"
         elif any(st == "PARTIALLY_FILLED" for st, _, _ in observations):
             status = "PARTIALLY_FILLED"
@@ -575,7 +590,7 @@ class SopBotEngine:
                             still_pending.append(current)
                         continue
                     recorded = float(rec.get("recorded_filled_qty") or 0.0)
-                    partial = (rec.get("engine") == "A" and st_u == "PARTIALLY_FILLED"
+                    partial = (rec.get("engine") == "A" and st_u not in ("FILLED", "CANCELED", "REJECTED", "EXPIRED")
                                and math.isfinite(float(fq)) and float(fq) > recorded + 1e-8)
                     if (not partial and st_u not in ("FILLED", "CANCELED", "REJECTED", "EXPIRED")
                             or not math.isfinite(float(fq)) or float(fq) < recorded - 1e-8

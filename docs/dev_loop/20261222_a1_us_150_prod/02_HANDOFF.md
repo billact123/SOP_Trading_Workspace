@@ -1097,3 +1097,104 @@ collecting ... collected 620 items
 ```
 
 `git diff --check main` 无输出，`git diff --name-status main` 共 91 项，含接手前的分支差异。`git status --short --untracked-files=all` 与上方短状态一致。相对 `HEAD` 仅修改四个授权文件。本轮使用离线委托与临时 SQLite，未执行实盘操作、提交、推送或打标签。
+
+## 第 9 轮返工交接（2026-12-22）
+
+分支 `feat/a1-us-150-prod`，基线 `719b40f`，接手提交 `f7be4b4`。依据 `03_AUDIT_GLOBAL_R8.md` 及 `03_GLOBAL_REVIEW_ELDER_R8.md`，本轮仅处理 4 项 P1。沿用方案 A 单进程、单实例和既有原子入账，不新增回执重放状态机。
+
+### 改动文件与销项
+
+| 文件 | 本轮改动 |
+|---|---|
+| `bot/exchange/binance_equity_spot.py` | P1-01 在二档发单前捕获钱包复查、报价、预算、可交易校验、门禁和意图登记异常。已有成交时告警并停止补单，返回已成交量、均价和零未决量，由原有首次入账事务建仓。首档异常仍抛出。P1-03 透传活动单非空的 `filledQty`、`executedQty`、`avgFilledPrice`、`avgPrice`、`limitPrice`。P1-04 轮询和撤单复查先校验终态自身累计量，拒绝倒退超过 `1e-8` 或 `FILLED` 数量不大于 `1e-8` 的回报。轮询继续等待，复查冲突则保留未决敞口并中止二档。 |
+| `bot/runner.py` | P1-02 引擎 A 对非终态的有限正增量即时原子入账，包括 `UNKNOWN`。按已登记累计量去重，保持禁买。P1-03 检查活动单和历史单的原始状态，缺量部分成交沿用挂单状态保存，重复查询也不能凭零量终态核销。 |
+| `bot/tests/test_a1_us_150_trail_cap.py` | 增加下列 6 项回归，参数化后 9 个用例。使用离线原始响应、真实适配器解析、执行器及磁盘临时 SQLite。仅在适配器模块内模拟轮询时间。 |
+| `docs/dev_loop/20261222_a1_us_150_prod/02_HANDOFF.md` | 追加本轮交接与验收记录。 |
+
+### R9 回归
+
+| 编号 | 测试名称 | 断言 |
+|---|---|---|
+| R9-01 | `test_r9_01_requote_failure_protects_first_fill` | 二档报价超时、空报价均只发首档。4 股以均价 99 建仓，止损 92，15 秒守护完整卖出 4 股。 |
+| R9-02 | `test_r9_02_unknown_positive_delta_guard` | 末档详情确认 2 股后超时、历史为空。重复查单仍为 4、2 两笔流水，挂单和禁买保留，守护完整卖出 6 股。 |
+| R9-03 | `test_r9_03_raw_open_order_blocks_zero_cancel` | 二档发送超时后按客户编号经真实 `get_open_orders()` 找回，校验五个原始字段。分别覆盖活动单成交 2 股、活动单缺量和历史单缺量，重复对账均不被 `CANCELED 0` 核销。 |
+| R9-04 | `test_r9_04_history_regression_after_486218` | 部分成交 2 股后，详情报 `486218`，历史返回 `CANCELED 0`，保留末档 2 股进度、总持仓 6 股和禁买门禁。 |
+| R9-05 | `test_r9_05_cancel_regression_stops_second_tier` | 首档 2 股后撤单复查为 `CANCELED 0`，仅发一次委托，2 股受保护，8 股保留预留。 |
+| R9-06 | `test_r9_06_terminal_delta_matches_wallet_once` | 历史回退后忽略 `FILLED 0`，继续轮询至可信累计 3 股。仅补 1 股，流水 4、2、1，模拟钱包和持仓均为 7 股，挂单核销并解除禁买。 |
+
+### 定向实测
+
+在工作树根目录使用指定 Python 3.12.15。试跑既有 R8-06 时，pytest 创建临时目录后出现 `PermissionError: [WinError 5]`，汇总为 `145 deselected, 1 error in 0.37s`，沙箱外运行审批返回 `approval request failed`。沿用上轮做法，每次使用系统临时目录下独立的 `PYTEST_DEBUG_TEMPROOT`，通过临时插件 `PYTEST_PLUGINS=r9_tempdirs` 仅让该目录下的 `Path.mkdir(mode=0o700)` 使用 Windows 默认继承权限。设置 `PYTHONDONTWRITEBYTECODE=1`、`PYTEST_ADDOPTS=-p no:cacheprovider`，运行结束后移除临时插件。未改虚拟环境、测试收集规则和项目配置。R8-06 复测为 `1 passed, 145 deselected in 0.86s`。
+
+以下为同一条定向命令的汇总行。依次为修复前、修复后，以及增加历史单缺量参数和零量全成回报后的结果。
+
+```text
+$py = '..\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe'
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -q -rs -k test_r9_ --tb=short
+8 failed, 146 deselected in 4.69s
+8 passed, 146 deselected in 3.93s
+9 passed, 146 deselected in 5.94s
+```
+
+另用 `& $py -` 执行离线断言，覆盖二档钱包、可交易校验、门禁、登记异常及首档登记异常，逐一注入四种终态的数量回退并确认继续轮询至可信终态。汇总行如下。
+
+```text
+tier checks: 5 passed
+terminal checks: 4 passed
+```
+
+### 首轮验收发现与复测
+
+首轮专项与全量并行，汇总分别为 `1 failed, 154 passed in 168.04s (0:02:48)` 和 `2 failed, 627 passed in 518.47s (0:08:38)`。两者均触发既有 `test_tier_replacement_rollback_keeps_first_order` 的旧预期。该测试要求二档登记回滚后跳过建仓，和 P1-01 冲突。保留原 SQLite 回滚注入，增加两种情形的参数化断言。正常首次入账应立即保护 4 股且重启不重记。叠加首次入账失败时仍须保留首档订单并在重启后恢复 4 股。由此专项在原 146 例基础上增 9 个 R9 用例和 1 个回滚用例。
+
+首轮全量另有 `test_r4_p0_b08_stale_flatten_sell_pending_cancel_and_post_close_lock` 在等待全平线程后读取空的 `out_f[0]` 触发 `IndexError`。单独复测通过，未改该测试、超时或相关全平逻辑。两项定向复测的真实输出如下。
+
+```text
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -q -rs -k "test_tier_replacement_rollback_keeps_first_order or test_r9_" --tb=short
+...........                                                              [100%]
+11 passed, 145 deselected in 18.11s
+
+& $py -m pytest bot/tests/test_simple_earn_auto_sweep.py::test_r4_p0_b08_stale_flatten_sell_pending_cancel_and_post_close_lock -q -rs
+.                                                                        [100%]
+1 passed in 2.57s
+```
+
+### R8 返工单规定的四条最终验收命令
+
+四条命令均退出 0。两组 pytest 均零失败、零跳过。`git diff --check 719b40f` 无输出。
+
+```text
+$py = '..\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe'
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -q -rs
+........................................................................ [ 46%]
+........................................................................ [ 92%]
+............                                                             [100%]
+156 passed in 172.80s (0:02:52)
+
+& $py -m pytest bot/tests -q -rs
+........................................................................ [ 11%]
+........................................................................ [ 22%]
+........................................................................ [ 34%]
+........................................................................ [ 45%]
+........................................................................ [ 57%]
+........................................................................ [ 68%]
+........................................................................ [ 80%]
+........................................................................ [ 91%]
+......................................................                   [100%]
+630 passed in 412.21s (0:06:52)
+
+git diff --check 719b40f
+
+git status --short
+warning: could not open directory 'UsersbilllAppDataLocalTempa1_r8_a5abd63f83444441acd96eb39c3a319b/': Permission denied
+ M bot/exchange/binance_equity_spot.py
+ M bot/runner.py
+ M bot/tests/test_a1_us_150_trail_cap.py
+ M docs/dev_loop/20261222_a1_us_150_prod/02_HANDOFF.md
+?? docs/dev_loop/20261222_a1_us_150_prod/03_AUDIT_GLOBAL_R8.md
+?? docs/dev_loop/20261222_a1_us_150_prod/03_GLOBAL_REVIEW_ELDER_R8.md
+?? docs/dev_loop/20261222_a1_us_150_prod/codex_elder_session.json
+?? docs/dev_loop/20261222_a1_us_150_prod/codex_session.json
+```
+
+状态中的 R8 临时目录访问警告、两份未跟踪审查单与两份未跟踪会话文件在接手时已存在。未清理或改动这些文件和目录，Git 无法枚举该临时目录。相对 `HEAD` 仅修改上述四个授权文件。未处理 P2/P3，未改变策略、止损规则、15 秒守护触发条件或生产配置。仅执行本地离线验证，未下单、部署、提交、推送或打标签。

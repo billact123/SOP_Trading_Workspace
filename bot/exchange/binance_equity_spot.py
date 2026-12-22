@@ -28,6 +28,11 @@ from bot.exchange.binance_futures import BinanceAPIError, SecurityViolation
 logger = logging.getLogger(__name__)
 
 
+def _invalid_terminal_qty(status: str, qty: float, observed: float) -> bool:
+    return (status in ("FILLED", "CANCELED", "REJECTED", "EXPIRED")
+            and (not math.isfinite(qty) or qty < observed - 1e-8 or (status == "FILLED" and qty <= 1e-8)))
+
+
 def _parse_binance_ts_ms(val: Any, fallback_ms: int) -> int:
     """解析币安 SAPI 毫秒时间戳或 UTC 日期字符串（例如 '2026-12-09 10:15:30'）。"""
     if val is None or val == "":
@@ -2022,6 +2027,8 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                     "price": float(o.get("limitPrice", o.get("price", 0.0)) or 0.0),
                     "qty": float(o.get("qty", o.get("quantity", 0.0)) or 0.0),
                     "status": str(o.get("status", "")).upper(),
+                    **{k: o[k] for k in ("filledQty", "executedQty", "avgFilledPrice", "avgPrice", "limitPrice")
+                       if o.get(k) not in (None, "")},
                 }
             )
         return out
@@ -2139,6 +2146,12 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 status = str(detail.get("status", "")).upper()
                 seen_qty = float(detail.get("filledQty", detail.get("executedQty", 0.0)) or 0.0)
                 seen_px = float(detail.get("avgFilledPrice") or detail.get("avgPrice") or detail.get("limitPrice") or 0.0)
+                if _invalid_terminal_qty(status, seen_qty, filled_qty):
+                    logger.warning("订单 %s 忽略终态 %s，成交量 %s 不可信，已观测 %s 股",
+                                   order_id, status, seen_qty, filled_qty)
+                    status = "PARTIALLY_FILLED" if filled_qty > 1e-8 else "UNKNOWN"
+                    time.sleep(0.4)
+                    continue
                 if seen_qty >= filled_qty and seen_px > 0:
                     avg_px = seen_px
                 filled_qty = max(filled_qty, seen_qty)
@@ -2312,85 +2325,91 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         pre_wallet_qty = self._get_funding_symbol_qty(symbol)
 
         for idx, slip in enumerate((entry_slippage_pct, retry_slippage_pct)):
-            if idx > 0 and pre_wallet_qty is not None:
-                cur_wq = self._get_funding_symbol_qty(symbol)
-                if cur_wq is not None:
-                    wallet_delta = max(0.0, cur_wq - pre_wallet_qty)
-                    if wallet_delta > filled_total + 1e-8:
-                        extra = floor_to_step(min(target_qty, wallet_delta) - filled_total, spec.step_size)
-                        if extra >= spec.min_qty:
-                            _, ask_ref = self.get_book_ticker(symbol)
-                            filled_total += extra
-                            weighted_notional += extra * ask_ref
-                            logger.warning(
-                                "第二档买入前检测到资金钱包已新增 %s %.4f 股，跳过重复下单",
-                                symbol, extra,
-                            )
-            rem = floor_to_step(target_qty - filled_total, spec.step_size)
-            if rem < spec.min_qty:
-                break
-            _, ask1 = self.get_book_ticker(symbol)
-            if filled_total > 0 and not self._is_tradable_rem(rem, ask1, spec):
-                break
-            limit_px = round(ask1 * (1.0 + slip), 2)
-            if limit_px <= 0:
-                break
-            # B09: 每档委托前严格按剩余名义额与剩余可用现金（扣已成交与手续费）以本档限价重新向下取整股数，杜绝二档重报价越界
-            step_d = Decimal(str(spec.step_size)) if spec.step_size > 0 else Decimal("0.00000001")
-            lpx_d = Decimal(str(limit_px))
-            if max_notional_budget is not None and math.isfinite(float(max_notional_budget)):
-                rem_not_d = max(Decimal("0"), Decimal(str(max_notional_budget)) - Decimal(str(weighted_notional)))
-                max_q_not = floor_to_step(float(rem_not_d / lpx_d), spec.step_size)
-                while max_q_not > 0 and (Decimal(str(max_q_not)) * lpx_d) > rem_not_d:
-                    max_q_not = floor_to_step(max(0.0, max_q_not - float(step_d)), spec.step_size)
-                rem = min(rem, max_q_not)
-            if max_cash_budget is not None and math.isfinite(float(max_cash_budget)):
-                spent_fee = max(0.17, weighted_notional * 0.0005) if weighted_notional > 0 else 0.0
-                rem_cash = max(0.0, float(max_cash_budget) - weighted_notional - spent_fee)
-                tier_fee_res = max(0.17, rem_cash * 0.0005)
-                avail_for_notional = max(0.0, rem_cash - tier_fee_res)
-                avail_d = Decimal(str(avail_for_notional))
-                max_q_cash = floor_to_step(float(avail_d / lpx_d), spec.step_size)
-                while max_q_cash > 0 and (Decimal(str(max_q_cash)) * lpx_d) > avail_d:
-                    max_q_cash = floor_to_step(max(0.0, max_q_cash - float(step_d)), spec.step_size)
-                rem = min(rem, max_q_cash)
-            if rem < spec.min_qty or (rem * limit_px) < spec.min_notional:
-                break
-            if pre_submit_check is not None and not pre_submit_check():
-                logger.warning("下单前最终门禁检查未通过，中止买入 %s (tier=%d)", symbol, idx + 1)
-                break
-            cid = uuid.uuid4().hex
-            place_kw: Dict[str, Any] = {
-                "symbol": symbol,
-                "side": "BUY",
-                "order_type": "LIMIT",
-                "qty": rem,
-                "price": limit_px,
-                "time_in_force": "DAY",
-                "trading_session": session,
-            }
             try:
-                p_params = inspect.signature(self._place_equity_order).parameters
-                if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in p_params.values()) or "client_order_id" in p_params:
-                    place_kw["client_order_id"] = cid
-            except Exception:
-                pass
-            intent = {
-                "symbol": symbol, "engine": engine, "order_id": "", "client_order_id": cid,
-                "qty": float(rem), "limit_price": float(limit_px),
-                "reserved_notional": round(float(rem) * float(limit_px), 6),
-                "status": "SUBMITTING", "recorded_filled_qty": 0.0,
-            }
-            if engine == "A" and filled_total > 0:
-                intent.update(prior_filled_qty=float(filled_total), prior_fill_price=weighted_notional / filled_total)
-            if prev_settled_cid:
-                intent["replace_key"] = prev_settled_cid
-            if on_order_submitted is not None:
-                # 登记失败必须在发单前退出，不能被发送异常处理误认成在途单。
-                on_order_submitted(dict(intent))
-                # 后续补写交易所订单号时只更新本档，不能再次替换。
-                intent.pop("replace_key", None)
-                prev_settled_cid = None
+                if idx > 0 and pre_wallet_qty is not None:
+                    cur_wq = self._get_funding_symbol_qty(symbol)
+                    if cur_wq is not None:
+                        wallet_delta = max(0.0, cur_wq - pre_wallet_qty)
+                        if wallet_delta > filled_total + 1e-8:
+                            extra = floor_to_step(min(target_qty, wallet_delta) - filled_total, spec.step_size)
+                            if extra >= spec.min_qty:
+                                _, ask_ref = self.get_book_ticker(symbol)
+                                filled_total += extra
+                                weighted_notional += extra * ask_ref
+                                logger.warning(
+                                    "第二档买入前检测到资金钱包已新增 %s %.4f 股，跳过重复下单",
+                                    symbol, extra,
+                                )
+                rem = floor_to_step(target_qty - filled_total, spec.step_size)
+                if rem < spec.min_qty:
+                    break
+                _, ask1 = self.get_book_ticker(symbol)
+                if filled_total > 0 and not self._is_tradable_rem(rem, ask1, spec):
+                    break
+                limit_px = round(ask1 * (1.0 + slip), 2)
+                if limit_px <= 0:
+                    break
+                # B09: 每档委托前严格按剩余名义额与剩余可用现金（扣已成交与手续费）以本档限价重新向下取整股数，杜绝二档重报价越界
+                step_d = Decimal(str(spec.step_size)) if spec.step_size > 0 else Decimal("0.00000001")
+                lpx_d = Decimal(str(limit_px))
+                if max_notional_budget is not None and math.isfinite(float(max_notional_budget)):
+                    rem_not_d = max(Decimal("0"), Decimal(str(max_notional_budget)) - Decimal(str(weighted_notional)))
+                    max_q_not = floor_to_step(float(rem_not_d / lpx_d), spec.step_size)
+                    while max_q_not > 0 and (Decimal(str(max_q_not)) * lpx_d) > rem_not_d:
+                        max_q_not = floor_to_step(max(0.0, max_q_not - float(step_d)), spec.step_size)
+                    rem = min(rem, max_q_not)
+                if max_cash_budget is not None and math.isfinite(float(max_cash_budget)):
+                    spent_fee = max(0.17, weighted_notional * 0.0005) if weighted_notional > 0 else 0.0
+                    rem_cash = max(0.0, float(max_cash_budget) - weighted_notional - spent_fee)
+                    tier_fee_res = max(0.17, rem_cash * 0.0005)
+                    avail_for_notional = max(0.0, rem_cash - tier_fee_res)
+                    avail_d = Decimal(str(avail_for_notional))
+                    max_q_cash = floor_to_step(float(avail_d / lpx_d), spec.step_size)
+                    while max_q_cash > 0 and (Decimal(str(max_q_cash)) * lpx_d) > avail_d:
+                        max_q_cash = floor_to_step(max(0.0, max_q_cash - float(step_d)), spec.step_size)
+                    rem = min(rem, max_q_cash)
+                if rem < spec.min_qty or (rem * limit_px) < spec.min_notional:
+                    break
+                if pre_submit_check is not None and not pre_submit_check():
+                    logger.warning("下单前最终门禁检查未通过，中止买入 %s (tier=%d)", symbol, idx + 1)
+                    break
+                cid = uuid.uuid4().hex
+                place_kw: Dict[str, Any] = {
+                    "symbol": symbol,
+                    "side": "BUY",
+                    "order_type": "LIMIT",
+                    "qty": rem,
+                    "price": limit_px,
+                    "time_in_force": "DAY",
+                    "trading_session": session,
+                }
+                try:
+                    p_params = inspect.signature(self._place_equity_order).parameters
+                    if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in p_params.values()) or "client_order_id" in p_params:
+                        place_kw["client_order_id"] = cid
+                except Exception:
+                    pass
+                intent = {
+                    "symbol": symbol, "engine": engine, "order_id": "", "client_order_id": cid,
+                    "qty": float(rem), "limit_price": float(limit_px),
+                    "reserved_notional": round(float(rem) * float(limit_px), 6),
+                    "status": "SUBMITTING", "recorded_filled_qty": 0.0,
+                }
+                if engine == "A" and filled_total > 0:
+                    intent.update(prior_filled_qty=float(filled_total), prior_fill_price=weighted_notional / filled_total)
+                if prev_settled_cid:
+                    intent["replace_key"] = prev_settled_cid
+                if on_order_submitted is not None:
+                    # 登记失败必须在发单前退出，不能被发送异常处理误认成在途单。
+                    on_order_submitted(dict(intent))
+                    # 后续补写交易所订单号时只更新本档，不能再次替换。
+                    intent.pop("replace_key", None)
+                    prev_settled_cid = None
+            except Exception as exc:
+                if idx == 0 or filled_total <= 0:
+                    raise
+                logger.warning("%s 第二档买入准备失败，中止补单并保留已成交 %s 股: %s", symbol, filled_total, exc)
+                break
             try:
                 oid = self._place_equity_order(**place_kw)
             except Exception as exc:
@@ -2433,10 +2452,15 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                     logger.warning("买单 %s 撤单复查异常，保留已确认成交 %s 股: %s", oid, fq, exc)
                     st_final = "UNKNOWN"
                 else:
-                    if fq_after >= fq and apx_after > 0:
-                        apx = apx_after
-                    fq = max(fq, fq_after)
                     st_final = str(st_after or "").upper()
+                    if _invalid_terminal_qty(st_final, fq_after, fq):
+                        logger.warning("买单 %s 撤单复查忽略终态 %s，成交量 %s 不可信，已观测 %s 股",
+                                       oid, st_final, fq_after, fq)
+                        st_final = "PARTIALLY_FILLED" if fq > 1e-8 else "UNKNOWN"
+                    elif fq_after >= fq:
+                        if apx_after > 0:
+                            apx = apx_after
+                        fq = fq_after
             if fq <= 0 and pre_wallet_qty is not None:
                 cur_wq = self._get_funding_symbol_qty(symbol)
                 if cur_wq is not None:
