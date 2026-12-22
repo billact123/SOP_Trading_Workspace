@@ -328,7 +328,7 @@ def test_risk_filter(monkeypatch, price):
 
 
 def test_ranking_buffer_and_dates():
-    assert b.percentiles(dict(a=1, b=2, c=2, d=3)) == dict(a=0., b=.5, c=.5, d=1.)
+    assert b.doubled_ranks(dict(a=1, b=2, c=2, d=3)) == dict(a=0, b=3, c=3, d=6)
     scores = {f"S{i:02}": 1. for i in reversed(range(36))}
     before = b.select_members(scores, set())
     assert before == {f"S{i:02}" for i in range(30)}
@@ -341,6 +341,59 @@ def test_ranking_buffer_and_dates():
     assert len(b.rebalance_dates(q, "M")) == 5
 
 
+@pytest.mark.parametrize("day,prior,first,second,eligible,key,second_was_member", [
+    ("2005-10-03", "2005-07-01", "BA_USDT", "GILDUSDT", 69, 268, True),
+    ("2024-10-01", "2024-07-01", "LLYUSDT", "RTXUSDT", 99, 456, False),
+])
+def test_b3_real_buffer_boundary(data, full, day, prior, first, second, eligible, key, second_was_member):
+    symbols = b.ref.make_us_pools(data)[b.PIT]
+    spy = b.cr.build_clean_spy_r63(data["SPYUSDT"])
+    scores = b.pit_scores(symbols, day, spy, .5)
+    assert len(scores) == eligible
+    assert scores[first] == scores[second] == key
+    assert sorted(scores, key=lambda s: (-scores[s], s))[34:36] == [first, second]
+    members = full[b.CENTERS[b.B3], b.PIT]["_members"]
+    assert first in members[prior] and (second in members[prior]) == second_was_member
+    assert first in members[day] and second not in members[day]
+
+
+@pytest.mark.parametrize("weight,dv_order,rs_order,key", [
+    (.25, "ABCDEF", "BCDAEF", 6),   # A (0, 3)，B (1, 0)
+    (.50, "ABCDEF", "CDBAEF", 12),  # A (0, 3)，B (1, 2)
+    (.75, "ACDBEF", "CDBAEF", 18),  # A (0, 3)，B (3, 2)
+])
+def test_b3_equal_scores_from_distinct_ranks(weight, dv_order, rs_order, key):
+    dates = [f"2020-{i:03}" for i in range(64)]
+    # 首柱只影响动量，后 63 柱的价格固定，成交额由成交量决定。
+    symbols = [stock(s, dates) for s in "FEDCBA"]
+    for u in symbols:
+        u.close[0] = 100. - rs_order.index(u.symbol)
+        u.vol[1:] = [1. + dv_order.index(u.symbol)] * 63
+    scores = b.pit_scores(symbols, "2021-01-04", {dates[-1]: 0.}, weight)
+    assert all(type(v) is int for v in scores.values())
+    assert scores["A"] == scores["B"] == key
+    # 另放入 29 个高分候选，最后一个名额必须按代码升序分给 A。
+    leaders = {f"S{i}": key + 1 for i in range(29)}
+    assert b.select_members({**leaders, "B": scores["B"], "A": scores["A"]}, set()) == set(leaders) | {"A"}
+
+
+def test_b3_boundary_pending_order(data, monkeypatch):
+    def replay():
+        return b.us_run(data, b.PIT, b.CENTERS[b.B3], start="2005-07-01", end="2005-10-03")
+
+    actual = replay()
+    assert "GILDUSDT" in actual["_members"]["2005-07-01"]
+    assert "GILDUSDT" not in actual["_members"]["2005-10-03"]
+    assert actual["diagnostics"]["dropped"] == 1
+    assert not any(e[:2] == ("2005-10-03", "GILDUSDT") for e in actual["_entries"])
+    # 对照只冻结上期成分，确认同一笔真实挂单在保留资格时能够成交。
+    monkeypatch.setattr(b, "rebalance_dates", lambda qqq, freq: ["2005-07-01"])
+    frozen = replay()
+    assert frozen["diagnostics"]["dropped"] == 0
+    assert [(e[1], e[5]) for e in frozen["_entries"] if e[0] == "2005-10-03"] == [
+        ("GILDUSDT", "2005-09-30")]
+
+
 def test_strict_history_and_missing_bar():
     dates = [f"2020-{i:03}" for i in range(65)]
     u, v = stock("X", dates), stock("Y", dates[:-1])
@@ -348,11 +401,11 @@ def test_strict_history_and_missing_bar():
     u.vol[0], u.vol[1] = 1e12, 1.
     v.close[-1] = 110.
     spy = {dates[-2]: .01}
-    assert b.pit_scores([u, v], dates[-1], spy, .5) == {"X": 0., "Y": 1.}
+    assert b.pit_scores([u, v], dates[-1], spy, .5) == {"X": 0, "Y": 8}
     assert not b.pit_scores([u], dates[-1], {}, .5)
     assert not b.pit_scores([u], dates[-2], {dates[-3]: 0.}, .5)
     u.vol[2] = math.nan
-    assert b.pit_scores([u, v], dates[-1], spy, .25) == {"X": .75, "Y": .25}
+    assert b.pit_scores([u, v], dates[-1], spy, .25) == {"X": 6, "Y": 2}
 
 
 def test_rebalance_pending_and_removed_position(monkeypatch):

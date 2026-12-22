@@ -85,13 +85,14 @@ def secondary(u, i, ds, regime, spy, model, ema):
                              eng=model.engine, scale=model.risk_scale)
 
 
-def percentiles(values):
+def doubled_ranks(values):
+    """并列组的首尾下标之和等于从零起算的平均排名的两倍。"""
     ranks = {}
     start = 0
     for _, group in groupby(sorted(values, key=values.get), key=values.get):
         tied = list(group)
-        rank = (start + (len(tied) - 1) / 2) / max(1, len(values) - 1)
-        ranks.update(dict.fromkeys(tied, rank))
+        rank2 = 2 * start + len(tied) - 1
+        ranks.update(dict.fromkeys(tied, rank2))
         start += len(tied)
     return ranks
 
@@ -115,12 +116,14 @@ def pit_scores(symbols, date, spy, weight):
                     break
         if len(amounts) == 63:
             dv[u.symbol], rs[u.symbol] = fmean(amounts), excess
-    liquidity, momentum = percentiles(dv), percentiles(rs)
-    return {s: (1 - weight) * liquidity[s] + weight * momentum[s] for s in dv}
+    # 预注册权重均为 1/4 的整数倍。省去公共分母，避免同分时浮点尾差干扰代码排序。
+    dv_rank2, rs_rank2 = doubled_ranks(dv), doubled_ranks(rs)
+    w4 = int(weight * 4)
+    return {s: (4 - w4) * dv_rank2[s] + w4 * rs_rank2[s] for s in dv}
 
 
-def select_members(scores, previous):
-    order = sorted(scores, key=lambda s: (-scores[s], s))
+def select_members(score_key, previous):
+    order = sorted(score_key, key=lambda s: (-score_key[s], s))
     chosen = set(order[:35]).intersection(previous)
     for sym in order:
         if len(chosen) == 30:
