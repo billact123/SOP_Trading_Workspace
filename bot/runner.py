@@ -436,19 +436,35 @@ class SopBotEngine:
 
     def _pending_order_detail(self, oid, rec, row=None, *, cancel=False):
         terminal = ("FILLED", "CANCELED", "EXPIRED", "REJECTED")
+        recorded = float(rec.get("recorded_filled_qty") or 0.0)
 
-        def terminal_detail(item):
-            if not isinstance(item, dict) or str(item.get("status", "")).upper() not in terminal:
+        def valid_detail(status, qty, px):
+            status = str(status or "").strip().upper()
+            try:
+                qty = float(qty)
+            except (TypeError, ValueError, OverflowError):
                 return None
-            qty = item.get("filledQty", item.get("executedQty"))
+            if not status or not math.isfinite(qty) or qty < 0:
+                return None
+            return status, qty, _sanitize_positive_float(px)
+
+        def parse_detail(item):
+            if not isinstance(item, dict):
+                return None
+            qty = item.get("filledQty")
             if qty in (None, ""):
-                return None
-            return (str(item["status"]).upper(), float(qty),
-                    float(item.get("avgFilledPrice") or item.get("avgPrice") or item.get("limitPrice") or 0))
+                qty = item.get("executedQty")
+            px = (_sanitize_positive_float(item.get("avgFilledPrice"))
+                  or _sanitize_positive_float(item.get("avgPrice")) or item.get("limitPrice"))
+            return valid_detail(item.get("status"), qty, px)
 
-        detail = terminal_detail(row)
-        if detail:
-            return detail
+        def confirmed(detail, observed):
+            return (detail and detail[0] in terminal and detail[1] >= max(recorded, observed) - 1e-8
+                    and (detail[0] != "FILLED" or detail[1] > 0))
+
+        row = parse_detail(row)
+        if confirmed(row, 0.0):
+            return row
         if cancel and hasattr(self.broker, "_cancel_order"):
             try:
                 self.broker._cancel_order(oid)
@@ -456,17 +472,41 @@ class SopBotEngine:
                 logger.warning("撤销未决单 %s 异常: %s", oid, exc)
         try:
             polled = self.broker._poll_order_detail(oid, timeout_sec=0.5)
+            if polled:
+                polled = valid_detail(*polled)
         except Exception as exc:
             logger.warning("未决单 %s 详情查询失败，回退历史订单: %s", oid, exc)
             polled = None
-        if polled and str(polled[0]).upper() in terminal:
-            return polled
+        hist = None
         lookup = getattr(self.broker, "_lookup_order_in_history", None)
-        if lookup:
-            detail = terminal_detail(lookup(oid, since_ms=rec.get("created_ms")))
-            if detail:
-                return detail
-        return polled or ("UNKNOWN", 0.0, 0.0)
+        if lookup and not confirmed(polled, row[1] if row else 0.0):
+            try:
+                hist = parse_detail(lookup(oid, since_ms=rec.get("created_ms")))
+            except Exception as exc:
+                logger.warning("未决单 %s 历史查询失败，保留已有观测: %s", oid, exc)
+
+        # 同一订单各来源均为累计量。已入账量只作核销下限，不能当作本轮回报。
+        observations = [d for d in (polled, hist, row) if d]
+        max_obs_qty = max((q for _, q, _ in observations), default=0.0)
+        best_px = next((px for _, q, px in observations if q == max_obs_qty and px > 0), 0.0)
+        regressed = False
+        for detail in observations:
+            status, qty, _ = detail
+            if status not in terminal:
+                continue
+            if confirmed(detail, max_obs_qty):
+                return status, qty, best_px
+            if qty < max(max_obs_qty, recorded) - 1e-8:
+                regressed = True
+                logger.warning("未决单 %s 终态 %s 成交量回退，忽略该终态：回报 %s，最大观测 %s，已入账 %s",
+                               oid, status, qty, max_obs_qty, recorded)
+        if regressed:
+            status = "PARTIALLY_FILLED" if max_obs_qty > 1e-8 else "UNKNOWN"
+        elif any(st == "PARTIALLY_FILLED" for st, _, _ in observations):
+            status = "PARTIALLY_FILLED"
+        else:
+            status = next((st for st, _, _ in observations if st not in terminal), "UNKNOWN")
+        return status, max_obs_qty, best_px
 
     def _book_prior_buy(self, key: str, rec: Dict, trade_date: str) -> Dict:
         """调用方持有标的锁和操作锁。末档仍未决时先保护已确认的前档成交。"""

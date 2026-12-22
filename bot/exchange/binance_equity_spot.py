@@ -2126,10 +2126,13 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 raw = self._signed_request("GET", "/sapi/v1/equity/order/detail", {"orderId": order_id})
                 if isinstance(raw, dict):
                     detail = raw
-            except BinanceAPIError as e:
-                if e.code == 486218:
+            except Exception as e:
+                if isinstance(e, BinanceAPIError) and e.code == 486218:
                     # 币安美股现货下单异步落库，首查可能短暂返回 486218 Order not found；回退查 history 并重试
                     detail = self._lookup_order_in_history(order_id)
+                elif filled_qty > 0:
+                    logger.warning("订单 %s 轮询异常，保留已确认成交 %s 股: %s", order_id, filled_qty, e)
+                    return "UNKNOWN", filled_qty, avg_px
                 else:
                     raise
             if isinstance(detail, dict):
@@ -2420,12 +2423,20 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             st, fq, apx = self._poll_order_detail(oid, timeout_sec=10.0)
             st_final = str(st or "").upper()
             if st_final != "FILLED":
-                self._cancel_order(oid)
-                st_after, fq_after, apx_after = self._poll_order_detail(oid, timeout_sec=2.0)
-                if fq_after >= fq and apx_after > 0:
-                    apx = apx_after
-                fq = max(fq, fq_after)
-                st_final = str(st_after or "").upper()
+                try:
+                    self._cancel_order(oid)
+                except Exception as exc:
+                    logger.warning("买单 %s 撤单异常，继续复查: %s", oid, exc)
+                try:
+                    st_after, fq_after, apx_after = self._poll_order_detail(oid, timeout_sec=2.0)
+                except Exception as exc:
+                    logger.warning("买单 %s 撤单复查异常，保留已确认成交 %s 股: %s", oid, fq, exc)
+                    st_final = "UNKNOWN"
+                else:
+                    if fq_after >= fq and apx_after > 0:
+                        apx = apx_after
+                    fq = max(fq, fq_after)
+                    st_final = str(st_after or "").upper()
             if fq <= 0 and pre_wallet_qty is not None:
                 cur_wq = self._get_funding_symbol_qty(symbol)
                 if cur_wq is not None:

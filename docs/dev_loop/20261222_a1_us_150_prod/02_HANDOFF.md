@@ -981,3 +981,119 @@ git status --short --untracked-files=all
  M bot/tests/test_a1_us_150_trail_cap.py
  M docs/dev_loop/20261222_a1_us_150_prod/02_HANDOFF.md
 ```
+
+## 第四阶段第 8 轮靶向返工（2026-12-22）
+
+分支 `feat/a1-us-150-prod`，基线 `719b40f`，接手提交 `e4303e3`。按 [R7 返工单](03_AUDIT_GLOBAL_R7.md) 和 [独立审查单](03_GLOBAL_REVIEW_ELDER_R7.md) 仅处理两项 P1。沿用方案 A 的单进程、单实例假设及现有入账事务。未新增回执重放机制，未处理 P2、P3，未改交易规则、守护触发条件或生产配置。
+
+### 销项与文件
+
+| 编号 | 改动文件 | 结果 |
+| --- | --- | --- |
+| P1-01 | `bot/exchange/binance_equity_spot.py` | 轮询已观察到正成交时，后续请求异常告警并返回 `UNKNOWN`、数量与均价。零成交仍抛出异常，保留 `486218` 历史回退。撤单与复查分开捕获异常，复查失败时保留本档成交和剩余预留，停止补发。现有 `apply_initial_buy_fill_atomic()` 立即登记全部已确认股份和末档进度。 |
+| P1-02 | `bot/runner.py` | `_pending_order_detail()` 校验非空状态及有限非负累计量，接收历史部分成交。用活动单、详情、历史的最大观测量和对应有效价格归并，终态同时校验最大观测量及已入账量，容差 `1e-8`。忽略并告警数量回退的终态，拒绝零量 `FILLED`，保留未决买单及禁买门禁。可信增量沿用 `apply_pending_buy_fill_atomic()`，正常终态不额外查询历史。 |
+| 回归 | `bot/tests/test_a1_us_150_trail_cap.py` | 追加六项离线测试及共用断言，原有用例未修改。 |
+| 交接 | `docs/dev_loop/20261222_a1_us_150_prod/02_HANDOFF.md` | 追加本轮说明、命令、实测输出与环境限制。 |
+
+### 新增回归
+
+| 编号 | 测试名称 | 实测结果 |
+| --- | --- | --- |
+| R8-01 | `test_r8_01_first_tier_recheck_timeout_guard` | 首档 2 股立即入账，预留 8 股，未补发，守护一次卖出 2 股。 |
+| R8-02 | `test_r8_02_last_tier_recheck_timeout_guard` | 真实轮询解析配合离线请求，首档 4 股、末档 2 股，撤单和复查异常后仍登记 6 股，入场 ATR 为 4，止损为 92，守护一次卖出 6 股。 |
+| R8-03 | `test_r8_03_recheck_timeout_terminal_delta_and_credit_once` | 已入账 6 股后全平 7 股，末档累计由 2 增至 6，重启后仅补 4 股并抵扣 1 股，净仓 3 股，买入流水为 6、4。 |
+| R8-04 | `test_r8_04_history_partial_after_detail_timeout_guard` | 详情超时，历史确认 2 股，连续两次看门狗只补一次，保留挂单及门禁，守护覆盖 6 股。 |
+| R8-05 | `test_r8_05_regressed_history_cannot_clear_partial` | 详情部分成交 2 股，历史回报 `CANCELED 0`，告警并保留 6 股持仓、末档进度和禁买门禁。 |
+| R8-06 | `test_r8_06_terminal_convergence_reopens_buy_gate` | 活动单 2 股高于详情和历史的零量终态，按 2 股入账。两接口恢复至累计 3 股后本地与钱包均为 7 股，流水为 4、2、1，核销挂单并恢复买入。 |
+
+### 实测环境与定向验证
+
+在工作树根目录使用指定虚拟环境，Python 3.12.15、pytest 9.2.0。首次定向测试在创建 `tmp_path` 时遇到 `PermissionError: [WinError 5]`，输出 `140 deselected, 2 warnings, 6 errors in 0.83s`。沙箱外运行的审批请求返回 `approval request failed`。尝试通过 `PYTEST_ADDOPTS` 设置临时目录时路径反斜杠被解析掉，工作树根目录误建一个不可访问的临时目录，清理审批同样失败，见下方 Git 警告。
+
+后续每次在系统临时目录新建独立的 `PYTEST_DEBUG_TEMPROOT`，用 `PYTEST_ADDOPTS=-p no:cacheprovider` 关闭缓存。仅对该临时根目录内的 `Path.mkdir(mode=0o700)` 使用 Windows 默认继承权限，避免沙箱进程失去访问权。修复前后定向验证通过进程内 `runpy.run_module('pytest', run_name='__main__')` 执行，验收命令通过临时目录内的 `PYTEST_PLUGINS=r8_tempdirs` 加载相同处理，测试结束删除临时插件。未修改虚拟环境、测试选择规则或项目配置。
+
+```powershell
+$py = '..\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe'
+& $py -c $run bot/tests/test_a1_us_150_trail_cap.py -q -rs -k "test_r8_" --tb=short
+```
+
+修复前后汇总行依次如下。
+
+```text
+6 failed, 140 deselected in 3.17s
+6 passed, 140 deselected in 3.79s
+```
+
+单独复测全部调用 `interrupt_second_buy` 的既有用例与六项新增回归，以及写接口加固测试。两条命令均退出 0。
+
+```text
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -q -rs -k "second_poll_failure_preserves_first_buy or flatten_prior_then_terminal_buy or prior_buy_protected_while_second_new or last_tier_partial or test_r8_"
+14 passed, 132 deselected in 38.25s
+
+& $py -m pytest bot/tests/test_write_api_hardening.py -q -rs
+83 passed in 41.58s
+```
+
+另用 `& $py -` 注入离线请求，核实零成交异常透传、已成交后超时与接口异常、`486218` 回退、无效数量、终态数量容差及历史请求次数，退出 0。汇总输出如下。
+
+```text
+poll: 5 passed
+reconciliation: 13 passed
+```
+
+### R7 返工单四条验收命令
+
+以下命令均退出 0。两次 pytest 均无跳过，`git diff --check 719b40f` 无输出。状态中的两份 R7 审查文件及两份会话文件均为接手前已有的未跟踪文件。
+
+```text
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -q -rs
+........................................................................ [ 49%]
+........................................................................ [ 98%]
+..                                                                       [100%]
+146 passed in 127.74s (0:02:07)
+
+& $py -m pytest bot/tests -q -rs
+........................................................................ [ 11%]
+........................................................................ [ 23%]
+........................................................................ [ 34%]
+........................................................................ [ 46%]
+........................................................................ [ 58%]
+........................................................................ [ 69%]
+........................................................................ [ 81%]
+........................................................................ [ 92%]
+............................................                             [100%]
+620 passed in 510.56s (0:08:30)
+
+git diff --check 719b40f
+
+git status --short
+warning: could not open directory 'UsersbilllAppDataLocalTempa1_r8_a5abd63f83444441acd96eb39c3a319b/': Permission denied
+ M bot/exchange/binance_equity_spot.py
+ M bot/runner.py
+ M bot/tests/test_a1_us_150_trail_cap.py
+ M docs/dev_loop/20261222_a1_us_150_prod/02_HANDOFF.md
+?? docs/dev_loop/20261222_a1_us_150_prod/03_AUDIT_GLOBAL_R7.md
+?? docs/dev_loop/20261222_a1_us_150_prod/03_GLOBAL_REVIEW_ELDER_R7.md
+?? docs/dev_loop/20261222_a1_us_150_prod/codex_elder_session.json
+?? docs/dev_loop/20261222_a1_us_150_prod/codex_session.json
+```
+
+### 规格书补充验收
+
+详细模式复测均退出 0，以下摘录收集行与汇总行。
+
+```text
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -v -rs
+collecting ... collected 146 items
+======================= 146 passed in 182.49s (0:03:02) =======================
+
+& $py -m pytest bot/tests/test_v3b_parity.py bot/tests/test_v4_parity.py -v -rs
+collecting ... collected 3 items
+============================== 3 passed in 1.83s ==============================
+
+& $py -m pytest bot/tests -v -rs
+collecting ... collected 620 items
+======================= 620 passed in 476.91s (0:07:56) =======================
+```
+
+`git diff --check main` 无输出，`git diff --name-status main` 共 91 项，含接手前的分支差异。`git status --short --untracked-files=all` 与上方短状态一致。相对 `HEAD` 仅修改四个授权文件。本轮使用离线委托与临时 SQLite，未执行实盘操作、提交、推送或打标签。

@@ -1495,3 +1495,132 @@ def test_last_tier_partial_credit_and_terminal_delta(engine, monkeypatch):
     assert not restarted._get_pending_buy_orders()
     assert restarted.db.get_open_positions()[SYM].qty == 3
     assert opening_fills(restarted.db) == [4, 2, 4]
+
+
+def assert_pending_protection(engine, qty):
+    rec, = engine._get_pending_buy_orders().values()
+    assert rec["recorded_filled_qty"] == 2 and not engine._can_submit_new_buy()
+    pos = engine.db.get_open_positions()[SYM]
+    assert (pos.qty, pos.entry_atr, pos.initial_sl, pos.cur_sl, pos.sl_order_id) == (
+        qty, 4, 92, 92, "CLIENT_GUARD",
+    )
+    return rec
+
+
+def trigger_pending_buy_guard(engine, qty):
+    engine.broker.get_exchange_positions.return_value = {SYM: {"qty": qty}}
+    engine.broker.get_book_ticker.return_value = (89, 89.01)
+    engine.broker.close_position_protective.return_value = sell_result(qty, qty)
+    assert engine.run_client_sl_guard(force_session_open=True)["triggered"][0]["filled_qty"] == qty
+    assert engine.broker.close_position_protective.call_count == 1
+    assert engine.broker.close_position_protective.call_args.args[1] == qty
+    assert not engine.db.get_open_positions()
+
+
+def test_r8_01_first_tier_recheck_timeout_guard(engine, monkeypatch):
+    engine.broker._poll_order_detail.side_effect = [
+        ("PARTIALLY_FILLED", 2, 100), TimeoutError("撤单复查超时"),
+    ]
+    run_tiered_buy(engine, monkeypatch, 10)
+    rec = assert_pending_protection(engine, 2)
+    assert (rec["order_id"], rec["status"], rec["qty"]) == ("one", "UNKNOWN", 8)
+    assert rec["reserved_notional"] == pytest.approx(8 * rec["limit_price"])
+    assert engine.db.get_open_positions()[SYM].entry_price == 100
+    assert opening_fills(engine.db) == [2]
+    assert engine.broker._place_equity_order.call_count == 1
+    trigger_pending_buy_guard(engine, 2)
+
+
+def test_r8_02_last_tier_recheck_timeout_guard(engine, monkeypatch):
+    # 使用真实轮询，末档已读到部分成交后请求异常，撤单与复查也分别失败。
+    broker = engine.broker
+    first = dict(status="CANCELED", filledQty="4", avgFilledPrice="99")
+    broker._signed_request = Mock(side_effect=[
+        first, first, dict(status="PARTIALLY_FILLED", filledQty="2", avgFilledPrice="100"),
+        BinanceAPIError(-1007, "查单异常", 503), TimeoutError("撤单复查超时"),
+    ])
+    broker._poll_order_detail = BinanceEquitySpotAdapter._poll_order_detail.__get__(broker)
+    broker._cancel_order.side_effect = [True, TimeoutError("撤单超时")]
+    run_tiered_buy(engine, monkeypatch, 10)
+    rec = assert_pending_protection(engine, 6)
+    assert (rec["order_id"], rec["status"], rec["qty"]) == ("two", "UNKNOWN", 4)
+    assert broker._signed_request.call_count == 5 and broker._cancel_order.call_count == 2
+    assert engine.db.get_open_positions()[SYM].entry_price == pytest.approx(596 / 6)
+    assert opening_fills(engine.db) == [6]
+    trigger_pending_buy_guard(engine, 6)
+
+
+def test_r8_03_recheck_timeout_terminal_delta_and_credit_once(engine, monkeypatch):
+    engine.broker._poll_order_detail.side_effect = [
+        ("PARTIALLY_FILLED", 4, 99), ("CANCELED", 4, 99),
+        ("PARTIALLY_FILLED", 2, 100), TimeoutError("撤单复查超时"),
+    ]
+    run_tiered_buy(engine, monkeypatch, 10)
+    assert_pending_protection(engine, 6)
+    engine.broker._poll_order_detail.side_effect = None
+    engine.broker._poll_order_detail.return_value = ("PARTIALLY_FILLED", 2, 100)
+    flatten_wallet(engine, 7)
+    (key, rec), = engine._get_pending_buy_orders().items()
+    assert rec["late_closed_qty"] == 1
+    restarted = make_engine(engine.db.db_path)
+    restarted.broker._poll_order_detail.return_value = ("FILLED", 6, 100)
+    assert restarted._reconcile_pending_buy_orders()["resolved"] == [key]
+    assert not restarted._reconcile_pending_buy_orders()["resolved"]
+    assert restarted.db.get_open_positions()[SYM].qty == 3
+    assert opening_fills(restarted.db) == [6, 4]
+    assert engine.broker.close_position_protective.call_count == 1
+
+
+def test_r8_04_history_partial_after_detail_timeout_guard(engine, monkeypatch):
+    interrupt_second_buy(engine, monkeypatch)
+    engine.broker.get_exchange_positions.return_value = {SYM: {"qty": 6}}
+    engine.broker._poll_order_detail.side_effect = TimeoutError("详情超时")
+    engine.broker._lookup_order_in_history = Mock(return_value=dict(
+        status="PARTIALLY_FILLED", executedQty="2", avgPrice="100",
+    ))
+    for _ in range(2):
+        assert not engine.run_watchdog(skip_yield_sync=True)["orphans"]
+        assert_pending_protection(engine, 6)
+        assert opening_fills(engine.db) == [4, 2]
+    trigger_pending_buy_guard(engine, 6)
+
+
+def test_r8_05_regressed_history_cannot_clear_partial(engine, monkeypatch, caplog):
+    interrupt_second_buy(engine, monkeypatch)
+    engine.broker._poll_order_detail.return_value = ("PARTIALLY_FILLED", 2, 100)
+    engine.broker._lookup_order_in_history = Mock(return_value=dict(
+        status="CANCELED", filledQty="0", avgFilledPrice="98",
+    ))
+    for _ in range(2):
+        assert not engine._reconcile_pending_buy_orders()["resolved"]
+        assert assert_pending_protection(engine, 6)["status"] == "PARTIALLY_FILLED"
+    assert "成交量回退" in caplog.text
+    assert opening_fills(engine.db) == [4, 2]
+    assert engine.db.get_open_positions()[SYM].entry_price == pytest.approx(596 / 6)
+
+
+def test_r8_06_terminal_convergence_reopens_buy_gate(engine, monkeypatch):
+    interrupt_second_buy(engine, monkeypatch)
+    key, = engine._get_pending_buy_orders()
+    engine.db.patch_pending_buy(key, {"order_id": ""})
+    engine.broker.get_open_orders.return_value = [dict(
+        symbol=SYM, side="BUY", clientOrderId=key, orderId="two",
+        status="PARTIALLY_FILLED", filledQty="2", avgFilledPrice="100",
+    )]
+    engine.broker._poll_order_detail.return_value = ("CANCELED", 0, 0)
+    history = engine.broker._lookup_order_in_history = Mock(return_value=dict(status="CANCELED", filledQty="0"))
+    assert engine._reconcile_pending_buy_orders()["still_pending"]
+    assert_pending_protection(engine, 6)
+    history.assert_called_once()
+    # 已入账进度仍高于详情时要继续查历史，正常终态收敛后无需额外请求。
+    assert engine._reconcile_pending_buy_orders()["still_pending"]
+    assert history.call_count == 2
+    history.return_value = dict(status="CANCELED", filledQty="3", avgFilledPrice="100")
+    engine.broker._poll_order_detail.return_value = ("CANCELED", 3, 100)
+    engine.broker.get_exchange_positions.return_value = {SYM: {"qty": 7}}
+    for _ in range(2):
+        assert not engine.run_watchdog(skip_yield_sync=True)["orphans"]
+    assert history.call_count == 2
+    assert not engine._get_pending_buy_orders() and engine._can_submit_new_buy()
+    assert opening_fills(engine.db) == [4, 2, 1]
+    assert engine.db.get_open_positions()[SYM].qty == engine.broker.get_exchange_positions()[SYM]["qty"] == 7
