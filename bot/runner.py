@@ -485,6 +485,8 @@ class SopBotEngine:
             polled = self.broker._poll_order_detail(oid, timeout_sec=0.5)
             if polled:
                 polled = valid_detail(*polled)
+                if polled and polled[0] == "PARTIALLY_FILLED" and polled[1] <= 1e-8:
+                    missing_qty = True
         except Exception as exc:
             logger.warning("未决单 %s 详情查询失败，回退历史订单: %s", oid, exc)
             polled = None

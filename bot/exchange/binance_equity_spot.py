@@ -2127,6 +2127,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
     def _poll_order_detail(self, order_id: str, timeout_sec: float = 10.0) -> Tuple[str, float, float]:
         deadline = time.time() + timeout_sec
         status, filled_qty, avg_px = "NEW", 0.0, 0.0
+        saw_partial_without_qty = False
         while time.time() <= deadline:
             detail: Optional[Dict[str, Any]] = None
             try:
@@ -2144,12 +2145,23 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                     raise
             if isinstance(detail, dict):
                 status = str(detail.get("status", "")).upper()
-                seen_qty = float(detail.get("filledQty", detail.get("executedQty", 0.0)) or 0.0)
+                raw_qty = detail.get("filledQty")
+                if raw_qty in (None, ""):
+                    raw_qty = detail.get("executedQty")
+                if status == "PARTIALLY_FILLED" and raw_qty in (None, ""):
+                    saw_partial_without_qty = True
+                    seen_qty = 0.0
+                else:
+                    seen_qty = float(raw_qty or 0.0)
                 seen_px = float(detail.get("avgFilledPrice") or detail.get("avgPrice") or detail.get("limitPrice") or 0.0)
-                if _invalid_terminal_qty(status, seen_qty, filled_qty):
-                    logger.warning("订单 %s 忽略终态 %s，成交量 %s 不可信，已观测 %s 股",
-                                   order_id, status, seen_qty, filled_qty)
-                    status = "PARTIALLY_FILLED" if filled_qty > 1e-8 else "UNKNOWN"
+                if _invalid_terminal_qty(status, seen_qty, filled_qty) or (
+                    saw_partial_without_qty
+                    and status in ("FILLED", "CANCELED", "REJECTED", "EXPIRED")
+                    and seen_qty <= 1e-8
+                ):
+                    logger.warning("订单 %s 忽略终态 %s，成交量 %s 不可信，已观测 %s 股（无量部分成交=%s）",
+                                   order_id, status, seen_qty, filled_qty, saw_partial_without_qty)
+                    status = "PARTIALLY_FILLED" if (filled_qty > 1e-8 or saw_partial_without_qty) else "UNKNOWN"
                     time.sleep(0.4)
                     continue
                 if seen_qty >= filled_qty and seen_px > 0:
@@ -2158,6 +2170,8 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 if status in ("FILLED", "CANCELED", "REJECTED", "EXPIRED"):
                     break
             time.sleep(0.4)
+        if saw_partial_without_qty and status not in ("FILLED", "CANCELED", "REJECTED", "EXPIRED"):
+            status = "PARTIALLY_FILLED"
         return status, filled_qty, avg_px
 
     def get_recent_exit_fill(

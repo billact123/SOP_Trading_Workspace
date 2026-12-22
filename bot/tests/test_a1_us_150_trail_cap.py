@@ -1793,3 +1793,48 @@ def test_r9_06_terminal_delta_matches_wallet_once(engine, monkeypatch, r9_adapte
     assert not engine._get_pending_buy_orders() and engine._can_submit_new_buy()
     assert opening_fills(engine.db) == [4, 2, 1]
     assert engine.db.get_open_positions()[SYM].qty == engine.broker.get_exchange_positions()[SYM]["qty"] == 7
+
+
+@pytest.mark.parametrize("zero_source", ["detail", "history"])
+def test_r10_01_486218_missing_partial_qty_blocks_zero_cancel(engine, monkeypatch, r9_adapter, zero_source):
+    key = r9_pending_second(engine, monkeypatch, r9_adapter, send_timeout=True)
+    raw_new = dict(symbol="NVDA", side="BUY", orderId="two", clientOrderId=key,
+                   status="NEW", quantity="6", limitPrice="100.25")
+    missing_partial = dict(orderId="two", status="PARTIALLY_FILLED", executedQty="", avgPrice="100")
+    zero_cancel = dict(orderId="two", status="CANCELED", filledQty="0")
+    final_3 = dict(orderId="two", status="CANCELED", executedQty="3", avgPrice="100")
+
+    if zero_source == "detail":
+        detail_seq = [BinanceAPIError(486218, "Order not found", 400), zero_cancel]
+        hist_seq = [{"rows": [missing_partial]}, {"rows": [zero_cancel]}]
+    else:
+        detail_seq = [BinanceAPIError(486218, "Order not found", 400),
+                      BinanceAPIError(486218, "Order not found", 400)]
+        hist_seq = [{"rows": [missing_partial]}, {"rows": [zero_cancel]}, {"rows": [zero_cancel]}]
+    details = Mock(side_effect=detail_seq)
+    hists = Mock(side_effect=hist_seq)
+
+    def request(method, path, params=None):
+        if path.endswith("/open-orders"):
+            return {"data": [raw_new]}
+        if path.endswith("/detail"):
+            return details()
+        return hists()
+
+    r9_adapter._signed_request.side_effect = request
+    engine.broker.get_open_orders = r9_adapter.get_open_orders
+
+    rec, = engine._reconcile_pending_buy_orders()["still_pending"]
+    assert rec["order_id"] == "two"
+    assert rec["status"] == "PARTIALLY_FILLED"
+    assert not engine._can_submit_new_buy()
+    assert opening_fills(engine.db) == [4]
+
+    # 下一轮收敛至可信累计成交 3 股（总 7 股），正确补差并解除门禁，守护完整卖出 7 股。
+    r9_adapter._signed_request.side_effect = [final_3]
+    engine.broker.get_exchange_positions.return_value = {SYM: {"qty": 7}}
+    assert engine._reconcile_pending_buy_orders()["resolved"] == [key]
+    assert not engine._get_pending_buy_orders() and engine._can_submit_new_buy()
+    assert opening_fills(engine.db) == [4, 3]
+    assert engine.db.get_open_positions()[SYM].qty == 7
+    trigger_pending_buy_guard(engine, 7)
