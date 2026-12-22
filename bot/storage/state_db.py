@@ -1334,6 +1334,8 @@ class StateDB:
                 raise ValueError("分档买单替换时原订单缺失或批次不匹配")
             del orders[old_key]
             orders[key] = {**rec, "created_ms": int(datetime.now(timezone.utc).timestamp() * 1000)}
+            if old.get("late_closed_qty"):
+                orders[key]["late_closed_qty"] = old["late_closed_qty"]
             self._save_orders_in_tx(conn, "pending_buy_orders_json", orders)
 
     def patch_pending_buy(
@@ -1373,6 +1375,34 @@ class StateDB:
             pos = current
         self._write_position(conn, pos, allow_reopen=True)
 
+    def _credit_flatten_in_tx(self, conn: sqlite3.Connection, symbol: str, sold: float) -> None:
+        """人工全平超出本地仓位的成交按时间抵扣同标的未决买单。"""
+        orders = self._orders_in_tx(conn, "pending_buy_orders_json")
+        pending = sorted(
+            (rec for rec in orders.values() if isinstance(rec, dict) and rec.get("symbol") == symbol
+             and rec.get("engine") == "A"),
+            key=lambda rec: rec.get("created_ms", 0),
+        )
+        for rec in pending:
+            credited = float(rec.get("late_closed_qty") or 0.0)
+            capacity = float(rec.get("prior_filled_qty") or 0.0) + float(rec.get("qty") or 0.0)
+            take = sold if rec is pending[-1] else min(sold, max(0.0, capacity - credited))
+            rec["late_closed_qty"] = credited + take
+            sold -= take
+            if sold <= 1e-8:
+                break
+        if pending:
+            self._save_orders_in_tx(conn, "pending_buy_orders_json", orders)
+
+    @staticmethod
+    def _consume_late_closed(order: Dict[str, Any], qty: float) -> float:
+        """仅消费当前入账部分，余量留给末档后续成交。"""
+        credited = max(0.0, float(order.pop("late_closed_qty", 0.0) or 0.0))
+        used = min(qty, credited)
+        if credited - used > 1e-8:
+            order["late_closed_qty"] = credited - used
+        return qty - used
+
     def apply_initial_buy_fill_atomic(
         self, pos: PositionRecord, pending_key: str, tier_filled: float, order_ref: str,
         expected_px: float, fee: float, note: str, remaining: float, sell_progress: Optional[float] = None,
@@ -1392,7 +1422,7 @@ class StateDB:
                 order["recorded_filled_qty"] = tier_filled
                 order.pop("prior_filled_qty", None)
                 order.pop("prior_fill_price", None)
-                order.pop("late_closed_qty", None)
+                self._consume_late_closed(order, qty)
                 self._save_orders_in_tx(conn, "pending_buy_orders_json", orders)
             if remaining > 0:
                 self._merge_buy_in_tx(conn, replace(pos, qty=remaining))
@@ -1410,11 +1440,19 @@ class StateDB:
                  slip, qty, px * qty, fee, note, idem),
             )
 
+    def apply_pending_buy_prior_fill_atomic(
+        self, key: str, expected_order: Dict[str, Any], trade_date: str, fee_usdt: float, fallback_name: str,
+    ) -> bool:
+        """只核销已确认前档，末档保留原委托和累计进度。"""
+        return self.apply_pending_buy_fill_atomic(
+            key, expected_order, 0.0, 0.0, trade_date, fee_usdt, fallback_name, prior_only=True,
+        )
+
     def apply_pending_buy_fill_atomic(
         self, key: str, expected_order: Dict[str, Any], cumulative_qty: float,
-        fill_price: float, trade_date: str, fee_usdt: float, fallback_name: str,
+        fill_price: float, trade_date: str, fee_usdt: float, fallback_name: str, *, prior_only: bool = False,
     ) -> bool:
-        """终态买单补录。写锁内复核挂单快照，持仓、终态清理和成交流水同生效。"""
+        """写锁内复核挂单快照，持仓、挂单进度和成交流水同生效。"""
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             orders = self._orders_in_tx(conn, "pending_buy_orders_json")
@@ -1422,17 +1460,21 @@ class StateDB:
             if rec is None or rec != expected_order:
                 return False
             prior_qty = float(rec.get("prior_filled_qty") or 0.0)
-            qty = prior_qty + cumulative_qty - float(rec.get("recorded_filled_qty") or 0.0)
-            net_qty = qty - float(rec.get("late_closed_qty") or 0.0)
-            if not math.isfinite(net_qty) or net_qty < -1e-8:
-                return False
+            if prior_only:
+                qty = prior_qty
+                fill_price = _sanitize_positive_float(rec.get("prior_fill_price"))
+            else:
+                qty = prior_qty + cumulative_qty - float(rec.get("recorded_filled_qty") or 0.0)
             if not math.isfinite(qty) or qty <= 1e-8 or not _sanitize_positive_float(fill_price):
                 return False
+            if not math.isfinite(float(rec.get("late_closed_qty") or 0.0)):
+                return False
+            net_qty = self._consume_late_closed(rec, qty)
 
             sym = rec["symbol"].strip().upper()
             eng = str(rec.get("engine") or "A")
-            oid = str(rec["order_id"]).strip()
-            idem = f"US_BUY:{sym}:{oid}:{cumulative_qty}"
+            oid = str(rec.get("order_id") or key).strip()
+            idem = f"US_BUY_PRIOR:{sym}:{key}" if prior_only else f"US_BUY:{sym}:{oid}:{cumulative_qty}"
             now = _utc_now()
             entry_atr = _sanitize_positive_float(rec.get("entry_atr")) if eng == "A" else 0.0
             initial_sl = float(rec.get("initial_sl") or 0.0)
@@ -1448,7 +1490,11 @@ class StateDB:
             if net_qty > 1e-8:
                 self._merge_buy_in_tx(conn, pos)
 
-            del orders[key]
+            if prior_only:
+                rec.pop("prior_filled_qty", None)
+                rec.pop("prior_fill_price", None)
+            else:
+                del orders[key]
             self._save_orders_in_tx(conn, "pending_buy_orders_json", orders)
             expected_px = float(rec.get("limit_price") or fill_price)
             slip = calc_adverse_slippage_bps("OPEN", expected_px, fill_price, direction=1)
@@ -1660,6 +1706,7 @@ class StateDB:
         fill_category: str = "",
         pending_sell_orders_json: Optional[str] = None,
         _conn: Optional[sqlite3.Connection] = None,
+        unrecorded_sold: float = 0.0,
     ) -> Tuple[bool, float]:
         """在单个 BEGIN IMMEDIATE 事务内原子完成持仓扣减/关仓、历史盈亏落库与滑点记录（防撕裂与幂等防重）。"""
         qty = float(filled_qty)
@@ -1762,8 +1809,10 @@ class StateDB:
                             slip_bps, qty, notional, f_fee, exit_reason, idempotency_key, direction, cat_u,
                         ),
                     )
-                    if _conn is not None and not fill.rowcount:
+                    if (_conn is not None or unrecorded_sold > 1e-8) and not fill.rowcount:
                         raise RuntimeError("保护性卖出流水未写入")
+                if unrecorded_sold > 1e-8:
+                    self._credit_flatten_in_tx(conn, pos.symbol, unrecorded_sold)
                 if pending_sell_orders_json is not None:
                     # 在同一事务中推进未决卖单进度，防止重启后再次扣减同一笔成交。
                     conn.execute(
@@ -1887,6 +1936,7 @@ class StateDB:
         idempotency_key: Optional[str] = None,
         direction: int = 1,
         category: str = "",
+        unrecorded_sold: float = 0.0,
     ) -> float:
         """记录实盘/模拟成交滑点（bps，按多空方向修正，正数恒表示不利滑点），用于五维监控与月度归因。"""
         side_u = side.upper()
@@ -1895,7 +1945,9 @@ class StateDB:
         cat_u = infer_fill_category(engine, side_u, note, explicit_category=category)
         notional = abs(filled_price * qty)
         with self._connect() as conn:
-            conn.execute(
+            if unrecorded_sold > 1e-8:
+                conn.execute("BEGIN IMMEDIATE")
+            fill = conn.execute(
                 """
                 INSERT OR IGNORE INTO execution_fills(
                     ts, trade_date, symbol, engine, side, expected_price, filled_price,
@@ -1907,6 +1959,8 @@ class StateDB:
                     slip_bps, qty, notional, fee_usdt, note, idempotency_key, dir_n, cat_u,
                 ),
             )
+            if fill.rowcount and unrecorded_sold > 1e-8:
+                self._credit_flatten_in_tx(conn, symbol, unrecorded_sold)
         return slip_bps
 
     @staticmethod

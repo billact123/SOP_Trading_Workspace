@@ -667,3 +667,171 @@ M	docs/dev_loop/20261222_a1_us_150_prod/02_HANDOFF.md
 ```text
 warning: unable to access 'C:\Users\AKK/.config/git/ignore': Permission denied
 ```
+
+## P1 第 6 轮定向修复（2026-12-22）
+
+本轮起点为 `4eebce0`，任务基线为 `719b40f`。目录中没有 `03_AUDIT_R5.md`，依据当前提交对应的 `03_AUDIT_GLOBAL_R5.md`、`03_GLOBAL_REVIEW_ELDER_R5.md` 执行，原独立审查单 `03_GLOBAL_REVIEW_ELDER.md` 与上轮已读版本一致。R5 无 P0，本轮按方案 A 仅闭环三项 P1。
+
+### 本轮修改
+
+- `bot/runner.py` 处理前档即时保护、全平已卖数量和开盘回报交错，保留原有守护触发条件。
+- `bot/storage/state_db.py` 在事务内同步卖出流水与已平数量，复核未决快照并幂等入账前档成交。
+- `bot/tests/test_a1_us_150_trail_cap.py` 新增 12 个离线实例。原第二档异常后终态合并恢复的两例增加首档即时入账故障注入，保留原有持仓、均价、止损与单笔流水断言。
+- `docs/dev_loop/20261222_a1_us_150_prod/02_HANDOFF.md` 追加本节。
+
+### 逐项销项
+
+**P1-01　人工全平后终态补录不再重建已卖股份**
+
+全平按成交后重读的本地仓位区分已入账和未入账数量。超出本地仓位的成交随平仓账本或无本地仓时的卖出流水，在同一写事务内按创建顺序抵扣同标的未决买单。补录按买入总成交写流水，只有净余量超过 `1e-8` 才建仓。前档 4 股全平后末档最终成交 0 或 6 股，重启后净仓分别为 0 或 6 股。已入账 4 股、钱包卖出 6 股时单独记录 2 股抵扣，终态补齐买入流水后净仓为 0，止损未重复发单。有仓和无仓两条路径均注入抵扣写入失败，验证账本与抵扣一同回滚。
+
+**P1-02　前档已确认成交立即受保护**
+
+开盘查单异常时仅处理本次产生的前档成交。末档持续未决或暂时无法查单时，对账在标的锁内复核退出权，在数据库写锁内核对订单快照。按前档价格和数量写入 `US_BUY_PRIOR` 幂等流水，按净量建仓或合仓，清除已消费的前档字段，保留末档挂单和余下抵扣。开盘即时入账和首次写入失败后重启恢复均已验证。第二档连续返回 `NEW` 时，4 股以 99 入账，入场 ATR 为 4、止损为 92，仍阻止新买入。买一跌至 89 后守护卖出 4 股，随后末档成交 6 股，最终只剩 6 股，买入流水依次为 4 和 6 股。另验过期快照、退出权冲突和保护状态继承。
+
+**P1-03　买入回报晚于人工全平时防止重复卖出**
+
+终态回调保留有抵扣的挂单，开盘收尾在操作锁内先读取同批已卖数量再清理挂单。保留末档时，未用完的抵扣与首次入账进度同事务更新。晚到回报仅按未覆盖净量申请卖出，已部分全平时再以可卖余额为上限。使用事件屏障及真实适配器的买卖方法，钱包和外部委托均为离线模拟。10 股成交暂停回报，人工全平后恢复，全程只发出一次 10 股卖单，钱包、本地仓和未决买单均归零。另验钱包已售 6 股但买单先回报 4 股，重启核销余下 2 股后无重复持仓，以及可售余额小于待平净量时的委托上限。
+
+### 边界及遗留假设
+
+沿用单进程单实例和原未决委托机制。恢复依赖已持久化的订单与可核验的成交信息。若本地前档入账失败，保留挂单等待后续对账。若可卖余额复核失败，本次不追加卖单并保留可交易净仓。多实例竞争、发单前卖出意图持久化、R5 的 P2/P3 均不在本轮范围。未改动加密文件、策略公式、仓位规则、核卫逻辑、15 秒触发条件或生产配置，未推送、打标签、部署或执行实盘下单。
+
+### 定向复现与验收
+
+首批 6 个实例在修改前均复现故障，退出码 1。修改后用相同筛选条件复跑通过，再扩充到 14 个定向实例（含原有 2 个合并恢复实例），均返回 0。以下列出实际命令和对应的三次汇总行。
+
+```powershell
+$py = '..\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe'
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -q -rs -k "flatten_prior or flatten_unrecorded or prior_buy_protected or flatten_during_buy_report"
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -q -rs -k "flatten_prior or flatten_unrecorded or prior_buy_protected or flatten_during_buy_report or flatten_credit or prior_booking or limits_sale or second_poll_failure"
+```
+
+```text
+6 failed, 121 deselected in 4.13s
+6 passed, 121 deselected in 3.67s
+14 passed, 119 deselected in 6.39s
+```
+
+R5 审计单和规格书要求的 5 条测试命令全部返回 0。专项两次各通过 133 项，V3B/V4 一致性通过 3 项，全量两次各通过 607 项，均无跳过。以下保留命令、详细模式收集行及各次原始汇总行。
+
+```powershell
+$py = '..\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe'
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -q -rs
+& $py -m pytest bot/tests -q -rs
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -v -rs
+& $py -m pytest bot/tests/test_v3b_parity.py bot/tests/test_v4_parity.py -v -rs
+& $py -m pytest bot/tests -v -rs
+```
+
+```text
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -q -rs
+133 passed in 51.20s
+
+& $py -m pytest bot/tests -q -rs
+607 passed in 193.04s (0:03:13)
+
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -v -rs
+collecting ... collected 133 items
+============================ 133 passed in 53.52s =============================
+
+& $py -m pytest bot/tests/test_v3b_parity.py bot/tests/test_v4_parity.py -v -rs
+collecting ... collected 3 items
+============================== 3 passed in 2.14s ==============================
+
+& $py -m pytest bot/tests -v -rs
+collecting ... collected 607 items
+======================= 607 passed in 188.57s (0:03:08) =======================
+```
+
+### Git 验收
+
+以下命令的退出码均为 0。两次空白检查标准输出均为空。两条状态命令输出一致，`git diff --name-status main` 与 `git diff --name-status main..HEAD` 输出也完全一致，相同结果各展示一次。相对 `main`（`06a7e44`）显示的删除为既有分支差异。本轮实际改动见 `git diff --name-status HEAD`，四个未跟踪文件均为接手前已有。
+
+```powershell
+git diff --check 719b40f
+git status --short
+git diff --check main
+git diff --name-status main
+git status --short --untracked-files=all
+git diff --name-status HEAD
+git diff --name-status main..HEAD
+```
+
+```text
+git status --short
+ M bot/runner.py
+ M bot/storage/state_db.py
+ M bot/tests/test_a1_us_150_trail_cap.py
+ M docs/dev_loop/20261222_a1_us_150_prod/02_HANDOFF.md
+?? docs/dev_loop/20261222_a1_us_150_prod/03_AUDIT_GLOBAL_R5.md
+?? docs/dev_loop/20261222_a1_us_150_prod/03_GLOBAL_REVIEW_ELDER_R5.md
+?? docs/dev_loop/20261222_a1_us_150_prod/codex_elder_session.json
+?? docs/dev_loop/20261222_a1_us_150_prod/codex_session.json
+
+git diff --name-status main
+D	.gitattributes
+D	backtest/data/defensive_metals_27y/DBC.csv
+D	backtest/data/defensive_metals_27y/GOLD_27Y.csv
+D	backtest/data/defensive_metals_27y/SILVER_27Y.csv
+D	backtest/data/defensive_metals_27y/XLE_27Y.csv
+D	backtest/data/defensive_metals_27y/metadata.json
+D	backtest/data/defensive_metals_27y/raw_DBC.csv
+D	backtest/data/defensive_metals_27y/raw_GC=F.csv
+D	backtest/data/defensive_metals_27y/raw_GLD.csv
+D	backtest/data/defensive_metals_27y/raw_SI=F.csv
+D	backtest/data/defensive_metals_27y/raw_SLV.csv
+D	backtest/data/defensive_metals_27y/raw_XLE.csv
+D	backtest/fetch_defensive_metals_27y.py
+D	backtest/results_growth_frontier_cert.json
+D	backtest/results_track1b_h1_bear_gold.json
+D	backtest/run_growth_frontier_cert.py
+D	backtest/run_track1b_h1_bear_gold.py
+D	backtest/test_growth_frontier_cert.py
+D	backtest/test_track1b_h1_bear_gold.py
+M	bot/config/settings.example.yaml
+M	bot/core/models.py
+M	bot/core/strategy_us_v3b.py
+M	bot/exchange/binance_equity_spot.py
+M	bot/runner.py
+M	bot/storage/state_db.py
+A	bot/tests/test_a1_us_150_trail_cap.py
+M	bot/tests/test_audit_round6_live_hardening.py
+A	docs/dev_loop/20261222_a1_us_150_prod/02_HANDOFF.md
+A	docs/dev_loop/20261222_a1_us_150_prod/03_AUDIT_GLOBAL_R1.md
+A	docs/dev_loop/20261222_a1_us_150_prod/03_AUDIT_GLOBAL_R2.md
+A	docs/dev_loop/20261222_a1_us_150_prod/03_AUDIT_GLOBAL_R3.md
+A	docs/dev_loop/20261222_a1_us_150_prod/03_AUDIT_GLOBAL_R4.md
+A	docs/dev_loop/20261222_a1_us_150_prod/03_AUDIT_P1_R1.md
+A	docs/dev_loop/20261222_a1_us_150_prod/03_GLOBAL_REVIEW_ELDER.md
+A	docs/dev_loop/20261222_a1_us_150_prod/03_GLOBAL_REVIEW_ELDER_R2.md
+A	docs/dev_loop/20261222_a1_us_150_prod/03_GLOBAL_REVIEW_ELDER_R3.md
+A	docs/dev_loop/20261222_a1_us_150_prod/03_GLOBAL_REVIEW_ELDER_R4.md
+D	docs/dev_loop/20261222_growth_frontier_cert/02_HANDOFF.md
+D	docs/dev_loop/20261222_growth_frontier_cert/03_AUDIT_GLOBAL_R1.md
+D	docs/dev_loop/20261222_growth_frontier_cert/03_AUDIT_P1_R1.md
+D	docs/dev_loop/20261222_growth_frontier_cert/03_AUDIT_P2_R1.md
+D	docs/dev_loop/20261222_growth_frontier_cert/03_GLOBAL_REVIEW_ELDER.md
+D	docs/dev_loop/20261222_growth_frontier_cert/03_GLOBAL_REVIEW_ELDER_R2.md
+D	docs/dev_loop/20261222_growth_frontier_cert/04_SIGNOFF.md
+D	docs/dev_loop/20261222_track1b_h1_bear_gold/01_DESIGN_REVIEW.md
+D	docs/dev_loop/20261222_track1b_h1_bear_gold/01_SPEC.md
+D	docs/dev_loop/20261222_track1b_h1_bear_gold/02_HANDOFF.md
+D	docs/dev_loop/20261222_track1b_h1_bear_gold/03_GLOBAL_REVIEW_ELDER_R1.md
+D	docs/dev_loop/20261222_track1b_h1_bear_gold/04_SIGNOFF.md
+D	docs/growth_frontier_cert_20261222.md
+D	docs/track1b_h1_bear_gold_cert_20261222.md
+M	"pine/SOP_US_v4_\345\270\201\345\256\21124H\345\205\250\350\207\252\345\212\250\347\211\210.pine"
+
+git diff --name-status HEAD
+M	bot/runner.py
+M	bot/storage/state_db.py
+M	bot/tests/test_a1_us_150_trail_cap.py
+M	docs/dev_loop/20261222_a1_us_150_prod/02_HANDOFF.md
+```
+
+工作树命令均提示用户级忽略文件读取权限不足，两条状态命令各提示两次。仅比较提交的命令无此告警。未修改 Git 配置或权限。
+
+```text
+warning: unable to access 'C:\Users\AKK/.config/git/ignore': Permission denied
+```
