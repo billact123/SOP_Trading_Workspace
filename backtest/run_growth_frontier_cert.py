@@ -57,6 +57,10 @@ class Model:
         return self.code in (*T1, XLE)
 
     @property
+    def silver_cap(self):
+        return .5 if self.code in (T1[2], XLE) else self.slv_cap
+
+    @property
     def us(self):
         return self.sweep or self.code in FISH and self.side != "cr_only"
 
@@ -138,12 +142,11 @@ def weights(assets, date, regime, m):
     if m.code in (T1[2], XLE):
         top = sorted(scores, key=lambda s: (-scores[s], s))[:2]
         w = dict(zip(top, (.7, .3) if len(top) == 2 else (1.,)))
-        cap = .5
     else:
         if not all(scores.values()):
             scores = dict.fromkeys(scores, 1.)
         w = {s: v / sum(scores.values()) for s, v in scores.items()}
-        cap = m.slv_cap
+    cap = m.silver_cap
     if w.get(SILVER, 0.) > cap:
         for s in w.keys() - {SILVER}:
             w[s] += w[SILVER] - cap
@@ -191,13 +194,59 @@ class Sweep:
         target = min(budget, max(0., free - qqq))
         w = weights(self.assets, date, regime, self.m) if target else {}
         orders = []
+        silver_order = 0.
         for s, a in self.assets.items():
+            if date not in a.rows:
+                continue
             tgt = target * w.get(s, 0.)
             diff = tgt - self.qty[s] * a.price(date)
             if tgt == 0 or abs(diff) >= .05 * equity:
-                orders.append((diff, s))
+                if s == SILVER:
+                    silver_order = diff
+                else:
+                    orders.append((diff, s))
+
+        # 先结算其他资产卖单，再按可成交的买单估算白银上限。缺报价的持仓只盯市。
+        buys = []
         for diff, s in sorted(orders):
+            if diff < 0:
+                cash = self.trade(date, s, diff, cash, "调仓")
+            elif diff > 0:
+                buys.append((diff, s))
+
+        silver = self.assets.get(SILVER)
+        if silver and date in silver.rows:
+            cap = self.m.silver_cap
+            current = self.qty[SILVER] * silver.price(date)
+            other = sum(self.qty[s] * a.price(date) for s, a in self.assets.items() if s != SILVER)
+            planned = sum(diff for diff, _ in buys)
+            # S <= cap * min(目标总额, 其他市值 + S)。若买入受现金限制，
+            # 卖出一元白银仅可净买 q 元其他资产，联立求出卖后可保留的最大 S。
+            q = (1 - self.cost) / (1 + self.cost)
+            funded = cap * (other + cash / (1 + self.cost) + q * current) / (1 - cap + cap * q)
+            limit = min(cap * target, cap * (other + planned) / (1 - cap), funded)
+            projected = other + min(planned, cash / (1 + self.cost))
+            excess = current > limit or (current > 0 and (
+                current / target > cap or current / (projected + current) > cap))
+            if excess or silver_order < 0:
+                # 留出浮点乘除的舍入余量，不能让成交后的占比向上越界。
+                ceiling = max(0., limit - 16 * math.ulp(max(current, limit)))
+                diff = min(silver_order, ceiling - current)
+                cash = self.trade(date, SILVER, diff, cash, "硬上限" if diff < silver_order else "调仓")
+                silver_order = 0.
+
+        for diff, s in buys:
             cash = self.trade(date, s, diff, cash, "调仓")
+        if silver_order > 0:
+            # 买入只依赖其他资产实际成交额，禁止用未成交目标扩大分母。
+            other = sum(self.qty[s] * a.price(date) for s, a in self.assets.items() if s != SILVER)
+            limit = min(cap * target, cap * other / (1 - cap))
+            room = max(0., limit - current - 16 * math.ulp(limit))
+            cash = self.trade(date, SILVER, min(silver_order, room), cash, "调仓")
+        if silver and date in silver.rows:
+            held = self.qty[SILVER] * silver.price(date)
+            if held and (not target or held / target > cap or held / self.value(date) > cap):
+                raise ArithmeticError(f"{date} 白银实际成交后超限")
         return cash
 
 
@@ -1000,6 +1049,18 @@ def verify_matrix(data):
     def unpack(rows):
         return {key: Delta(**v) for key, v in rows.items()}
 
+    def check_finite(value):
+        if isinstance(value, dict):
+            for item in value.values():
+                check_finite(item)
+        elif isinstance(value, (tuple, list)):
+            for item in value:
+                check_finite(item)
+        elif isinstance(value, float):
+            require(math.isfinite(value), "非有限数值")
+
+    check_finite(data)
+    leg_keys = {*ref.US_POOLS, "CORE6", "OOS6"}
     sample = data["sampling"]
     indices = block_indices(sample["n"])
     require((sample["seed"], sample["runs"], sample["block"], sample["horizon"]) ==
@@ -1009,6 +1070,8 @@ def verify_matrix(data):
     eligible = []
     for b in BASELINES:
         bench = data["baselines"][b.code]
+        require(set(bench["legs"]) == leg_keys, "基线六个单腿")
+        require(set(bench["paths"]) == set(SHORT), "基线路径")
         diag = data["diagnostics"][b.code]
         require(set(map(float, diag["fixed"])) == set(FIXED_SCALES), "固定风险对照")
         require(len(diag["extended"]) == 4 and
@@ -1021,6 +1084,10 @@ def verify_matrix(data):
             row = data["cases"][key][b.code]
             m = paired(exp, b)
             require(row["model"] == asdict(m) and row["reference"] == b.code, key)
+            for field in ("legs", "delta_legs", "max_abs_diff", "winners"):
+                require(set(row.get(field, {})) == leg_keys, f"{key} 六个单腿 {field}")
+            for field in ("paths", "stress"):
+                require(set(row.get(field, {})) == set(SHORT), f"{key} 两池压力 {field}")
             require(set(row["crisis"]) == set(ref.US_CRISIS_WINDOWS), "危机窗口")
             for name, window in row["crisis"].items():
                 require({"LEGACY_27Y", POOLS["PIT"]} <= window.keys(), name)
@@ -1040,11 +1107,16 @@ def verify_matrix(data):
                              crypto=max(err[k] for k in ("CORE6", "OOS6")))
             require((m.us or unchanged["us"] == 0.) and (m.crypto or unchanged["crypto"] == 0.),
                     "未受影响市场")
-            require(set(row["winners"]) == set(bench["legs"]), "赢家样本")
             for k, stats in row["winners"].items():
                 require(len(stats["windows"]) == stats["k"] == max(
                     1, math.ceil(.05 * bench["legs"][k]["trades"])), "赢家窗口数量")
-                require(stats["loss"] == 1 - stats["candidate"] / stats["base"], "赢家损伤")
+                require(all(len(win) == 5 for win in stats["windows"]), "赢家窗口字段")
+                base = math.fsum(win[3] for win in stats["windows"])
+                candidate = math.fsum(win[4] for win in stats["windows"])
+                require(base > 0 and stats["base"] == base and stats["candidate"] == candidate,
+                        f"{k} 赢家贡献合计")
+                loss = 1 - candidate / base
+                require(stats["loss"] == loss and stats["passed"] == (loss <= .05), "赢家损伤")
             ns = row["neighbors"]
             count += len(ns) + 1
             neighbors = {Model(**x["model"]): unpack(x["delta"]) for x in ns}
@@ -1055,9 +1127,13 @@ def verify_matrix(data):
             for k in SHORT:
                 s = row["stress"][k]
                 require(s["runs"] == 5000 and 0 <= s["p_win"] <= 1, "路径数或胜率")
-                for field in ("p50", "p95", "p99"):
-                    x = field + "_mdd"
-                    require(s["delta_" + field] == row["paths"][k][x] - bench["paths"][k][x], x)
+                a, b_path = bench["paths"][k], row["paths"][k]
+                for side, source in (("base", a), ("candidate", b_path)):
+                    require(all(s[side].get(x) == source[x]
+                                for x in ("p99_mdd", "p_trip", "median_cagr")), "压力摘要")
+                for field, x in (("p50", "p50_mdd"), ("p95", "p95_mdd"), ("p99", "p99_mdd"),
+                                 ("trip", "p_trip"), ("median", "median_cagr")):
+                    require(s.get("delta_" + field) == b_path[x] - a[x], x)
             for mode in ("attack", "defense"):
                 verdict = redlines(m, baseline=b, joints=unpack(row["delta_joint"]["pure"]),
                                    yield2=unpack(row["delta_joint"]["idle2"]), neighbors=neighbors,

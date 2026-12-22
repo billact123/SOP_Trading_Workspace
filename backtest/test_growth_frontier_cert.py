@@ -4,6 +4,7 @@ import hashlib
 from io import BytesIO
 import json
 import math
+import subprocess
 from types import SimpleNamespace
 
 import numpy as np
@@ -525,3 +526,118 @@ def test_open_drawdown_includes_defense_and_idle_excludes_it(monkeypatch, gap, t
     # 未熔断时触发 H1 二档，下一日 QQQ 目标为半仓。锁存后不再开仓。
     target = 0. if trip else r["_eq"][2] * .5
     assert history[3][2] == pytest.approx(target)
+
+
+def test_git_checkout_csv_fingerprints():
+    meta = json.loads((fetch.OUT / "metadata.json").read_text(encoding="utf-8"))
+    root = fetch.OUT.parents[2]
+    files = {prefix + name + ".csv": entry["sha256"]
+             for section, prefix in (("raw", "raw_"), ("assets", ""))
+             for name, entry in meta[section].items()}
+    assert len(files) == 10
+    for name, expected in files.items():
+        path = (fetch.OUT / name).relative_to(root).as_posix()
+        blob = subprocess.check_output(
+            ["git", "-c", "core.autocrlf=true", "cat-file", "--filters", "HEAD:" + path],
+            cwd=root)
+        assert b"\r" not in blob and blob.endswith(b"\n"), path
+        assert hashlib.sha256(blob).hexdigest() == expected, path
+
+
+@pytest.mark.parametrize("code,cap", [(g.T1[1], .35), (g.T1[2], .5), (g.T1[3], .35)])
+def test_silver_cap_overrides_deadband_after_gold_sale(code, cap):
+    s = g.Sweep(C[code], {g.GOLD: rising(), g.SILVER: rising(2.)})
+    t = "110"
+    # 总目标从 2,000 降为 1,000。黄金先卖，白银超额小于账户 5%。
+    s.qty[g.GOLD] = 1400 / 210
+    s.qty[g.SILVER] = (1000 * cap + 100) / 320
+    cash = s.rebalance(t, 100., 4000., 2000., 1000., -1, 0., False)
+    assert [x[1] for x in s.fills] == [g.GOLD, g.SILVER]
+    assert -200 < s.fills[-1][2] < 0
+    silver = s.qty[g.SILVER] * 320
+    assert silver / 1000 <= cap and silver / s.value(t) <= cap
+    assert silver == pytest.approx(1000 * cap)
+    assert cash + s.value(t) + sum(x[3] for x in s.fills) == pytest.approx(1600 + 1000 * cap)
+
+
+@pytest.mark.parametrize("gold,silver,expected", [(600, 330, 600 * .35 / .65),
+                                                   (750, 380, 350), (660, 340, 340)])
+def test_silver_dual_denominators_and_normal_deadband(gold, silver, expected):
+    s = g.Sweep(C[g.T1[1]], {g.GOLD: rising(), g.SILVER: rising(2.)})
+    s.qty.update({g.GOLD: gold / 210, g.SILVER: silver / 320})
+    s.rebalance("110", 100., 4000., 2000., 1000., -1, 0., False)
+    actual = s.qty[g.SILVER] * 320
+    assert actual == pytest.approx(expected)
+    assert actual / 1000 <= .35 and actual / s.value("110") <= .35
+    if expected == silver:
+        assert not s.fills
+
+
+def test_silver_unavailable_then_only_silver_signal():
+    rows = rising(2.)
+    del rows["110"]
+    s = g.Sweep(C[g.T1[1]], {g.GOLD: rising(-.1), g.SILVER: rows})
+    s.qty[g.SILVER] = 1.
+    s.rebalance("110", 1000., 2000., 1500., 0., -1, 0., False)
+    assert s.qty[g.SILVER] == 1. and not s.fills
+    s.rebalance("111", 1000., 2000., 1500., 0., -1, 0., False)
+    assert s.qty[g.SILVER] == 0.
+    s.rebalance("112", 1000., 2000., 1500., 0., -1, 0., False)
+    assert s.value("112") == 0. and len(s.fills) == 1
+
+
+@pytest.mark.parametrize("fault", ["legs", "delta_legs", "baseline", "winner_base", "winner_candidate",
+                                   "delta_trip", "delta_median", "nan", "inf"])
+def test_verify_rejects_corruption(fault):
+    data = json.loads(g.RESULT.read_text(encoding="utf-8"))
+    row = next(iter(data["cases"].values()))["BASE"]
+    if fault == "baseline":
+        del data["baselines"]["BASE"]["legs"]["OOS6"]
+    elif fault in ("legs", "delta_legs"):
+        del row[fault]["OOS6"]
+    elif fault.startswith("winner_"):
+        row["winners"]["CORE6"]["windows"][0][3 if fault == "winner_base" else 4] += .01
+    elif fault.startswith("delta_"):
+        row["stress"]["Q4_59"][fault] = 12345.
+    else:
+        row["legs"]["CORE6"]["ret_pct"] = float(fault)
+    with pytest.raises(ValueError):
+        g.verify_matrix(data)
+
+
+@pytest.mark.parametrize("cost", [.001, .0025])
+def test_silver_cash_limited_sell_then_buy(cost):
+    s = g.Sweep(C[g.T1[1]], {g.GOLD: rising(), g.SILVER: rising(2.)}, cost)
+    s.qty[g.SILVER] = 300 / 320
+    cash = s.rebalance("110", 0., 2000., 2000., 1000., -1, 0., False)
+    assert [x[1] for x in s.fills] == [g.SILVER, g.GOLD]
+    assert cash >= 0 and cash + s.value("110") + sum(x[3] for x in s.fills) == pytest.approx(300)
+    ratio = s.qty[g.SILVER] * 320 / s.value("110")
+    assert 0 < ratio <= .35 and ratio == pytest.approx(.35)
+
+
+def test_silver_actual_open_limits(us, monkeypatch):
+    assets = {s: fetch.load_defensive_asset_csv(fetch.OUT / f"{s}.csv") for s in (g.GOLD, g.SILVER)}
+    original = g.Sweep.rebalance
+    checked = set()
+
+    def audit(book, date, cash, equity, free, qqq, regime, share, latched):
+        remaining = original(book, date, cash, equity, free, qqq, regime, share, latched)
+        if date in assets[g.SILVER]:
+            mv = book.qty[g.SILVER] * assets[g.SILVER][date][0]
+            budget = 0. if latched or regime == 2 else free * max(0., 1 - share) * book.m.def_mult
+            limit = min(budget, max(0., free - qqq))
+            cap = .50 if book.m.code == g.T1[2] else .35
+            if mv:
+                assert mv / limit <= cap and mv / book.value(date) <= cap
+                checked.add((pool, book.m.code))
+            if date == "2023-02-03" and book.m.code == g.T1[1] and pool == "Q4_NEW34":
+                checked.add(date)
+        return remaining
+
+    monkeypatch.setattr(g.Sweep, "rebalance", audit)
+    for pool in ("Q4_NEW34", PIT):
+        for code in g.T1[1:]:
+            g.us_run(us, pool, g.paired(C[code], g.BASE_A1), start="2021-01-01",
+                     end="2026-12-03", assets=assets)
+    assert len(checked) == 7 and "2023-02-03" in checked

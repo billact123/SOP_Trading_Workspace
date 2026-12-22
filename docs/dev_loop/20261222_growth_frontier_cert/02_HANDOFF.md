@@ -291,3 +291,107 @@ warning: unable to access 'C:\Users\AKK/.config/git/ignore': Permission denied
 - 赢家沿用方向 3 的六个原生单腿集合，按各自基线入场净值归一化。防御资产成交单独记录，不混入卫星赢家账本。四个防御中心在时点池均于 2001 年锁存，后续危机的零回撤不能当作防御有效。
 - 上市后敏感性只用原生复权 ETF 数据预热，2005 年起测黄金，2007 年起测四个中心，分别与同日起跑的传统池、时点池基线配对。扩展诊断另将 `DBC` 置于 `XLE` 的第三资产位置。固定风险四档在三类倾斜中共用同一对照，不用事后均值回流。防御高摩擦固定单边合计 25 个基点。
 - 报告含 20 张表，已核验列数、文件链接及未跟踪文件行尾空白。`git diff --check main` 不覆盖未跟踪文件。矩阵 JSON 的 SHA-256 为 `c0eba6d9781c0c3697ab6290614ec81c5ab5f46ac30a174bedbfcc29a510e738`。本轮无待补实验。
+
+
+## P2 第 2 轮 · 2026-12-22 · 全局审查定向返工
+
+### 返工依据与范围
+
+已核对 `03_AUDIT_P2_R1.md`、`03_GLOBAL_REVIEW_ELDER.md` 和 `03_AUDIT_GLOBAL_R1.md`。阶段单无阻塞，按全局指令修复两项 P1 及 P2-01，另外三项只在报告披露。没有联网重抓，没有修改行情、元数据、生产文件或原洁净室。没有推送、打标签或部署。
+
+| 编号 | 修改与验收 |
+| :--- | :--- |
+| P1-01 | `Sweep.rebalance` 同时限制白银市值占目标总额和成交后实际持仓总额的比例。超限卖出豁免 5% 死区，计入双边资金转换成本，先卖后买，白银买入以其他资产实际市值为限。覆盖预算收缩、黄金先卖、单一分母超限、低于死区的超限、现金不足、缺价和只有白银信号。六组真实行情累计 8,922 个可交易日次，双上限超限 0 次 |
+| P1-02 | 根目录 `.gitattributes` 仅限定防御行情目录 CSV 为 LF。按 `core.autocrlf=true` 用 `git cat-file --filters` 验证检出字节，原始六份及拼接四份保持 LF，SHA-256 全部匹配。未改变物理字节哈希算法 |
+| P2-01 | `--verify` 对基线、候选及增量检查完整的六个单腿键，检查两池压力字段，遍历拒绝非有限数值。从赢家窗口用 `math.fsum` 重算双方合计、损伤率及通过标记，对照路径摘要重算熔断率差与中位年化差。删键、篡改双方贡献、篡改压力差值及注入非有限值均被拒绝 |
+| P2-02 | 报告第九节说明开盘熔断和旧卫星跳空结算顺序也影响收益，保留冻结执行时序与双基线 |
+| P2-03 | 第九节披露早期期货报价异常，第五节更新 ETF 原生段对照。逐行复核后修正审计描述，137 根是开盘或收盘越界的并集，132 根收盘越界，5 根仅开盘越界。没有据此假定源数据错误或更改价格 |
+| P3-01 | 第九节披露 PIT 固定 99 股母池及幸存者偏差，注明 ROKU、WBD 建库失败 |
+
+**本轮文件**：`.gitattributes`、`backtest/run_growth_frontier_cert.py`、`backtest/test_growth_frontier_cert.py`、`backtest/results_growth_frontier_cert.json`、`docs/growth_frontier_cert_20261222.md`、本交接单。原有未跟踪审查单和会话文件未改动。
+
+### 实测记录
+
+通用终端初始化失败，使用本地 Node 子进程从工作树根目录直接调用相同解释器及 Git。以下为可复跑的等价 PowerShell 命令。
+
+```powershell
+$py = '..\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe'
+& $py -m pytest backtest/test_growth_frontier_cert.py -v -rs -k 'silver or git_checkout or verify_rejects' --tb=short
+& $py -m pytest backtest/test_growth_frontier_cert.py -v -rs
+& $py backtest/run_growth_frontier_cert.py
+& $py backtest/run_growth_frontier_cert.py --verify
+git diff --check main
+git status --short --untracked-files=all
+```
+
+定向用例先在旧实现上复现失败，之后补充两档费用和真实行情逐日回归。以下依次为旧实现定向、修复后定向、全套测试的输出摘录。全套测试无跳过。
+
+```text
+================= 16 failed, 1 passed, 51 deselected in 1.11s =================
+====================== 20 passed, 51 deselected in 6.07s ======================
+======================== 71 passed in 66.87s (0:01:06) ========================
+```
+
+补充只读校验采用 `git -c core.autocrlf=true cat-file --filters HEAD:<文件路径>` 和 `Study.us`，两池按 `BASE_A1` 于 2021 年起跑至共同终点。各行依次列出可交易日数、持仓日数、白银对实际防御总额及目标总额的最大比值。长样本行列出首次开盘观察到锁存的日期。报价核对只取期货用于拼接的区间。输出摘录如下。
+
+```text
+checkout LF and SHA-256 10
+PIT 99 2026-12-07
+spot 2023-02-03 silver 386.6540363190013 target 1104.7258180543 defense 1104.7258180542963
+T1_PM_INVVOL Q4_NEW34 1487 243 0.34999999999999953 0.3499999999999993
+T1_PM_INVVOL PIT_TOP30_27Y 1487 241 0.3499999999999996 0.3499999999999993
+PIT 2000 first latch 2002-01-22 trades 29
+T1_PM_MOM Q4_NEW34 1487 209 0.49999999999999956 0.49999999999999906
+T1_PM_MOM PIT_TOP30_27Y 1487 209 0.49999999999999956 0.49999999999999906
+PIT 2000 first latch 2001-10-22 trades 29
+T1_BEAR_ONLY_PM Q4_NEW34 1487 95 0.34999999999999953 0.3499999999999993
+T1_BEAR_ONLY_PM PIT_TOP30_27Y 1487 95 0.3499999999999996 0.34999999999999926
+PIT 2000 first latch 2002-01-22 trades 29
+
+GOLD_27Y close 132 open 34 both 29 union 137 open only ['2003-06-26', '2003-08-27', '2003-10-22', '2004-06-18', '2004-10-04']
+raw_GC=F close 132 open 34 both 29 union 137 open only ['2003-06-26', '2003-08-27', '2003-10-22', '2004-06-18', '2004-10-04']
+```
+
+全量矩阵退出 0，内置复核及独立复核均退出 0。重算完成后用新 JSON 再执行定向套件，退出 0。依次摘录矩阵尾部、独立复核与再次定向测试输出。
+
+```text
+17 BASE T3_M4_CR_BREADTH/cr_only False 153.7
+17 BASE_A1 T3_M4_CR_BREADTH/cr_only False 157.0
+completed 17 eligible 0 seconds 167.93
+verified: 17 directions, 34 pairs, 274 grid points, 68 x 5000 paths
+verified: 17 directions, 34 pairs, 274 grid points, 68 x 5000 paths
+====================== 20 passed, 51 deselected in 5.89s ======================
+```
+
+### 裁决和遗留边界
+
+- `17` 个方向、`34` 个双基线配对、`274` 个含中心网格点、`68` 组各 5,000 条路径已全量重算。两轨均无放行项，优胜组合为空。与上一轮 JSON 逐组比对，变化仅见于三个含白银的方向和相关 ETF 原生段及扩展诊断；另外 14 个方向与两套基线均未变化。新结果文件物理字节 SHA-256 为 `2146a6cbab9d92510be6c73420358bc70f42a108d63e28dbdfc8e434ec2d3caa`。
+- 相对 `BASE_A1`，金银逆波动、金银动量、深熊金银的进攻邻点票数从 8、3、5 变为 5、2、6，均低于 8 票门槛。时点池长样本首次开盘锁存日期依次为 2002-01-22、2001-10-22、2002-01-22。终审报告已按未舍入结果更新相关表格及文字。
+- 双上限在开盘调仓成交后校验。仅白银入选且没有其他防御资产时，实际持仓比例限制意味着白银仓位必须为零。缺报价日不能强制交易，只能按前收盘盯市，恢复报价后执行约束。调仓后价格变动可能造成盘中比例漂移。
+- 依全局指令未新增零预算或异常日停交易组，执行归因与期货报价口径限制保留在报告中。没有据此修改冻结算法或母池。
+
+### 工作树终检
+
+追加交接单过程中差异检查曾提示末尾空行，补全记录后复跑。Git 对全局忽略文件读取及非行情文件换行格式给出警告。最终差异检查和状态检查均退出 0，未跟踪的审计单和会话文件在本轮开始前已存在。
+
+```text
+warning: unable to access 'C:\Users\AKK/.config/git/ignore': Permission denied
+warning: in the working copy of 'backtest/run_growth_frontier_cert.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'backtest/test_growth_frontier_cert.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'docs/dev_loop/20261222_growth_frontier_cert/02_HANDOFF.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'docs/growth_frontier_cert_20261222.md', LF will be replaced by CRLF the next time Git touches it
+```
+```text
+warning: unable to access 'C:\Users\AKK/.config/git/ignore': Permission denied
+warning: unable to access 'C:\Users\AKK/.config/git/ignore': Permission denied
+ M backtest/results_growth_frontier_cert.json
+ M backtest/run_growth_frontier_cert.py
+ M backtest/test_growth_frontier_cert.py
+ M docs/dev_loop/20261222_growth_frontier_cert/02_HANDOFF.md
+ M docs/growth_frontier_cert_20261222.md
+?? .gitattributes
+?? docs/dev_loop/20261222_growth_frontier_cert/03_AUDIT_GLOBAL_R1.md
+?? docs/dev_loop/20261222_growth_frontier_cert/03_GLOBAL_REVIEW_ELDER.md
+?? docs/dev_loop/20261222_growth_frontier_cert/codex_elder_session.json
+?? docs/dev_loop/20261222_growth_frontier_cert/codex_session.json
+```
