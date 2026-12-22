@@ -288,13 +288,19 @@ class StateDB:
                 );
                 """
             )
+            # executescript 会提交已有事务，必须在它之后取得写锁再检查列。
+            conn.execute("BEGIN IMMEDIATE")
             # 幂等迁移：为多空双向策略补齐 direction 列（1=做多, -1=做空），兼容存量美股数据库
             for tbl in ("positions", "pending_signals", "trade_history"):
                 cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({tbl})").fetchall()}
                 if "direction" not in cols:
                     conn.execute(f"ALTER TABLE {tbl} ADD COLUMN direction INTEGER NOT NULL DEFAULT 1")
                 if tbl == "positions" and "entry_atr" not in cols:
-                    conn.execute("ALTER TABLE positions ADD COLUMN entry_atr REAL NOT NULL DEFAULT 0.0")
+                    try:
+                        conn.execute("ALTER TABLE positions ADD COLUMN entry_atr REAL NOT NULL DEFAULT 0.0")
+                    except sqlite3.OperationalError as exc:
+                        if "duplicate column name: entry_atr" not in str(exc).lower():
+                            raise
             fill_cols = {r["name"] for r in conn.execute("PRAGMA table_info(execution_fills)").fetchall()}
             if "direction" not in fill_cols:
                 conn.execute("ALTER TABLE execution_fills ADD COLUMN direction INTEGER NOT NULL DEFAULT 1")
@@ -1233,36 +1239,40 @@ class StateDB:
 
     def upsert_position(self, pos: PositionRecord, allow_reopen: bool = False) -> bool:
         """写入或更新持仓；默认严格单调（禁止旧对象覆写复活已 CLOSED 仓位），仅新开仓/孤儿接管可传 allow_reopen=True。"""
+        with self._connect() as conn:
+            return self._write_position(conn, pos, allow_reopen)
+
+    @staticmethod
+    def _write_position(conn: sqlite3.Connection, pos: PositionRecord, allow_reopen: bool) -> bool:
         now = _utc_now()
         where_clause = "" if allow_reopen else " WHERE positions.status = 'OPEN'"
-        with self._connect() as conn:
-            cur = conn.execute(
-                f"""
-                INSERT INTO positions(
-                    symbol, cn_name, engine, qty, entry_price, initial_sl, cur_sl, tp_price,
-                    peak_fav, sl_order_id, tp_order_id, entry_date, hold_days,
-                    pending_exit, pending_exit_reason, status, direction, created_at, updated_at, entry_atr
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(symbol) DO UPDATE SET
-                    cn_name=excluded.cn_name, engine=excluded.engine, qty=excluded.qty,
-                    entry_price=excluded.entry_price, initial_sl=excluded.initial_sl,
-                    cur_sl=excluded.cur_sl, tp_price=excluded.tp_price, peak_fav=excluded.peak_fav,
-                    sl_order_id=excluded.sl_order_id, tp_order_id=excluded.tp_order_id,
-                    entry_date=excluded.entry_date, hold_days=excluded.hold_days,
-                    pending_exit=excluded.pending_exit, pending_exit_reason=excluded.pending_exit_reason,
-                    entry_atr=excluded.entry_atr,
-                    status=excluded.status, direction=excluded.direction, updated_at=excluded.updated_at{where_clause}
-                """,
-                (
-                    pos.symbol, pos.cn_name, pos.engine, pos.qty, pos.entry_price,
-                    pos.initial_sl, pos.cur_sl, pos.tp_price, pos.peak_fav,
-                    pos.sl_order_id, pos.tp_order_id, pos.entry_date, pos.hold_days,
-                    1 if pos.pending_exit else 0, pos.pending_exit_reason,
-                    pos.status, 1 if getattr(pos, "direction", 1) >= 0 else -1, now, now,
-                    _sanitize_positive_float(pos.entry_atr),
-                ),
-            )
-            return cur.rowcount > 0
+        cur = conn.execute(
+            f"""
+            INSERT INTO positions(
+                symbol, cn_name, engine, qty, entry_price, initial_sl, cur_sl, tp_price,
+                peak_fav, sl_order_id, tp_order_id, entry_date, hold_days,
+                pending_exit, pending_exit_reason, status, direction, created_at, updated_at, entry_atr
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(symbol) DO UPDATE SET
+                cn_name=excluded.cn_name, engine=excluded.engine, qty=excluded.qty,
+                entry_price=excluded.entry_price, initial_sl=excluded.initial_sl,
+                cur_sl=excluded.cur_sl, tp_price=excluded.tp_price, peak_fav=excluded.peak_fav,
+                sl_order_id=excluded.sl_order_id, tp_order_id=excluded.tp_order_id,
+                entry_date=excluded.entry_date, hold_days=excluded.hold_days,
+                pending_exit=excluded.pending_exit, pending_exit_reason=excluded.pending_exit_reason,
+                entry_atr=excluded.entry_atr,
+                status=excluded.status, direction=excluded.direction, updated_at=excluded.updated_at{where_clause}
+            """,
+            (
+                pos.symbol, pos.cn_name, pos.engine, pos.qty, pos.entry_price,
+                pos.initial_sl, pos.cur_sl, pos.tp_price, pos.peak_fav,
+                pos.sl_order_id, pos.tp_order_id, pos.entry_date, pos.hold_days,
+                1 if pos.pending_exit else 0, pos.pending_exit_reason,
+                pos.status, 1 if getattr(pos, "direction", 1) >= 0 else -1, now, now,
+                _sanitize_positive_float(pos.entry_atr),
+            ),
+        )
+        return cur.rowcount > 0
 
     def open_new_position(self, pos: PositionRecord) -> bool:
         """新开仓或孤儿仓接管专用写入（允许覆写历史 CLOSED 行并置为 OPEN）。"""
@@ -1290,6 +1300,73 @@ class StateDB:
                 ),
             )
             return cur.rowcount > 0
+
+    def apply_pending_buy_fill_atomic(
+        self, key: str, expected_order: Dict[str, Any], cumulative_qty: float,
+        fill_price: float, trade_date: str, fee_usdt: float, fallback_name: str,
+    ) -> bool:
+        """终态买单补录。写锁内复核挂单快照，持仓、终态清理和成交流水同生效。"""
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT value FROM bot_state WHERE key='pending_buy_orders_json'").fetchone()
+            orders = json.loads(row["value"] or "{}") if row else {}
+            rec = orders.get(key)
+            if rec is None or rec != expected_order:
+                return False
+            qty = cumulative_qty - float(rec.get("recorded_filled_qty") or 0.0)
+            if not math.isfinite(qty) or qty <= 1e-8 or not _sanitize_positive_float(fill_price):
+                return False
+
+            sym = rec["symbol"].strip().upper()
+            eng = str(rec.get("engine") or "A")
+            oid = str(rec["order_id"]).strip()
+            idem = f"US_BUY:{sym}:{oid}:{cumulative_qty}"
+            now = _utc_now()
+            existing = conn.execute(
+                "SELECT qty, entry_price, engine, entry_atr FROM positions WHERE symbol=? AND status='OPEN'",
+                (sym,),
+            ).fetchone()
+            entry_atr = _sanitize_positive_float(rec.get("entry_atr")) if eng == "A" else 0.0
+            if existing and existing["qty"] > 0:
+                total = existing["qty"] + qty
+                avg = (existing["qty"] * existing["entry_price"] + qty * fill_price) / total
+                atr = _sanitize_positive_float(existing["entry_atr"])
+                if not atr and existing["engine"] == "A":
+                    atr = entry_atr
+                conn.execute(
+                    """UPDATE positions SET qty=?, entry_price=?, peak_fav=MAX(peak_fav, ?),
+                       entry_atr=?, updated_at=? WHERE symbol=? AND status='OPEN'""",
+                    (total, avg, fill_price, atr, now, sym),
+                )
+            else:
+                initial_sl = float(rec.get("initial_sl") or 0.0)
+                pos = PositionRecord(
+                    symbol=sym, cn_name=rec.get("cn_name") or fallback_name, engine=eng,
+                    qty=qty, entry_price=fill_price, initial_sl=initial_sl,
+                    cur_sl=max(initial_sl, _sanitize_positive_float(rec.get("trail_sl"))),
+                    tp_price=None, peak_fav=max(fill_price, _sanitize_positive_float(rec.get("trail_peak"))),
+                    sl_order_id="MACRO_SHIELD" if eng == "CORE" else "CLIENT_GUARD",
+                    tp_order_id="", entry_date=rec.get("exec_date") or trade_date, entry_atr=entry_atr,
+                )
+                self._write_position(conn, pos, allow_reopen=True)
+
+            del orders[key]
+            conn.execute(
+                "UPDATE bot_state SET value=?, updated_at=? WHERE key='pending_buy_orders_json'",
+                (json.dumps(orders, ensure_ascii=False) if orders else "", now),
+            )
+            expected_px = float(rec.get("limit_price") or fill_price)
+            slip = calc_adverse_slippage_bps("OPEN", expected_px, fill_price, direction=1)
+            # 不能使用 INSERT OR IGNORE，流水冲突或写入失败必须回滚前两步。
+            conn.execute(
+                """INSERT INTO execution_fills(
+                    ts, trade_date, symbol, engine, side, expected_price, filled_price,
+                    slippage_bps, qty, notional_usdt, fee_usdt, note, idempotency_key, direction, category
+                ) VALUES (?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)""",
+                (now, trade_date, sym, eng, expected_px, fill_price, slip, qty, fill_price * qty,
+                 fee_usdt, f"未决买单增量成交({oid})", idem, "CORE" if eng == "CORE" else "ENTRY"),
+            )
+            return True
 
     def mark_position_closed(self, symbol: str) -> None:
         with self._connect() as conn:

@@ -84,3 +84,142 @@ git status --short --untracked-files=all
 ```text
 warning: unable to access 'C:\Users\AKK/.config/git/ignore': Permission denied
 ```
+
+## P1 第 2 轮 · 2026-12-22 定向修复
+
+基线为 `feat/a1-us-150-prod` 的 `e555d7c`。[阶段审计](./03_AUDIT_P1_R1.md) 无阻塞项，依据[独立复核](./03_GLOBAL_REVIEW_ELDER.md)及[全局返工裁决](./03_AUDIT_GLOBAL_R1.md)处理 4 项 P1、2 项 P2。无 P0。
+
+### 逐项修复与专项验收
+
+| 编号 | 修复说明 | 新增回归及实测结果 |
+| --- | --- | --- |
+| P1-01 | 引擎 A 在基准日早于入场日时跳过峰值、移损及持有日计数，入场当日仍只更新峰值。收盘任务按新旧两日期键的较晚值防重、防倒退，成功时原子写入两键。倒退返回 `skipped_regression` 和原因并告警。 | 4 项通过。池内外均无误卖。峰值 140、止损 119 后，重启并回退行情，两种日期键各自独立生效，盘口与保护性平仓均为零调用。 |
+| P1-02 | 查单、报价和下单在全局锁外。锁内检查同标的退出权，冲突保留买单，扣减及止损写回前重读最新 OPEN 仓。原有份额卖完时将保护线和峰值保留在同笔已有部分成交的未决买单上，供延迟补录使用。 | 6 项通过。双线程冲突后重启补录，以及报价期间已另行提交新数量两组场景，卖出 4、0、1 股分别剩余 6、10、9 股，止损均为 99，峰值均为 120。 |
+| P1-03 | `apply_pending_buy_fill_atomic` 在同一 SQLite 写事务内复核订单快照、新建或合并持仓、清理终态挂单并写入带标的、订单号和累计量幂等键的流水。写入报错回滚整个事务。 | 6 项通过。持仓更新后、挂单清理后、流水插入前后分别注入 SQLite 异常。重启保留原 4 股及挂单，重试后累计 10 股，买入流水仅为 4、6。另验证双实例争抢只提交一次，以及新仓首次入账失败后恢复为单笔 10 股。 |
+| P1-04 | 最高价、持仓峰值、候选止损均须为有限正数。执行器在移损和单独更新峰值前再次验证。 | 11 项通过。池内外异常日最高价为 Inf 时持久化峰值仍为 110，次日使用恢复正常的日线后峰值为 120、止损为 99，未误卖。无效旧峰值与非正或非有限止损均被拦截。 |
+| P2-01 | 移损日线无条件按基准日过滤，保留序列有重复或逆序日期时跳过并记录诊断。 | 2 项通过。池内外倒数第二根插入未来日线时结果与物理截断一致，止损为 106。保留序列逆序或重复时不移损、不更新峰值。 |
+| P2-02 | 在建表脚本之后用 `BEGIN IMMEDIATE` 串行化列检查与迁移，仅容错 `entry_atr` 重复列异常。 | 1 项通过。两个实例并发初始化同一旧库，均读出 0.0，目标列只有一列。 |
+
+### 改动范围与遗留边界
+
+本轮修改 `bot/core/strategy_us_v3b.py`、`bot/runner.py`、`bot/storage/state_db.py`、`bot/tests/test_a1_us_150_trail_cap.py`、`bot/tests/test_audit_round6_live_hardening.py`，并追加本交接单。工作树中已有的两份全局审查文件和两个会话文件保持原状。
+
+- P2-03 新开仓筛选按裁决留作独立任务。P3-01 长期历史样本建议未列入本次采纳清单。未改加密线、Pine、真实配置、密钥或备份，未推送、打标签、部署或触发实盘交易。
+- 本轮原子化覆盖未决买单的终态增量补录。故障测试在临时磁盘 SQLite 上用触发器中止语句并重建引擎，未模拟主机断电。异常旧峰值会阻止移损并给出诊断，未自动改写历史数据。
+
+### 实测命令与结果
+
+工作树根目录使用主工作区 Python 3.12.10、pytest 9.2.0。开发中原有专项预跑为 `43 passed in 7.25s`，首次扩展后为 `67 passed in 11.13s`。
+
+**历史测试日期修正**　首轮全量运行中，`test_p0_eng_1_swapped_out_open_satellite_keeps_35_atr_trailing_stop_without_new_entries` 期望在 2025-10-22 移损，但合成持仓入场日为 2026-01-01。此断言与 P1-01 禁止入场日前移损冲突。为保留原测试目的及全部断言，本轮对原规格“历史测试零改动”作一处例外，仅将该用例的入场日改为 2025-03-07（对应样本第 51 根日线，收盘价 120）。未修改行情生成器或生产防护，另以专项用例覆盖入场日之前必须跳过的行为。
+
+原用例修正前后单独复跑的输出如下。
+
+```powershell
+$py = '..\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe'
+& $py -m pytest bot/tests/test_audit_round6_live_hardening.py -k swapped_out -v -rs
+```
+
+```text
+======================= 1 failed, 5 deselected in 0.50s =======================
+======================= 1 passed, 5 deselected in 0.44s =======================
+```
+
+额外连续三次运行并发用例。下列命令使用筛选条件，仅用于重复验证，完整验收另行执行。
+
+```powershell
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -v -rs -k 'concurrent_legacy_migration or exit_defers_concurrent_buy_reconciliation or buy_snapshot_consumed_once'
+```
+
+```text
+====================== 5 passed, 68 deselected in 1.66s =======================
+====================== 5 passed, 68 deselected in 1.75s =======================
+====================== 5 passed, 68 deselected in 1.36s =======================
+```
+
+修正上述旧用例日期之前，三条验收命令的结果如下。全量中仅该用例失败。
+
+```powershell
+$py = '..\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe'
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -v -rs
+& $py -m pytest bot/tests/test_v3b_parity.py bot/tests/test_v4_parity.py -v -rs
+& $py -m pytest bot/tests -v -rs
+```
+
+```text
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -v -rs
+collecting ... collected 73 items
+============================= 73 passed in 12.64s =============================
+
+& $py -m pytest bot/tests/test_v3b_parity.py bot/tests/test_v4_parity.py -v -rs
+collecting ... collected 3 items
+============================== 3 passed in 2.46s ==============================
+
+& $py -m pytest bot/tests -v -rs
+collecting ... collected 547 items
+================== 1 failed, 546 passed in 143.28s (0:02:23) ==================
+```
+
+日期修正后在最终工作树重跑以上全部命令。均返回 0，原 517 项和新增 30 项全部通过，无跳过。
+
+```text
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -v -rs
+collecting ... collected 73 items
+============================= 73 passed in 14.99s =============================
+
+& $py -m pytest bot/tests/test_v3b_parity.py bot/tests/test_v4_parity.py -v -rs
+collecting ... collected 3 items
+============================== 3 passed in 2.23s ==============================
+
+& $py -m pytest bot/tests -v -rs
+collecting ... collected 547 items
+======================= 547 passed in 136.53s (0:02:16) =======================
+```
+
+### Git 验收
+
+以下命令均返回 0。两条空白检查的标准输出为空。相对 main 的差异包含第 1 轮已提交内容，相对 HEAD 的差异为本轮 6 个文件。
+
+```text
+git diff --check main
+
+git diff --name-status main
+M	bot/config/settings.example.yaml
+M	bot/core/models.py
+M	bot/core/strategy_us_v3b.py
+M	bot/runner.py
+M	bot/storage/state_db.py
+A	bot/tests/test_a1_us_150_trail_cap.py
+M	bot/tests/test_audit_round6_live_hardening.py
+A	docs/dev_loop/20261222_a1_us_150_prod/02_HANDOFF.md
+A	docs/dev_loop/20261222_a1_us_150_prod/03_AUDIT_P1_R1.md
+M	"pine/SOP_US_v4_\345\270\201\345\256\21124H\345\205\250\350\207\252\345\212\250\347\211\210.pine"
+
+git status --short --untracked-files=all
+ M bot/core/strategy_us_v3b.py
+ M bot/runner.py
+ M bot/storage/state_db.py
+ M bot/tests/test_a1_us_150_trail_cap.py
+ M bot/tests/test_audit_round6_live_hardening.py
+ M docs/dev_loop/20261222_a1_us_150_prod/02_HANDOFF.md
+?? docs/dev_loop/20261222_a1_us_150_prod/03_AUDIT_GLOBAL_R1.md
+?? docs/dev_loop/20261222_a1_us_150_prod/03_GLOBAL_REVIEW_ELDER.md
+?? docs/dev_loop/20261222_a1_us_150_prod/codex_elder_session.json
+?? docs/dev_loop/20261222_a1_us_150_prod/codex_session.json
+
+git diff --check main..HEAD
+
+git diff --name-status HEAD
+M	bot/core/strategy_us_v3b.py
+M	bot/runner.py
+M	bot/storage/state_db.py
+M	bot/tests/test_a1_us_150_trail_cap.py
+M	bot/tests/test_audit_round6_live_hardening.py
+M	docs/dev_loop/20261222_a1_us_150_prod/02_HANDOFF.md
+```
+
+除 `git diff --check main..HEAD` 外，Git 命令均有下列用户级忽略文件权限警告，状态命令出现两次。未修改 Git 配置或权限。
+
+```text
+warning: unable to access 'C:\Users\AKK/.config/git/ignore': Permission denied
+```

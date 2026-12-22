@@ -2,9 +2,11 @@
 
 import math
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
+from threading import Barrier, Event
 from unittest.mock import Mock
 
 import pytest
@@ -304,3 +306,263 @@ def test_bid_breaches_only_capped_stop(engine, filled):
     else:
         pos = positions[SYM]
         assert (pos.qty, pos.cur_sl, pos.peak_fav, pos.entry_atr) == (10 - filled, 99, 120, 4)
+
+
+def post_close(engine, bars, qqq=None):
+    qqq = bars if qqq is None else qqq
+    return engine._run_post_close_locked(
+        prefetched_data=(qqq, qqq, qqq, {SYM: bars}, {}), skip_watchdog=True, record_snapshot=False,
+    )
+
+
+@pytest.mark.parametrize("in_pool", [True, False])
+def test_pre_entry_qqq_cannot_move_peak_or_sell(engine, in_pool):
+    bars = [bar(i) for i in range(222)]
+    engine.universe = [CFG] if in_pool else []
+    pos = position(entry_date=bars[-1].date_str)
+    engine.db.open_new_position(pos)
+    engine.broker.get_book_ticker.return_value = (98, 98.01)
+    before = engine.db.get_open_positions()[SYM]
+    assert not post_close(engine, bars, bars[:-2])["trailing_updates"]
+    assert engine.db.get_open_positions()[SYM] == before
+    assert not post_close(engine, bars)["trailing_updates"]
+    assert engine.db.get_open_positions()[SYM] == replace(before, peak_fav=120)
+    engine.broker.get_book_ticker.assert_not_called()
+    engine.broker.close_position_protective.assert_not_called()
+
+
+@pytest.mark.parametrize("date_key", ["last_post_close_date", "last_post_close_sig_date"])
+def test_regressed_close_cannot_mix_saved_peak_with_earlier_atr(engine, date_key):
+    bars = [bar(i, 118, 120, 116, 118) for i in range(220)]
+    later = bars + [bar(220, 118, 140, 108, 130)]  # ATR 从 4 变为 6
+    engine.db.open_new_position(position())
+    engine.broker.get_book_ticker.return_value = (130, 131)
+    assert post_close(engine, later)["trailing_updates"][0]["new_sl"] == 119
+    last = later[-1].date_str
+    before = engine.db.get_open_positions()[SYM]
+    assert (before.peak_fav, before.cur_sl) == (140, 119)
+    for key in ("last_post_close_date", "last_post_close_sig_date"):
+        assert engine.db.get_state(key) == last
+        if key != date_key:
+            engine.db.set_state(key, "")
+    restarted = make_engine(engine.db.db_path)
+    restarted.broker.get_book_ticker.return_value = (124, 125)
+    assert post_close(restarted, later)["skipped_duplicate"]
+    result = post_close(restarted, bars)
+    assert result["skipped_regression"] and "倒退" in result["reason"]
+    assert restarted.db.get_state(date_key) == last
+    assert restarted.db.get_open_positions()[SYM] == before
+    restarted.broker.get_book_ticker.assert_not_called()
+    restarted.broker.close_position_protective.assert_not_called()
+
+
+@pytest.mark.parametrize("in_pool", [True, False])
+def test_future_inside_history_and_non_increasing_dates(in_pool):
+    bars = [bar(i, 118, 120, 116, 118) for i in range(220)]
+    mixed = bars[:-1] + [bar(225, 120, 999, 1, 500)] + bars[-1:]
+    clean = evaluate(bars, position(), in_pool)
+    result = evaluate(mixed, position(), in_pool, qqq=bars)
+    assert result.trailing_updates == clean.trailing_updates
+    assert result.trailing_updates[0].new_sl == 106
+    for invalid in (bars[:-3] + [bars[-2], bars[-3], bars[-1]], bars[:-1] + bars[-2:]):
+        result = evaluate(invalid, position(), in_pool, qqq=bars)
+        assert not result.trailing_updates and not result.peak_updates
+        assert "非严格递增" in result.diagnostics[SYM]
+
+
+@pytest.mark.parametrize("in_pool", [True, False])
+def test_infinite_high_cannot_pollute_next_close(engine, in_pool):
+    engine.universe = [CFG] if in_pool else []
+    engine.db.open_new_position(position())
+    bars = [bar(i) for i in range(221)]
+    bad = bars[:-2] + [bar(219, h=math.inf)]
+    engine.broker.get_book_ticker.return_value = (105, 106)
+    assert not post_close(engine, bad)["trailing_updates"]
+    assert engine.db.get_open_positions()[SYM].peak_fav == 110
+    engine.broker.get_book_ticker.assert_not_called()
+    assert post_close(engine, bars)["trailing_updates"][0]["new_sl"] == 99
+    saved = engine.db.get_open_positions()[SYM]
+    assert (saved.peak_fav, saved.cur_sl) == (120, 99)
+    engine.broker.close_position_protective.assert_not_called()
+
+
+@pytest.mark.parametrize("bad", [math.inf, -math.inf, math.nan, 0, -1])
+def test_invalid_peak_and_high(bad):
+    bars = [bar(i) for i in range(220)]
+    for result in (evaluate(bars, position(peak_fav=bad)),
+                   evaluate(bars[:-1] + [bar(219, h=bad)], position())):
+        assert not result.peak_updates and not result.trailing_updates
+
+
+@pytest.mark.parametrize("mult", [-math.inf, 15, 16])
+def test_nonfinite_zero_or_negative_stop_is_never_submitted(mult):
+    bars = [bar(i) for i in range(220)]
+    strat = StrategyUsV4({"dc_trail_atr": mult})
+    result = strat.evaluate_post_close({SYM: bars}, bars, bars, bars, [CFG], {SYM: position(cur_sl=-10)})
+    assert not result.trailing_updates
+
+
+def test_runner_rejects_invalid_peak_update(engine):
+    bars = [bar(i) for i in range(220)]
+    engine.db.open_new_position(position())
+    result = evaluate(bars, position(cur_sl=105))
+    result.peak_updates[SYM] = math.inf
+    engine.strategy.evaluate_post_close = Mock(return_value=result)
+    post_close(engine, bars)
+    assert engine.db.get_open_positions()[SYM].peak_fav == 110
+
+
+def test_concurrent_legacy_migration(tmp_path):
+    path = tmp_path / "legacy_concurrent.db"
+    db = StateDB(path)
+    db.open_new_position(position())
+    with db._connect() as conn:
+        conn.execute("ALTER TABLE positions DROP COLUMN entry_atr")
+    barrier = Barrier(2)
+
+    def initialize():
+        barrier.wait(timeout=10)
+        return StateDB(path).get_open_positions()[SYM].entry_atr
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(initialize) for _ in range(2)]
+        assert [f.result(timeout=20) for f in futures] == [0.0, 0.0]
+    with db._connect() as conn:
+        assert [r["name"] for r in conn.execute("PRAGMA table_info(positions)")].count("entry_atr") == 1
+
+
+def pending_partial_buy(engine):
+    pos = position(qty=4, entry_price=100)
+    engine.db.open_new_position(pos)
+    engine.db.record_execution_fill(pos.entry_date, SYM, "A", "OPEN", 100, 100, 4)
+    engine._upsert_pending_buy_order({
+        "symbol": SYM, "engine": "A", "client_order_id": "cid", "order_id": "oid",
+        "recorded_filled_qty": 4, "exec_date": pos.entry_date, "initial_sl": 90, "entry_atr": 4,
+    })
+    engine.broker._poll_order_detail.return_value = ("FILLED", 10, 100)
+
+
+def opening_fills(db):
+    with db._connect() as conn:
+        return [r[0] for r in conn.execute("SELECT qty FROM execution_fills WHERE side='OPEN' ORDER BY id")]
+
+
+@pytest.mark.parametrize("sold,remaining", [(4, 6), (0, 10), (1, 9)])
+def test_exit_defers_concurrent_buy_reconciliation(engine, sold, remaining):
+    pending_partial_buy(engine)
+    bars = [bar(i) for i in range(220)]
+    quoting, resume = Event(), Event()
+
+    def quote(sym):
+        assert sym in engine._active_exit_syms and not engine._op_lock._is_owned()
+        quoting.set()
+        assert resume.wait(10)
+        return 98, 98.01
+
+    engine.broker.get_book_ticker.side_effect = quote
+    engine.broker.close_position_protective.return_value = sell_result(4, sold)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        closing = pool.submit(post_close, engine, bars)
+        try:
+            assert quoting.wait(10)
+            result = pool.submit(engine._reconcile_pending_buy_orders).result(timeout=5)
+            assert not result["resolved"] and len(result["still_pending"]) == 1
+            assert engine._get_pending_buy_orders()["cid"]["recorded_filled_qty"] == 4
+            assert engine.db.get_open_positions()[SYM].qty == 4
+        finally:
+            resume.set()
+        assert closing.result(timeout=10)["trailing_updates"][0]["new_sl"] == 99
+    engine.broker.close_position_protective.assert_called_once()
+    assert not engine._active_exit_syms
+    restarted = make_engine(engine.db.db_path)
+    restarted.broker._poll_order_detail.return_value = ("FILLED", 10, 100)
+    assert restarted._reconcile_pending_buy_orders()["resolved"] == ["cid"]
+    saved = restarted.db.get_open_positions()[SYM]
+    assert (saved.qty, saved.cur_sl, saved.peak_fav, saved.entry_atr) == (remaining, 99, 120, 4)
+    assert opening_fills(restarted.db) == [4, 6]
+
+
+@pytest.mark.parametrize("sold,remaining", [(4, 6), (0, 10), (1, 9)])
+def test_exit_rereads_latest_quantity_after_quote(engine, sold, remaining):
+    engine.db.open_new_position(position(qty=4))
+
+    def sell(sym, qty, spec):
+        assert qty == 4 and not engine._op_lock._is_owned()
+        # 模拟报价期间已有另一写入者提交了新数量。
+        assert engine.db.update_open_position(position(qty=10))
+        return sell_result(qty, sold)
+
+    engine.broker.get_book_ticker.return_value = (98, 98.01)
+    engine.broker.close_position_protective.side_effect = sell
+    post_close(engine, [bar(i) for i in range(220)])
+    saved = engine.db.get_open_positions()[SYM]
+    assert (saved.qty, saved.cur_sl, saved.peak_fav) == (remaining, 99, 120)
+
+
+@pytest.mark.parametrize("trigger", [
+    "AFTER UPDATE OF qty ON positions",
+    "AFTER UPDATE ON bot_state WHEN NEW.key='pending_buy_orders_json'",
+    "BEFORE INSERT ON execution_fills",
+    "AFTER INSERT ON execution_fills",
+])
+def test_reconciliation_failure_rolls_back_and_restarts_once(engine, trigger):
+    pending_partial_buy(engine)
+    engine._upsert_pending_buy_order({"symbol": "OTHER", "client_order_id": "other", "order_id": "other"})
+    before = engine._get_pending_buy_orders()
+    with engine.db._connect() as conn:
+        conn.execute(f"CREATE TRIGGER inject {trigger} BEGIN SELECT RAISE(ABORT, 'interrupted'); END")
+    with pytest.raises(sqlite3.IntegrityError, match="interrupted"):
+        engine._reconcile_pending_buy_orders()
+    restarted = make_engine(engine.db.db_path)
+    assert restarted.db.get_open_positions()[SYM].qty == 4
+    assert restarted._get_pending_buy_orders() == before
+    assert opening_fills(restarted.db) == [4]
+    with restarted.db._connect() as conn:
+        conn.execute("DROP TRIGGER inject")
+    restarted.broker._poll_order_detail.side_effect = lambda oid, **kw: (
+        ("FILLED", 10, 100) if oid == "oid" else ("NEW", 0, 0)
+    )
+    assert restarted._reconcile_pending_buy_orders()["resolved"] == ["cid"]
+    assert not restarted._reconcile_pending_buy_orders()["resolved"]
+    assert list(restarted._get_pending_buy_orders()) == ["other"]
+    saved = restarted.db.get_open_positions()[SYM]
+    assert (saved.qty, saved.entry_atr) == (10, 4)
+    assert opening_fills(restarted.db) == [4, 6]
+
+
+def test_buy_snapshot_consumed_once_across_two_instances(engine):
+    pending_partial_buy(engine)
+    order = engine._get_pending_buy_orders()["cid"]
+    other = StateDB(engine.db.db_path)
+    barrier = Barrier(2)
+
+    def reconcile(db):
+        barrier.wait(timeout=10)
+        return db.apply_pending_buy_fill_atomic("cid", order, 10.0, 100, DAY, 0.3, SYM)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(reconcile, db) for db in (engine.db, other)]
+        assert sorted(f.result(timeout=20) for f in futures) == [False, True]
+    assert not engine._get_pending_buy_orders()
+    assert engine.db.get_open_positions()[SYM].qty == 10
+    assert opening_fills(engine.db) == [4, 6]
+
+
+def test_new_position_and_pending_order_rollback_together(engine):
+    engine._upsert_pending_buy_order({"symbol": SYM, "order_id": "first", "engine": "A", "entry_atr": 4})
+    engine.broker._poll_order_detail.return_value = ("FILLED", 10, 100)
+    with engine.db._connect() as conn:
+        conn.execute("""CREATE TRIGGER inject BEFORE INSERT ON execution_fills
+                        BEGIN SELECT RAISE(ABORT, 'interrupted'); END""")
+    with pytest.raises(sqlite3.IntegrityError, match="interrupted"):
+        engine._reconcile_pending_buy_orders()
+    restarted = make_engine(engine.db.db_path)
+    assert not restarted.db.get_open_positions() and not opening_fills(restarted.db)
+    assert "first" in restarted._get_pending_buy_orders()
+    with restarted.db._connect() as conn:
+        conn.execute("DROP TRIGGER inject")
+    restarted.broker._poll_order_detail.return_value = ("FILLED", 10, 100)
+    assert restarted._reconcile_pending_buy_orders()["resolved"] == ["first"]
+    saved = restarted.db.get_open_positions()[SYM]
+    assert (saved.qty, saved.entry_atr) == (10, 4)
+    assert opening_fills(restarted.db) == [10]

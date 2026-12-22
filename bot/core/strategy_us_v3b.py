@@ -158,18 +158,28 @@ class StrategyUsV3B(BaseStrategy):
     ) -> None:
         """仅按 QQQ 基准日及此前的日线移损，不改变新信号的行情序列。"""
         sig_date = result.signal_date
-        if bars[-1].date_str > sig_date:
-            bars = [bar for bar in bars if bar.date_str <= sig_date]
+        if pos.entry_date and sig_date < pos.entry_date:
+            result.diagnostics[symbol] = f"基准日 {sig_date} 早于入场日，跳过移损"
+            return
+        bars = [bar for bar in bars if bar.date_str <= sig_date]
+        if any(prev.date_str >= cur.date_str for prev, cur in zip(bars, bars[1:])):
+            result.diagnostics[symbol] = "日线日期非严格递增，跳过移损"
+            return
         if len(bars) < min_bars or bars[-1].date_str != sig_date:
             result.diagnostics[symbol] = f"基准日 {sig_date} 日线缺失或历史不足，跳过移损"
             return
 
-        new_peak = max(pos.peak_fav, bars[-1].high)
+        high = _sanitize_positive_float(bars[-1].high)
+        peak = _sanitize_positive_float(pos.peak_fav)
+        if not high or not peak:
+            result.diagnostics[symbol] = "最高价或持仓峰值无效，跳过移损"
+            return
+        new_peak = max(peak, high)
         if pos.entry_date != sig_date:
             eff_atr = _effective_trail_atr(calc_atr(bars, 14)[-1], pos.entry_atr, self.dc_trail_atr_cap_mult)
             if math.isfinite(eff_atr):
                 cand_sl = new_peak - self.dc_trail_atr * eff_atr
-                if cand_sl > pos.cur_sl:
+                if math.isfinite(cand_sl) and cand_sl > 0.0 and cand_sl > pos.cur_sl:
                     result.trailing_updates.append(
                         TrailingUpdatePlan(
                             symbol=symbol, cn_name=cn_name, old_sl=pos.cur_sl, new_sl=cand_sl,
@@ -179,7 +189,7 @@ class StrategyUsV3B(BaseStrategy):
                     )
                     return
         # 入场当日或止损未上移时仍保留有利极值。
-        if new_peak > pos.peak_fav:
+        if new_peak > peak:
             result.peak_updates[symbol] = new_peak
 
     def evaluate_post_close(
