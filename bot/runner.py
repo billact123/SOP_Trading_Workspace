@@ -62,7 +62,7 @@ from bot.core.rebalance_monitor import (
     format_rebalance_card,
     read_latest_equity_from_db_with_status,
 )
-from bot.core.strategy_us_v3b import StrategyUsV3B, StrategyUsV4
+from bot.core.strategy_us_v3b import StrategyUsV3B, StrategyUsV4, _sanitize_positive_float
 from bot.data.calendar_us import (
     ET_TZ,
     is_nyse_rth_now,
@@ -336,12 +336,13 @@ class SopBotEngine:
             logger.warning("查询交易所活动买单失败，仅统计本地未决预留: %s", exc)
         return total
 
-    def _buy_callbacks(self, exec_date: str, initial_sl: float, cn_name: str):
+    def _buy_callbacks(self, exec_date: str, initial_sl: float, cn_name: str, entry_atr: float = 0.0):
         submitted_keys = []
 
         def submitted(rec):
             key = self._upsert_pending_buy_order({
                 **rec, "exec_date": exec_date, "initial_sl": initial_sl, "cn_name": cn_name,
+                "entry_atr": _sanitize_positive_float(entry_atr),
             })
             if key not in submitted_keys:
                 submitted_keys.append(key)
@@ -353,7 +354,9 @@ class SopBotEngine:
 
         return submitted_keys, submitted, settled
 
-    def _finish_buy_submission(self, res, keys, symbol, engine, limit_px, exec_date, initial_sl, cn_name):
+    def _finish_buy_submission(
+        self, res, keys, symbol, engine, limit_px, exec_date, initial_sl, cn_name, entry_atr: float = 0.0,
+    ):
         """保留最后一档未决量。返回该档实际成交量，待本地建仓成功后再标记已入账。"""
         rem = float(getattr(res, "unresolved_qty", 0.0) or 0.0)
         key = str(getattr(res, "client_order_id", "") or getattr(res, "order_id", "") or (keys[-1] if keys else ""))
@@ -374,6 +377,7 @@ class SopBotEngine:
             "client_order_id": key, "qty": rem, "limit_price": limit_px, "reserved_notional": reserved,
             "status": str(getattr(res, "order_status", "") or "UNKNOWN"),
             "exec_date": exec_date, "initial_sl": initial_sl, "cn_name": cn_name,
+            "entry_atr": _sanitize_positive_float(current.get("entry_atr")) or _sanitize_positive_float(entry_atr),
         })
         return key, filled, reserved
 
@@ -511,7 +515,10 @@ class SopBotEngine:
                             continue
                         pos = self.db.get_open_positions().get(sym)
                         eng = str(rec.get("engine") or "A")
+                        entry_atr = _sanitize_positive_float(rec.get("entry_atr")) if eng == "A" else 0.0
                         if pos and pos.qty > 0:
+                            if pos.engine == "A" and not _sanitize_positive_float(pos.entry_atr):
+                                pos.entry_atr = entry_atr
                             total = pos.qty + delta_fq
                             pos.entry_price = (pos.qty * pos.entry_price + delta_fq * fill_px) / total
                             pos.qty = total
@@ -525,6 +532,7 @@ class SopBotEngine:
                                 cur_sl=init_sl, tp_price=None, peak_fav=fill_px,
                                 sl_order_id="MACRO_SHIELD" if eng == "CORE" else "CLIENT_GUARD",
                                 tp_order_id="", entry_date=rec.get("exec_date") or today_str,
+                                entry_atr=entry_atr,
                             ))
                         if applied is False:
                             still_pending.append(rec)
@@ -2041,6 +2049,8 @@ class SopBotEngine:
                         total = current.qty + remaining
                         current.entry_price = (current.entry_price * current.qty + pos.entry_price * remaining) / total
                         current.qty = total
+                        if current.engine == pos.engine == "A" and not _sanitize_positive_float(current.entry_atr):
+                            current.entry_atr = _sanitize_positive_float(pos.entry_atr)
                         self.db.update_open_position(current)
                     else:
                         pos.qty = remaining
@@ -4123,8 +4133,9 @@ class SopBotEngine:
                         )
                         sat_notional_cap = min(plan.target_notional * (1.0 + retry_slip), rem_cap_notional)
                         flatten_epoch_before = self._flatten_epoch
+                        entry_atr = _sanitize_positive_float(row["atr14"]) if eng == "A" else 0.0
                         sat_submitted_keys, submitted, settled = self._buy_callbacks(
-                            exec_date, float(plan.initial_sl), row["cn_name"],
+                            exec_date, float(plan.initial_sl), row["cn_name"], entry_atr=entry_atr,
                         )
 
                         res = self._call_open_position_with_budget(
@@ -4145,7 +4156,7 @@ class SopBotEngine:
                         )
                         pending_key, tier_filled, reserved = self._finish_buy_submission(
                             res, sat_submitted_keys, sym, eng, round(ask1 * (1.0 + entry_slip), 2),
-                            exec_date, float(plan.initial_sl), row["cn_name"],
+                            exec_date, float(plan.initial_sl), row["cn_name"], entry_atr=entry_atr,
                         )
                         cur_notional += reserved
                         has_fill = res.success or (res.action == "EQUITY_OPEN_PENDING_UNKNOWN" and res.filled_qty > 0)
@@ -4157,6 +4168,7 @@ class SopBotEngine:
                             late_pos = PositionRecord(
                                 sym, row["cn_name"], eng, late_filled, res.avg_price, plan.initial_sl, plan.initial_sl,
                                 None, res.avg_price, res.sl_order_id or "CLIENT_GUARD", "", exec_date,
+                                entry_atr=entry_atr,
                             )
                             closed_late, rem_late = self._close_late_buy(
                                 late_pos, spec, exit_slip, pending_key, tier_filled,
@@ -4190,6 +4202,7 @@ class SopBotEngine:
                                         tp_order_id=res.tp_order_id,
                                         entry_date=exec_date,
                                         hold_days=0,
+                                        entry_atr=entry_atr,
                                     )
                                 )
                                 self._mark_buy_recorded(pending_key, tier_filled)

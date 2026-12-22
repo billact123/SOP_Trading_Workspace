@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from bot.core.models import PositionRecord, SignalCandidate
+from bot.core.strategy_us_v3b import _sanitize_positive_float
 
 
 def validate_runtime_mode(raw_mode: Any) -> str:
@@ -152,6 +153,7 @@ class StateDB:
                     cur_sl REAL NOT NULL,
                     tp_price REAL,
                     peak_fav REAL NOT NULL,
+                    entry_atr REAL NOT NULL DEFAULT 0.0,
                     sl_order_id TEXT NOT NULL DEFAULT '',
                     tp_order_id TEXT NOT NULL DEFAULT '',
                     entry_date TEXT NOT NULL,
@@ -291,6 +293,8 @@ class StateDB:
                 cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({tbl})").fetchall()}
                 if "direction" not in cols:
                     conn.execute(f"ALTER TABLE {tbl} ADD COLUMN direction INTEGER NOT NULL DEFAULT 1")
+                if tbl == "positions" and "entry_atr" not in cols:
+                    conn.execute("ALTER TABLE positions ADD COLUMN entry_atr REAL NOT NULL DEFAULT 0.0")
             fill_cols = {r["name"] for r in conn.execute("PRAGMA table_info(execution_fills)").fetchall()}
             if "direction" not in fill_cols:
                 conn.execute("ALTER TABLE execution_fills ADD COLUMN direction INTEGER NOT NULL DEFAULT 1")
@@ -1214,6 +1218,7 @@ class StateDB:
                 cur_sl=float(r["cur_sl"]),
                 tp_price=float(r["tp_price"]) if r["tp_price"] is not None else None,
                 peak_fav=float(r["peak_fav"]),
+                entry_atr=_sanitize_positive_float(r["entry_atr"]),
                 sl_order_id=r["sl_order_id"],
                 tp_order_id=r["tp_order_id"],
                 entry_date=r["entry_date"],
@@ -1236,8 +1241,8 @@ class StateDB:
                 INSERT INTO positions(
                     symbol, cn_name, engine, qty, entry_price, initial_sl, cur_sl, tp_price,
                     peak_fav, sl_order_id, tp_order_id, entry_date, hold_days,
-                    pending_exit, pending_exit_reason, status, direction, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    pending_exit, pending_exit_reason, status, direction, created_at, updated_at, entry_atr
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(symbol) DO UPDATE SET
                     cn_name=excluded.cn_name, engine=excluded.engine, qty=excluded.qty,
                     entry_price=excluded.entry_price, initial_sl=excluded.initial_sl,
@@ -1245,6 +1250,7 @@ class StateDB:
                     sl_order_id=excluded.sl_order_id, tp_order_id=excluded.tp_order_id,
                     entry_date=excluded.entry_date, hold_days=excluded.hold_days,
                     pending_exit=excluded.pending_exit, pending_exit_reason=excluded.pending_exit_reason,
+                    entry_atr=excluded.entry_atr,
                     status=excluded.status, direction=excluded.direction, updated_at=excluded.updated_at{where_clause}
                 """,
                 (
@@ -1253,6 +1259,7 @@ class StateDB:
                     pos.sl_order_id, pos.tp_order_id, pos.entry_date, pos.hold_days,
                     1 if pos.pending_exit else 0, pos.pending_exit_reason,
                     pos.status, 1 if getattr(pos, "direction", 1) >= 0 else -1, now, now,
+                    _sanitize_positive_float(pos.entry_atr),
                 ),
             )
             return cur.rowcount > 0
@@ -1270,7 +1277,7 @@ class StateDB:
                 UPDATE positions SET
                     cn_name=?, engine=?, qty=?, entry_price=?, initial_sl=?, cur_sl=?, tp_price=?,
                     peak_fav=?, sl_order_id=?, tp_order_id=?, entry_date=?, hold_days=?,
-                    pending_exit=?, pending_exit_reason=?, direction=?, updated_at=?
+                    pending_exit=?, pending_exit_reason=?, direction=?, entry_atr=?, updated_at=?
                 WHERE symbol=? AND status='OPEN'
                 """,
                 (
@@ -1278,7 +1285,8 @@ class StateDB:
                     pos.initial_sl, pos.cur_sl, pos.tp_price, pos.peak_fav,
                     pos.sl_order_id, pos.tp_order_id, pos.entry_date, pos.hold_days,
                     1 if pos.pending_exit else 0, pos.pending_exit_reason,
-                    1 if getattr(pos, "direction", 1) >= 0 else -1, now, pos.symbol,
+                    1 if getattr(pos, "direction", 1) >= 0 else -1,
+                    _sanitize_positive_float(pos.entry_atr), now, pos.symbol,
                 ),
             )
             return cur.rowcount > 0
@@ -1438,6 +1446,7 @@ class StateDB:
                         (now_iso, pos.symbol),
                     )
                 else:
+                    # 部分平仓只扣减原仓，保留库内信号日 entry_atr。
                     cur = conn.execute(
                         """
                         UPDATE positions SET
