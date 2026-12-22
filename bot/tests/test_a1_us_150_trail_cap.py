@@ -1160,7 +1160,8 @@ def test_flatten_prior_then_terminal_buy(engine, monkeypatch, last):
 
 def test_flatten_unrecorded_delta_cannot_reopen(engine):
     pending_partial_buy(engine)
-    engine.broker._poll_order_detail.return_value = ("PARTIALLY_FILLED", 6, 100)
+    # 已确认的部分成交会立即入账，查单须仍停在 4 股，才能模拟钱包先到账 2 股。
+    engine.broker._poll_order_detail.return_value = ("PARTIALLY_FILLED", 4, 100)
     flatten_wallet(engine, 6)
     assert engine._get_pending_buy_orders()["cid"]["late_closed_qty"] == 2
     restarted = make_engine(engine.db.db_path)
@@ -1316,3 +1317,181 @@ def test_late_buy_limits_sale_to_free_wallet(engine):
     engine.broker.close_position_protective.assert_called_once_with(SYM, 3, spec, 0.0015)
     assert engine.db.get_open_positions()[SYM].qty == 3
     assert opening_fills(engine.db) == [10]
+
+
+def check_delayed_flatten(engine, local):
+    if local:
+        pending_partial_buy(engine)
+    else:
+        engine._upsert_pending_buy_order({
+            "symbol": SYM, "engine": "A", "client_order_id": "cid", "order_id": "oid",
+            "qty": 10, "initial_sl": 92, "entry_atr": 4, "exec_date": DAY,
+        })
+    engine.broker._poll_order_detail.return_value = ("NEW", 0, 0)
+    engine.broker.get_exchange_positions.return_value = {SYM: {"qty": 6}}
+    engine.broker.close_position_protective.return_value = replace(
+        sell_result(6, 0), order_id="sell", order_status="NEW", unresolved_qty=6,
+    )
+    assert engine.flatten_all_positions()["pending_orders"]
+    assert engine._get_pending_sell_orders()[SYM]["recorded_filled_qty"] == 0
+    engine.broker.close_position_protective.assert_called_once()
+    assert engine.broker.close_position_protective.call_args.args[1] == 6
+
+    restarted = make_engine(engine.db.db_path)
+    wallet = 6
+
+    def poll(oid, **kwargs):
+        nonlocal wallet
+        if oid == "sell":
+            wallet -= 6
+            return "FILLED", 6, 98
+        assert oid == "oid"
+        return "FILLED", 6, 100
+
+    restarted.broker._poll_order_detail.side_effect = poll
+    restarted.broker.get_exchange_positions.side_effect = lambda: {SYM: {"qty": wallet}} if wallet else {}
+    assert not restarted._reconcile_pending_sell_orders()
+    assert restarted._get_pending_buy_orders()["cid"]["late_closed_qty"] == 6 - local
+    assert not restarted.db.get_open_positions()
+    for _ in range(2):
+        restarted.run_watchdog(skip_yield_sync=True)
+    assert not restarted._get_pending_buy_orders() and not restarted._get_pending_sell_orders()
+    assert wallet == 0 and not restarted.db.get_open_positions()
+    assert opening_fills(restarted.db) == ([4, 2] if local else [6])
+    with restarted.db._connect() as conn:
+        assert [row[0] for row in conn.execute("SELECT qty FROM execution_fills WHERE side='CLOSE'")] == [6]
+        assert [row[0] for row in conn.execute("SELECT qty FROM trade_history")] == ([4] if local else [])
+    restarted.broker.get_book_ticker.return_value = (85, 86)
+    restarted.run_client_sl_guard(force_session_open=True)
+    restarted.broker.close_position_protective.assert_not_called()
+
+
+def test_delayed_flatten_before_buy_terminal(engine):
+    check_delayed_flatten(engine, 0)
+
+
+def test_delayed_flatten_exceeds_local_position(engine):
+    check_delayed_flatten(engine, 4)
+
+
+def check_terminal_flatten_race(engine, monkeypatch, after_settled):
+    paused, resume = Event(), Event()
+    broker = engine.broker
+    wallet = 0
+    sales = []
+
+    def place(side, qty, **kwargs):
+        nonlocal wallet
+        if side == "BUY":
+            wallet += qty
+        else:
+            sales.append(qty)
+            if qty > wallet:
+                raise BinanceAPIError(-1013, "余额不足", 400)
+            wallet -= qty
+        return side
+
+    def pause_after(fn):
+        def wrapped(*args, **kwargs):
+            result = fn(*args, **kwargs)
+            paused.set()
+            assert resume.wait(10)
+            return result
+        return wrapped
+
+    if after_settled:
+        callbacks = engine._buy_callbacks
+
+        def with_barrier(*args, **kwargs):
+            keys, submitted, settled = callbacks(*args, **kwargs)
+            return keys, submitted, pause_after(settled)
+
+        monkeypatch.setattr(engine, "_buy_callbacks", with_barrier)
+    else:
+        monkeypatch.setattr(engine, "_finish_buy_submission", pause_after(engine._finish_buy_submission))
+    broker.cancel_all_orders = Mock()
+    broker._place_equity_order.side_effect = place
+    broker._poll_order_detail.return_value = ("FILLED", 10, 100)
+    broker.get_exchange_positions.side_effect = lambda: {SYM: {"qty": wallet}} if wallet else {}
+    broker._get_funding_symbol_qty.side_effect = lambda sym: wallet
+    broker.close_position_protective = BinanceEquitySpotAdapter.close_position_protective.__get__(broker)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        task = pool.submit(run_tiered_buy, engine, monkeypatch, 10)
+        try:
+            assert paused.wait(10) and wallet == 10
+            assert engine._get_pending_buy_orders()
+            assert engine.flatten_all_positions()["closed"][0]["qty"] == 10
+            rec, = engine._get_pending_buy_orders().values()
+            assert rec["late_closed_qty"] == 10
+        finally:
+            resume.set()
+        assert not task.result(timeout=10)["opened"]
+    assert sales == [10] and wallet == 0 and not engine.db.get_open_positions()
+    assert opening_fills(engine.db) == [10]
+    assert not engine._get_pending_buy_orders() and not engine._get_pending_sell_orders()
+
+
+def test_flatten_after_terminal_buy_callback(engine, monkeypatch):
+    check_terminal_flatten_race(engine, monkeypatch, True)
+
+
+def test_flatten_after_finish_buy_submission(engine, monkeypatch):
+    check_terminal_flatten_race(engine, monkeypatch, False)
+
+
+def test_terminal_buy_initial_failure_restart(engine, monkeypatch):
+    engine.broker._poll_order_detail.return_value = ("FILLED", 10, 100)
+    inject_failure(engine.db, "BEFORE INSERT ON execution_fills WHEN NEW.side='OPEN'")
+    result = run_tiered_buy(engine, monkeypatch, 10)
+    assert "injected" in result["skipped"][0]["reason"]
+    assert not engine.db.get_open_positions() and not opening_fills(engine.db)
+    rec, = engine._get_pending_buy_orders().values()
+    assert rec["order_id"] == "one" and rec["recorded_filled_qty"] == 0
+    remove_failure(engine.db)
+    restarted = make_engine(engine.db.db_path)
+    restarted.broker._poll_order_detail.return_value = ("FILLED", 10, 100)
+    restarted.broker.get_exchange_positions.return_value = {SYM: {"qty": 10}}
+    for _ in range(2):
+        assert not restarted.run_watchdog(skip_yield_sync=True)["orphans"]
+    assert not restarted._get_pending_buy_orders() and opening_fills(restarted.db) == [10]
+    pos = restarted.db.get_open_positions()[SYM]
+    assert (pos.qty, pos.cur_sl, pos.entry_atr) == (10, 92, 4)
+
+
+def test_last_tier_partial_guard_covers_all_shares(engine, monkeypatch):
+    interrupt_second_buy(engine, monkeypatch)
+    engine.broker.get_exchange_positions.return_value = {SYM: {"qty": 6}}
+    engine.broker._poll_order_detail.return_value = ("PARTIALLY_FILLED", 2, 100)
+    for _ in range(2):
+        assert not engine.run_watchdog(skip_yield_sync=True)["orphans"]
+        rec, = engine._get_pending_buy_orders().values()
+        assert rec["recorded_filled_qty"] == 2 and not engine._can_submit_new_buy()
+        pos = engine.db.get_open_positions()[SYM]
+        assert (pos.qty, pos.cur_sl, pos.entry_atr) == (6, 92, 4)
+    engine.broker.get_book_ticker.return_value = (89, 89.01)
+    engine.broker.close_position_protective.return_value = sell_result(6, 6)
+    assert engine.run_client_sl_guard(force_session_open=True)["triggered"][0]["filled_qty"] == 6
+    assert engine.broker.close_position_protective.call_args.args[1] == 6
+    engine.broker.get_exchange_positions.return_value = {}
+    engine.broker._poll_order_detail.return_value = ("CANCELED", 2, 100)
+    assert not engine.run_watchdog(skip_yield_sync=True)["orphans"]
+    assert not engine.db.get_open_positions() and not engine._get_pending_buy_orders()
+    assert opening_fills(engine.db) == [4, 2]
+
+
+def test_last_tier_partial_credit_and_terminal_delta(engine, monkeypatch):
+    interrupt_second_buy(engine, monkeypatch)
+    flatten_wallet(engine, 7)
+    restarted = make_engine(engine.db.db_path)
+    restarted.broker._poll_order_detail.return_value = ("PARTIALLY_FILLED", 2, 100)
+    for _ in range(2):
+        rec, = restarted._reconcile_pending_buy_orders()["still_pending"]
+        assert (rec["recorded_filled_qty"], rec["late_closed_qty"]) == (2, 1)
+        assert not restarted.db.get_open_positions() and opening_fills(restarted.db) == [4, 2]
+    restarted.broker._poll_order_detail.return_value = ("FILLED", 6, 100)
+    restarted.broker.get_exchange_positions.return_value = {SYM: {"qty": 3}}
+    for _ in range(2):
+        assert not restarted.run_watchdog(skip_yield_sync=True)["orphans"]
+    assert not restarted._get_pending_buy_orders()
+    assert restarted.db.get_open_positions()[SYM].qty == 3
+    assert opening_fills(restarted.db) == [4, 2, 4]

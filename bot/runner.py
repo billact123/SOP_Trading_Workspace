@@ -349,8 +349,11 @@ class SopBotEngine:
 
         def settled(cid):
             with self._op_lock:
-                # 终态回调早于开盘收尾，保留人工全平抵扣直至读取成交总量。
-                if self._get_pending_buy_orders().get(cid, {}).get("late_closed_qty"):
+                # 回调没有成交量。A 的已发单和前档成交留到收尾判定，首档明确拒单仍可释放。
+                rec = self._get_pending_buy_orders().get(cid, {})
+                if rec.get("late_closed_qty") or (
+                    rec.get("engine") == "A" and (rec.get("order_id") or rec.get("prior_filled_qty"))
+                ):
                     return
                 self._remove_pending_buy_order(cid)
             if cid in submitted_keys:
@@ -364,6 +367,9 @@ class SopBotEngine:
         """保留最后一档未决量。返回该档实际成交量，待本地建仓成功后再标记已入账。"""
         rem = float(getattr(res, "unresolved_qty", 0.0) or 0.0)
         key = str(getattr(res, "client_order_id", "") or getattr(res, "order_id", "") or (keys[-1] if keys else ""))
+        # 分档替换后以当前持久化的键为准（二档明确拒绝时回报可能仍指向首档）。
+        if engine == "A" and keys and rem <= 0 and _sanitize_positive_float(res.filled_qty) > 1e-8:
+            return keys[-1], None, 0.0  # None 表示终态，首次入账事务负责删除。
         for sk in keys:
             if rem <= 0 or sk != key:
                 self._remove_pending_buy_order(sk)
@@ -528,8 +534,11 @@ class SopBotEngine:
                         if current:
                             still_pending.append(current)
                         continue
-                    if (st_u not in ("FILLED", "CANCELED", "REJECTED", "EXPIRED")
-                            or not math.isfinite(float(fq)) or float(fq) < float(rec.get("recorded_filled_qty") or 0) - 1e-8
+                    recorded = float(rec.get("recorded_filled_qty") or 0.0)
+                    partial = (rec.get("engine") == "A" and st_u == "PARTIALLY_FILLED"
+                               and math.isfinite(float(fq)) and float(fq) > recorded + 1e-8)
+                    if (not partial and st_u not in ("FILLED", "CANCELED", "REJECTED", "EXPIRED")
+                            or not math.isfinite(float(fq)) or float(fq) < recorded - 1e-8
                             or (st_u == "FILLED" and not fq)):
                         rec = self._book_prior_buy(key, rec, today_str)
                         status = st_u or "UNKNOWN"
@@ -537,7 +546,7 @@ class SopBotEngine:
                             still_pending.append({**rec, "status": status})
                         continue
                     prior_qty = float(rec.get("prior_filled_qty") or 0.0)
-                    delta_fq = prior_qty + float(fq) - float(rec.get("recorded_filled_qty") or 0.0)
+                    delta_fq = prior_qty + float(fq) - recorded
                     if delta_fq > 1e-8:
                         fill_px = float(apx or 0.0) if apx and apx > 0 else float(rec.get("limit_price") or 0.0)
                         if prior_qty > 0 and float(fq) == 0:
@@ -552,12 +561,15 @@ class SopBotEngine:
                             continue
                         applied = self.db.apply_pending_buy_fill_atomic(
                             key, rec, float(fq), fill_px, today_str, self._estimate_leg_fee(fill_px * delta_fq),
-                            getattr(self.uni_map.get(sym), "cn_name", sym),
+                            getattr(self.uni_map.get(sym), "cn_name", sym), partial=partial,
                         )
                         if not applied:
                             still_pending.append(rec)
                             continue
                         self._position_version += 1
+                        if partial:
+                            still_pending.append(self._get_pending_buy_orders()[key])
+                            continue
                     elif not self.db.patch_pending_buy(key, None, expected=rec):
                         continue
                     resolved.append(key)
@@ -2051,6 +2063,12 @@ class SopBotEngine:
         sym = pos.symbol
         acquired = self._try_begin_symbol_exit(sym)
         try:
+            if pos.engine == "A" and pending_key:
+                with self._op_lock:
+                    rec = self._get_pending_buy_orders().get(pending_key)
+                    if not rec or rec.get("symbol") != sym or rec.get("exec_date") != pos.entry_date:
+                        raise ValueError("晚到买入挂单缺失或批次不匹配")
+                    already_flattened = min(pos.qty, _sanitize_positive_float(rec.get("late_closed_qty")))
             target = max(0.0, pos.qty - already_flattened)
             if acquired and already_flattened > 0 and target >= spec.min_qty:
                 try:
@@ -2711,7 +2729,6 @@ class SopBotEngine:
         fill_side: str = "CLOSE",
         fill_category: str = "",
         pending_sell_orders: Optional[Dict] = None,
-        unrecorded_sold: float = 0.0,
     ) -> Tuple[bool, float, float]:
         """按实际成交数量 filled_qty 扣减持仓，防止部分成交误判全平造成剩余裸仓（修复 E4）。"""
         pre_qty = pos.qty
@@ -2732,10 +2749,6 @@ class SopBotEngine:
                 rem_qty < spec.min_qty or (rem_qty * res.avg_price < spec.min_notional)
             )
         state_kw = {}
-        if unrecorded_sold > 1e-8:
-            # 即使钱包卖单仅部分成交，已覆盖的本地仓也必须关仓。
-            is_fully_closed = True
-            state_kw["unrecorded_sold"] = unrecorded_sold
         if pending_sell_orders is not None:
             state_kw["pending_sell_orders_json"] = json.dumps(pending_sell_orders, ensure_ascii=False) if pending_sell_orders else ""
         idem = f"US_CLOSE:{pos.symbol}:{res.order_id}:{pre_qty:.8f}:{filled:.8f}" if getattr(res, "order_id", "") else None
@@ -2907,7 +2920,15 @@ class SopBotEngine:
                         if not px or not math.isfinite(px) or px <= 0:
                             self._alert_pending_sell(rec)
                             continue
-                        if not pos and rec.get("engine") == "?":
+                        if rec.get("category") == "MANUAL_EXIT":
+                            self.db.apply_manual_flatten_atomic(
+                                sym, delta, px, float(rec.get("expected_price") or rec.get("cur_sl") or 0),
+                                now_et().strftime("%Y-%m-%d"), "未决全平卖单终态增量成交", oid,
+                                self._estimate_leg_fee, terminal_sell=rec,
+                                min_qty=spec.min_qty if spec else 0.0,
+                                min_notional=spec.min_notional if spec else 0.0,
+                            )
+                        elif not pos and rec.get("engine") == "?":
                             # 孤儿仓没有本地持仓可扣。先幂等登记末档增量，再清理未决记录。
                             ref = float(rec.get("expected_price") or 0)
                             self.db.record_execution_fill(
@@ -4277,15 +4298,10 @@ class SopBotEngine:
                                     for key in sat_submitted_keys:
                                         self._book_prior_buy(key, orders.get(key, {}), exec_date)
                             raise
-                        with self._op_lock:
-                            orders = self._get_pending_buy_orders()
-                            total_closed = sum(float(orders.get(k, {}).get("late_closed_qty") or 0.0)
-                                               for k in sat_submitted_keys)
-                            already_flattened = min(float(res.filled_qty or 0.0), total_closed)
-                            pending_key, tier_filled, reserved = self._finish_buy_submission(
-                                res, sat_submitted_keys, sym, eng, round(ask1 * (1.0 + entry_slip), 2),
-                                exec_date, float(plan.initial_sl), row["cn_name"], entry_atr=entry_atr,
-                            )
+                        pending_key, tier_filled, reserved = self._finish_buy_submission(
+                            res, sat_submitted_keys, sym, eng, round(ask1 * (1.0 + entry_slip), 2),
+                            exec_date, float(plan.initial_sl), row["cn_name"], entry_atr=entry_atr,
+                        )
                         cur_notional += reserved
                         has_fill = res.success or (res.action == "EQUITY_OPEN_PENDING_UNKNOWN" and res.filled_qty > 0)
 
@@ -4298,11 +4314,10 @@ class SopBotEngine:
                                 None, res.avg_price, res.sl_order_id or "CLIENT_GUARD", "", exec_date,
                                 entry_atr=entry_atr,
                             )
-                            closed_late, rem_late = self._close_late_buy(
+                            _, rem_late = self._close_late_buy(
                                 late_pos, spec, exit_slip, pending_key, tier_filled, res.order_id or str(sig_id),
-                                already_flattened=already_flattened,
                             )
-                            reason = f"下单途中触发全平，晚到成交已平 {already_flattened + closed_late:.4f} 股，剩余 {rem_late:.4f} 股"
+                            reason = f"下单途中触发全平，晚到成交已平 {late_filled - rem_late:.4f} 股，剩余 {rem_late:.4f} 股"
                             with self._op_lock:
                                 self.db.update_pending_signal_status(sig_id, "FAILED", reason)
                             skipped.append({"symbol": sym, "reason": reason})
@@ -4622,30 +4637,15 @@ class SopBotEngine:
                         self.db.log_audit("FLATTEN", sym, {"qty": qty, "reason": reason}, res.__dict__)
                         if float(res.filled_qty or 0.0) > 0:
                             filled_q = float(res.filled_qty)
-                            net_r = 0.0
-                            net_pct = 0.0
-                            # 网络卖出期间开盘回报可能已经入账，按当前实仓计算尚未入账的已卖数量。
-                            pos = self.db.get_open_positions().get(sym)
-                            pos_covered = min(filled_q, float(pos.qty)) if pos else 0.0
-                            unrecorded_sold = max(0.0, filled_q - pos_covered)
-                            if pos:
-                                fully_closed, filled_q, net_r = self._apply_close_fill_to_position(
-                                    pos, res, spec, today_str, bid1 if bid1 > 0 else res.avg_price, reason,
-                                    unrecorded_sold=unrecorded_sold,
-                                )
-                                net_pct = ((res.avg_price - pos.entry_price) / pos.entry_price * 100.0) if pos.entry_price > 0 else 0.0
-                                if not fully_closed:
-                                    failed.append({"symbol": sym, "reason": f"部分成交 {filled_q:.4f}/{qty:.4f}，剩余仍 OPEN"})
-                            else:
-                                self.db.record_execution_fill(
-                                    today_str, sym, "?", "CLOSE",
-                                    bid1 if bid1 > 0 else res.avg_price, res.avg_price, filled_q,
-                                    self._estimate_leg_fee(res.avg_price * filled_q), reason,
-                                    direction=1, category="MANUAL_EXIT", unrecorded_sold=unrecorded_sold,
-                                )
-                                state = self._pending_sell_state_after_fill(sym, res)
-                                if state:
-                                    self._upsert_pending_sell_order(state[sym])
+                            last = getattr(res, "last_order_filled_qty", None)
+                            progress = (filled_q if last is None else float(last)) if self._sell_pending(res) else None
+                            fully_closed, net_r, net_pct = self.db.apply_manual_flatten_atomic(
+                                sym, filled_q, res.avg_price, bid1, today_str, reason, res.order_id,
+                                self._estimate_leg_fee, sell_progress=progress,
+                                min_qty=spec.min_qty, min_notional=spec.min_notional,
+                            )
+                            if not fully_closed:
+                                failed.append({"symbol": sym, "reason": f"部分成交 {filled_q:.4f}/{qty:.4f}，剩余仍 OPEN"})
                             self._position_version += 1
                             closed.append({"symbol": sym, "qty": filled_q, "exit_price": res.avg_price, "net_r": round(net_r, 2), "net_pct": round(net_pct, 2)})
                         elif not self._sell_pending(res):

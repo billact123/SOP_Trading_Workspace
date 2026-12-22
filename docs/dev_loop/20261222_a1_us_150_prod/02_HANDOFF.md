@@ -835,3 +835,149 @@ M	docs/dev_loop/20261222_a1_us_150_prod/02_HANDOFF.md
 ```text
 warning: unable to access 'C:\Users\AKK/.config/git/ignore': Permission denied
 ```
+
+---
+
+## 第四阶段第 7 轮返工（2026-12-22）
+
+分支 `feat/a1-us-150-prod`，基线 `719b40f`，接手提交 `0d89d9f`，上一轮代码提交 `c986a91`。按 [R6 审计单](03_AUDIT_GLOBAL_R6.md) 与 [老法师审查单](03_GLOBAL_REVIEW_ELDER_R6.md) 仅处理以下三项 P1。沿用方案 A 的单进程、单实例模型和现有挂单表，无新增回执重放机制。
+
+### 销项说明
+
+| 编号 | 处理及验证 |
+| --- | --- |
+| P1-01 | 即时全平和延迟确认的人工全平增量共用 `apply_manual_flatten_atomic()`。在 `BEGIN IMMEDIATE` 内复核卖单并重读最新 OPEN 仓，按实际覆盖量扣仓、记平仓历史，按完整增量记卖出流水。超出本地仓的部分累加至同标的 A 买单 `late_closed_qty`，同时推进或核销卖单。卖出 6 股时，本地 0 股抵扣 6 股，本地 4 股抵扣 2 股；买单终态后钱包和本地均清零。 |
+| P1-02 | 在执行器注册的 `settled()` 回调中保留引擎 A 已发买单，收尾时将有成交的终态买单键交给 `apply_initial_buy_fill_atomic()`。同一写事务消费最新抵扣，只将净量大于 `1e-8` 的部分并仓，登记买入流水并核销终态买单。`_close_late_buy()` 取得退出权后在操作锁内重读同标的、同批次挂单。两个线程屏障场景均只卖一次，首次写库失败后重启可凭原挂单恢复。 |
+| P1-03 | 引擎 A 末档 `PARTIALLY_FILLED` 返回可信累计正增量时，沿用 `apply_pending_buy_fill_atomic()` 在写事务内复核快照，消费抵扣、并入净仓并保留保护状态，写入幂等流水，推进末档累计量和剩余抵扣，保留挂单及买入门禁。首档 4 股加末档 2 股全部受现有 15 秒守护，终态仅补差额。 |
+
+### 本轮文件
+
+- `bot/runner.py` 处理全平、终态买单回调与收尾、晚到买入和部分成交对账。
+- `bot/storage/state_db.py` 统一全平事务，扩展首次买入与未决买单增量事务。
+- `bot/tests/test_a1_us_150_trail_cap.py` 新增七项回归。旧用例 `test_flatten_unrecorded_delta_cannot_reopen` 仍断言抵扣 2 股；因可信部分成交现在会立即入账，查单改为仍显示 4 股，钱包保持 6 股。
+- `docs/dev_loop/20261222_a1_us_150_prod/02_HANDOFF.md` 追加本轮交接记录。
+
+### 七项新增回归
+
+1. P1-01 `test_delayed_flatten_before_buy_terminal`
+2. P1-01 `test_delayed_flatten_exceeds_local_position`
+3. P1-02 `test_flatten_after_terminal_buy_callback`
+4. P1-02 `test_flatten_after_finish_buy_submission`
+5. P1-02 `test_terminal_buy_initial_failure_restart`
+6. P1-03 `test_last_tier_partial_guard_covers_all_shares`
+7. P1-03 `test_last_tier_partial_credit_and_terminal_delta`
+
+### 本地实测
+
+默认终端的沙箱启动失败，改用工作区内的 PowerShell 进程执行。指定虚拟环境的启动器无法访问其依赖的 uv 基础解释器，提权请求返回 `approval request failed`。以下两条原命令均退出 103，未进入测试收集。未修改主工作区虚拟环境或系统配置。
+
+```powershell
+$py = '..\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe'
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -q -rs
+& $py -m pytest bot/tests -q -rs
+```
+
+
+```text
+& $py -m pytest bot/tests/test_a1_us_150_trail_cap.py -q -rs
+No Python at '"C:\Users\billl\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\python.exe'
+
+& $py -m pytest bot/tests -q -rs
+No Python at '"C:\Users\billl\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\python.exe'
+```
+
+使用内置 Python 3.12.14 并通过进程内 `PYTHONPATH` 加载主工作区虚拟环境的依赖，已核实 pytest 9.2.0 来自该环境。Git 使用内置版本。以下为复测环境和命令。
+
+```powershell
+$env:PATH='C:\Program Files\WindowsApps\OpenAI.CodexPrimaryRuntime.v26-1130-87-0_26.1130.87.0_x64__3k8sg7r9htsxt\dependencies\native\git\cmd;C:\Program Files\WindowsApps\OpenAI.CodexPrimaryRuntime.v26-1130-87-0_26.1130.87.0_x64__3k8sg7r9htsxt\dependencies\python;'+$env:PATH
+$env:PYTHONUTF8='1'
+$env:PYTHONDONTWRITEBYTECODE='1'
+$env:PYTHONPATH=(Resolve-Path '..\SOP_Trading_Workspace\bot\.venv\Lib\site-packages').Path
+python -m pytest bot/tests/test_a1_us_150_trail_cap.py -q -rs -k "delayed_flatten or flatten_after_terminal_buy_callback or flatten_after_finish_buy_submission or terminal_buy_initial_failure_restart or last_tier_partial"
+python -m pytest bot/tests/test_a1_us_150_trail_cap.py -q -rs
+python -m pytest bot/tests -q -rs
+python -m pytest bot/tests/test_v3b_parity.py bot/tests/test_v4_parity.py -v -rs
+python -m pytest bot/tests/test_a1_us_150_trail_cap.py -v -rs
+python -m pytest bot/tests -v -rs
+```
+
+七项定向回归修复前后汇总如下。
+
+```text
+7 failed, 133 deselected in 4.52s
+7 passed, 133 deselected in 8.85s
+```
+
+另用临时 SQLite 库分别在延迟卖单核销、部分成交写入买入流水时注入异常。检查持仓、流水和挂单进度在失败后全部回滚，再移除故障重试，退出码 0。
+
+```text
+延迟全平核销失败回滚和重试通过
+部分成交抵扣失败回滚和重试通过
+卖单 NVDAUSDT(sell) 对账异常，继续禁止重复卖出: injected
+```
+
+另用离线钱包核对即时部分卖出和延迟增量衔接。两种顺序均只登记 5 股、1 股两笔卖出流水，最终本地空仓。
+
+```text
+全平先成交 5 股后累计 6 股，卖单先终态通过
+全平先成交 5 股后累计 6 股，买单先终态通过
+```
+
+以下简洁模式复测均退出 0，无跳过。指定启动器仍不可用，以下通过结果来自上述兼容解释器。
+
+```text
+python -m pytest bot/tests/test_a1_us_150_trail_cap.py -q -rs
+........................................................................ [ 51%]
+....................................................................     [100%]
+140 passed in 68.87s (0:01:08)
+
+python -m pytest bot/tests -q -rs
+........................................................................ [ 11%]
+........................................................................ [ 23%]
+........................................................................ [ 35%]
+........................................................................ [ 46%]
+........................................................................ [ 58%]
+........................................................................ [ 70%]
+........................................................................ [ 82%]
+........................................................................ [ 93%]
+......................................                                   [100%]
+614 passed in 236.20s (0:03:56)
+```
+
+详细模式复测的收集行与汇总行如下，三次退出码均为 0。
+
+```text
+python -m pytest bot/tests/test_v3b_parity.py bot/tests/test_v4_parity.py -v -rs
+collecting ... collected 3 items
+============================== 3 passed in 1.83s ==============================
+
+python -m pytest bot/tests/test_a1_us_150_trail_cap.py -v -rs
+collecting ... collected 140 items
+============================ 140 passed in 59.94s =============================
+
+python -m pytest bot/tests -v -rs
+collecting ... collected 614 items
+======================= 614 passed in 169.06s (0:02:49) =======================
+```
+
+本轮验证仅使用本地测试及离线委托。未处理 R6 的 P2、P3，未改动策略信号、初始止损、仓位规则、15 秒守护条件、加密文件、Pine 或生产配置。未触发实盘、推送或打标签。
+
+### Git 验收
+
+以下命令均退出 0。两条空白检查无输出，两条状态命令输出相同。相对 `main` 的文件清单共 91 项，包含接手前的分支差异。`git merge-base main HEAD` 为 `719b40f`，本轮相对 `HEAD` 仅修改下列四个文件。
+
+```powershell
+git diff --check 719b40f
+git status --short
+git diff --check main
+git diff --name-status main
+git status --short --untracked-files=all
+```
+
+
+```text
+ M bot/runner.py
+ M bot/storage/state_db.py
+ M bot/tests/test_a1_us_150_trail_cap.py
+ M docs/dev_loop/20261222_a1_us_150_prod/02_HANDOFF.md
+```
