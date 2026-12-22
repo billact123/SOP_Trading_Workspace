@@ -133,3 +133,205 @@ warning: unable to access 'C:\Users\AKK/.config/git/ignore': Permission denied
 ```
 
 Git 无权读取用户全局忽略文件，未更改其权限或配置。工作树列出以上四个新增文件。因 `git diff --check main` 不检查未跟踪文件，另对四个文件逐行检查行尾空白和文件末尾换行。
+
+## 2026-12-22 · P2 第 1 轮 · 四中心与终审
+
+依据 [P1 审计单](03_AUDIT_P1_R1.md) 的阶段划分，P2 完成剩余规格，不再另拆阶段。按 [冻结终稿](01_SPEC.md) 实现四中心和 32 个非中心邻点。完整测试 **101 项通过**，生成和独立只读重算均成功。**没有一个中心在同一轨道通过七项**。B2 进攻轨通过第 1、2、3、5 项，第 4、6、7 项未过。其 PIT 全期单腿年化差为 -0.076 个百分点、邻点 5/8、两池压测胜率为 72.80% 与 79.98%。详见[终审报告](../../dir_b_us_alpha_expansion_cert_20261222.md)。
+
+### 本轮变动
+
+| 文件 | 状态 | 内容 |
+| --- | --- | --- |
+| `backtest/run_dir_b_us_alpha_expansion.py` | 修改 | 注册表、第二引擎与固定止盈、动态 PIT、逐日赢家归因、双轨判定、共用索引压测和完整重算 |
+| `backtest/test_dir_b_us_alpha_expansion.py` | 修改 | 扩展四截点至候选回放，覆盖撮合与换池边界、赢家隔离、轨道临界值、异常输入、独立起跑与共享抽样 |
+| `backtest/results_dir_b_us_alpha_expansion.json` | 重算 | 完整基线、中心、增量、成本、窗口、邻点、压测、判定与诊断 |
+| `docs/dir_b_us_alpha_expansion_cert_20261222.md` | 新增 | 全中文终审裁决、分池实测、样本限制与统计分母 |
+| `docs/dev_loop/20261222_dir_b_us_alpha_expansion/02_HANDOFF.md` | 追加 | 本轮交接与验收证据 |
+
+开工时 `git status --short --branch` 仅显示分支 `feat/dir-b-us-alpha-expansion` 和本目录已有未跟踪文件 `codex_session.json`。该文件保持原状。未修改生产、既有认证脚本、数据、密钥或其他禁改文件，未联网抓取、推送、打标、部署或下单。
+
+### 口径与遗留假设
+
+- 继续以 BASE_A1 为唯一主对照。B1A、B1B、B2 的第 2 条使用 LEGACY，赢家保护和短周期邻点、压测均用 Q4 与 PIT。B3 只在 PIT 判定，第 2 条使用 2000–2016 独立历史检验段，另对 Q4 单腿及两组联合账户校验 0.0。固定 99 股母池仍有残余幸存者偏差。
+- 第 6 条中心按本轨第 1 条短周期阈值校验，长周期仍单独受第 1 条约束。每个非中心邻点须在所有适用池同轨达标才计一票。双轨分别判断，禁止拼接。收益和回撤差用百分点，损伤和概率用小数，报告展示时才舍入。
+- 第二引擎沿用正股范围，条件按规格所需的有效指标判断。A 与第二引擎共用同标信号冷却和四个槽位。入场柱不执行盘中退出或吊灯更新。B3 以换池日前最后一根已收盘个股柱为锚，按该日 SPY 计算 RS63。成交额使用最近 63 根价格有效、成交量非负的有限值。百分位并列取平均，单候选记 0。调出不强平。
+- 赢家按已平仓生命周期的入场净值归一化。以逐日盯市变化匹配固定 A 窗口，跨引擎贡献单列。A 受挤为满槽拒绝 A 且存在新引擎持仓的次数，无法直接视为必然丢失的成交。换手和留存按成分计数，排除首次建池。
+- 复用既有分块索引和路径内风控递推。5,000 条路径使用同一份 30 日块、1,825 天索引，种子 20261213，首个配对收益日为 2021-01-05。索引 SHA256 为 `b016b58e78e22c1a9525e45c427e22772c99fb12214639b7bb4bf4396f614def`。加密原始输入另与关闭降档、熔断的原版回放逐项核对。
+- 用独立 JavaScript 从正式 JSON 重新计算差值、各轨邻点票数和判定，输出为“4 个中心、32 个邻点、8 组票数和 56 项判定独立核算一致，结果无空值或非有限数。”
+
+### 实测命令与输出
+
+在 `D:\WORKING\wt_dir_b_us_alpha_expansion` 执行。常规终端初始化失败，改由本地 Node 运行环境启动 PowerShell，使用 UTF-8 输出并关闭 Python 字节码写入。指定命令如下。
+
+```powershell
+$py = '..\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe'
+& $py -m pytest backtest/test_dir_b_us_alpha_expansion.py -v -rs; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& $py backtest/run_dir_b_us_alpha_expansion.py; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& $py backtest/run_dir_b_us_alpha_expansion.py --verify; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+git diff --check main; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+git status --short --untracked-files=all
+```
+
+调试记录如下。单独运行 `pytest -q -k "registry or secondary or swing or matching or conflict or risk_filter or ranking or strict_history or rebalance"` 时出现 `3 failed, 18 passed, 36 deselected in 0.22s`。合成测试误用初始资金计算预算，改用首日 QQQ 成本后的开盘净值后，实际成交额 1118.8435632929802 仍比理论目标 1118.8435632929804 少一个浮点单位。原因是卖出 QQQ 补现金后按可购金额取小。仅调整该测试的下界为目标值朝零的相邻浮点值，撮合规则、双基线和加密腿零误差标准不变。重跑 `-k matching` 得到 `3 passed, 54 deselected in 0.15s`。物理截断子集 `5 passed, 52 deselected in 26.91s`，判据子集 `42 passed, 59 deselected in 0.19s`。
+
+完整 pytest 退出码 0，原始输出如下。
+
+```text
+============================= test session starts =============================
+platform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0 -- D:\WORKING\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: D:\WORKING\wt_dir_b_us_alpha_expansion
+collecting ... collected 101 items
+
+backtest/test_dir_b_us_alpha_expansion.py::test_source_inventory PASSED  [  0%]
+backtest/test_dir_b_us_alpha_expansion.py::test_baseline[Q4_NEW34-BASE] PASSED [  1%]
+backtest/test_dir_b_us_alpha_expansion.py::test_baseline[Q4_NEW34-BASE_A1] PASSED [  2%]
+backtest/test_dir_b_us_alpha_expansion.py::test_baseline[PIT_TOP30_27Y-BASE] PASSED [  3%]
+backtest/test_dir_b_us_alpha_expansion.py::test_baseline[PIT_TOP30_27Y-BASE_A1] PASSED [  4%]
+backtest/test_dir_b_us_alpha_expansion.py::test_baseline[LEGACY_27Y-BASE] PASSED [  5%]
+backtest/test_dir_b_us_alpha_expansion.py::test_baseline[LEGACY_27Y-BASE_A1] PASSED [  6%]
+backtest/test_dir_b_us_alpha_expansion.py::test_physical_prefix[2003-06-30] PASSED [  7%]
+backtest/test_dir_b_us_alpha_expansion.py::test_physical_prefix[2005-06-30] PASSED [  8%]
+backtest/test_dir_b_us_alpha_expansion.py::test_physical_prefix[2012-12-31] PASSED [  9%]
+backtest/test_dir_b_us_alpha_expansion.py::test_physical_prefix[2022-06-30] PASSED [ 10%]
+backtest/test_dir_b_us_alpha_expansion.py::test_crypto_clocks_and_splice PASSED [ 11%]
+backtest/test_dir_b_us_alpha_expansion.py::test_independent_accounts[59-Q4_NEW34-BASE] PASSED [ 12%]
+backtest/test_dir_b_us_alpha_expansion.py::test_independent_accounts[59-Q4_NEW34-BASE_A1] PASSED [ 13%]
+backtest/test_dir_b_us_alpha_expansion.py::test_independent_accounts[59-PIT_TOP30_27Y-BASE] PASSED [ 14%]
+backtest/test_dir_b_us_alpha_expansion.py::test_independent_accounts[59-PIT_TOP30_27Y-BASE_A1] PASSED [ 15%]
+backtest/test_dir_b_us_alpha_expansion.py::test_independent_accounts[89-Q4_NEW34-BASE] PASSED [ 16%]
+backtest/test_dir_b_us_alpha_expansion.py::test_independent_accounts[89-Q4_NEW34-BASE_A1] PASSED [ 17%]
+backtest/test_dir_b_us_alpha_expansion.py::test_independent_accounts[89-PIT_TOP30_27Y-BASE] PASSED [ 18%]
+backtest/test_dir_b_us_alpha_expansion.py::test_independent_accounts[89-PIT_TOP30_27Y-BASE_A1] PASSED [ 19%]
+backtest/test_dir_b_us_alpha_expansion.py::test_reject_curve_drift[_dates-value0] PASSED [ 20%]
+backtest/test_dir_b_us_alpha_expansion.py::test_reject_curve_drift[_times-value1] PASSED [ 21%]
+backtest/test_dir_b_us_alpha_expansion.py::test_reject_curve_drift[_eq-value2] PASSED [ 22%]
+backtest/test_dir_b_us_alpha_expansion.py::test_reject_curve_drift[_4h_eq-value3] PASSED [ 23%]
+backtest/test_dir_b_us_alpha_expansion.py::test_reject_curve_drift[_free_frac-value4] PASSED [ 24%]
+backtest/test_dir_b_us_alpha_expansion.py::test_reject_curve_drift[_eq-value5] PASSED [ 25%]
+backtest/test_dir_b_us_alpha_expansion.py::test_reject_curve_drift[_4h_eq-value6] PASSED [ 26%]
+backtest/test_dir_b_us_alpha_expansion.py::test_stop_timing_and_costs PASSED [ 27%]
+backtest/test_dir_b_us_alpha_expansion.py::test_verify_temporary_json[clean] PASSED [ 28%]
+backtest/test_dir_b_us_alpha_expansion.py::test_verify_temporary_json[missing] PASSED [ 29%]
+backtest/test_dir_b_us_alpha_expansion.py::test_verify_temporary_json[number] PASSED [ 30%]
+backtest/test_dir_b_us_alpha_expansion.py::test_verify_temporary_json[type] PASSED [ 31%]
+backtest/test_dir_b_us_alpha_expansion.py::test_verify_temporary_json[extra] PASSED [ 32%]
+backtest/test_dir_b_us_alpha_expansion.py::test_verify_temporary_json[duplicate] PASSED [ 33%]
+backtest/test_dir_b_us_alpha_expansion.py::test_verify_temporary_json[nan] PASSED [ 34%]
+backtest/test_dir_b_us_alpha_expansion.py::test_crypto_physical_prefix PASSED [ 35%]
+backtest/test_dir_b_us_alpha_expansion.py::test_registry_and_parameters PASSED [ 36%]
+backtest/test_dir_b_us_alpha_expansion.py::test_secondary_requirements[B1A_US_PB_TRAIL] PASSED [ 37%]
+backtest/test_dir_b_us_alpha_expansion.py::test_secondary_requirements[B1B_US_PB_SWING] PASSED [ 38%]
+backtest/test_dir_b_us_alpha_expansion.py::test_secondary_requirements[B2_US_EP_GAP] PASSED [ 39%]
+backtest/test_dir_b_us_alpha_expansion.py::test_swing_exit_order[95-94-120-expected0] PASSED [ 40%]
+backtest/test_dir_b_us_alpha_expansion.py::test_swing_exit_order[96-94-120-expected1] PASSED [ 41%]
+backtest/test_dir_b_us_alpha_expansion.py::test_swing_exit_order[112-94-115-expected2] PASSED [ 42%]
+backtest/test_dir_b_us_alpha_expansion.py::test_swing_exit_order[110-94-110-expected3] PASSED [ 43%]
+backtest/test_dir_b_us_alpha_expansion.py::test_swing_exit_order[100-96-110-expected4] PASSED [ 44%]
+backtest/test_dir_b_us_alpha_expansion.py::test_swing_exit_order[100-95-105-expected5] PASSED [ 45%]
+backtest/test_dir_b_us_alpha_expansion.py::test_swing_exit_order[100-97-110-expected6] PASSED [ 46%]
+backtest/test_dir_b_us_alpha_expansion.py::test_swing_exit_order[100-97-109-None] PASSED [ 47%]
+backtest/test_dir_b_us_alpha_expansion.py::test_matching_risk_and_trail[B1A_US_PB_TRAIL] PASSED [ 48%]
+backtest/test_dir_b_us_alpha_expansion.py::test_matching_risk_and_trail[B1B_US_PB_SWING] PASSED [ 49%]
+backtest/test_dir_b_us_alpha_expansion.py::test_matching_risk_and_trail[B2_US_EP_GAP] PASSED [ 50%]
+backtest/test_dir_b_us_alpha_expansion.py::test_conflict_slots_and_cross_cooldown PASSED [ 51%]
+backtest/test_dir_b_us_alpha_expansion.py::test_risk_filter[91.0] PASSED [ 52%]
+backtest/test_dir_b_us_alpha_expansion.py::test_risk_filter[116.0] PASSED [ 53%]
+backtest/test_dir_b_us_alpha_expansion.py::test_ranking_buffer_and_dates PASSED [ 54%]
+backtest/test_dir_b_us_alpha_expansion.py::test_strict_history_and_missing_bar PASSED [ 55%]
+backtest/test_dir_b_us_alpha_expansion.py::test_rebalance_pending_and_removed_position PASSED [ 56%]
+backtest/test_dir_b_us_alpha_expansion.py::test_winner_engine_and_window PASSED [ 57%]
+backtest/test_dir_b_us_alpha_expansion.py::test_exact_thresholds_and_six_of_eight[False-B1A_US_PB_TRAIL] PASSED [ 58%]
+backtest/test_dir_b_us_alpha_expansion.py::test_exact_thresholds_and_six_of_eight[False-B1B_US_PB_SWING] PASSED [ 59%]
+backtest/test_dir_b_us_alpha_expansion.py::test_exact_thresholds_and_six_of_eight[False-B2_US_EP_GAP] PASSED [ 60%]
+backtest/test_dir_b_us_alpha_expansion.py::test_exact_thresholds_and_six_of_eight[False-B3_US_PIT_QMOM] PASSED [ 61%]
+backtest/test_dir_b_us_alpha_expansion.py::test_exact_thresholds_and_six_of_eight[True-B1A_US_PB_TRAIL] PASSED [ 62%]
+backtest/test_dir_b_us_alpha_expansion.py::test_exact_thresholds_and_six_of_eight[True-B1B_US_PB_SWING] PASSED [ 63%]
+backtest/test_dir_b_us_alpha_expansion.py::test_exact_thresholds_and_six_of_eight[True-B2_US_EP_GAP] PASSED [ 64%]
+backtest/test_dir_b_us_alpha_expansion.py::test_exact_thresholds_and_six_of_eight[True-B3_US_PIT_QMOM] PASSED [ 65%]
+backtest/test_dir_b_us_alpha_expansion.py::test_attack_rejections[joints-Q4_59-cagr-0.29999999999999993-1] PASSED [ 66%]
+backtest/test_dir_b_us_alpha_expansion.py::test_attack_rejections[joints-PIT_59-mdd-0.20000000000000004-1] PASSED [ 67%]
+backtest/test_dir_b_us_alpha_expansion.py::test_attack_rejections[joints-PIT_89-cagr--1e-15-1] PASSED [ 68%]
+backtest/test_dir_b_us_alpha_expansion.py::test_attack_rejections[legs-LEGACY_27Y-trips-1-2] PASSED [ 69%]
+backtest/test_dir_b_us_alpha_expansion.py::test_attack_rejections[legs-LEGACY_27Y-mdd-0.5000000000000001-2] PASSED [ 70%]
+backtest/test_dir_b_us_alpha_expansion.py::test_attack_rejections[friction-Q4_5+15-trips-1-3] PASSED [ 71%]
+backtest/test_dir_b_us_alpha_expansion.py::test_attack_rejections[friction-PIT_10+10-cagr-0.0-3] PASSED [ 72%]
+backtest/test_dir_b_us_alpha_expansion.py::test_attack_rejections[legs-PIT_TOP30_27Y-trips-1-4] PASSED [ 73%]
+backtest/test_dir_b_us_alpha_expansion.py::test_attack_rejections[legs-PIT_TOP30_27Y-cagr-0.0-4] PASSED [ 74%]
+backtest/test_dir_b_us_alpha_expansion.py::test_attack_rejections[winners-Q4_NEW34-loss-0.05000000000000001-5] PASSED [ 75%]
+backtest/test_dir_b_us_alpha_expansion.py::test_attack_rejections[winners-PIT_TOP30_27Y-windows-value10-5] PASSED [ 76%]
+backtest/test_dir_b_us_alpha_expansion.py::test_attack_rejections[stress-PIT_59-runs-4999-7] PASSED [ 77%]
+backtest/test_dir_b_us_alpha_expansion.py::test_attack_rejections[stress-Q4_59-delta_p99-1e-16-7] PASSED [ 78%]
+backtest/test_dir_b_us_alpha_expansion.py::test_attack_rejections[stress-Q4_59-delta_trip-1e-16-7] PASSED [ 79%]
+backtest/test_dir_b_us_alpha_expansion.py::test_attack_rejections[stress-PIT_59-p_win-0.8499999999999999-7] PASSED [ 80%]
+backtest/test_dir_b_us_alpha_expansion.py::test_defense_rejections[joints-PIT_59-mdd--0.9999999999999999] PASSED [ 81%]
+backtest/test_dir_b_us_alpha_expansion.py::test_defense_rejections[joints-PIT_89-mdd--0.49999999999999994] PASSED [ 82%]
+backtest/test_dir_b_us_alpha_expansion.py::test_defense_rejections[legs-PIT_2000_2016-trips-1] PASSED [ 83%]
+backtest/test_dir_b_us_alpha_expansion.py::test_defense_rejections[legs-PIT_TOP30_27Y-cagr--0.30000000000000004] PASSED [ 84%]
+backtest/test_dir_b_us_alpha_expansion.py::test_defense_rejections[friction-PIT_5+15-mdd--0.49999999999999994] PASSED [ 85%]
+backtest/test_dir_b_us_alpha_expansion.py::test_defense_rejections[stress-PIT_59-delta_p50--0.49999999999999994] PASSED [ 86%]
+backtest/test_dir_b_us_alpha_expansion.py::test_defense_rejections[stress-PIT_59-delta_p95--0.49999999999999994] PASSED [ 87%]
+backtest/test_dir_b_us_alpha_expansion.py::test_defense_rejections[stress-PIT_59-delta_median--0.30000000000000004] PASSED [ 88%]
+backtest/test_dir_b_us_alpha_expansion.py::test_invalid_inputs[center] PASSED [ 89%]
+backtest/test_dir_b_us_alpha_expansion.py::test_invalid_inputs[duplicate] PASSED [ 90%]
+backtest/test_dir_b_us_alpha_expansion.py::test_invalid_inputs[missing] PASSED [ 91%]
+backtest/test_dir_b_us_alpha_expansion.py::test_invalid_inputs[nan] PASSED [ 92%]
+backtest/test_dir_b_us_alpha_expansion.py::test_invalid_inputs[inf] PASSED [ 93%]
+backtest/test_dir_b_us_alpha_expansion.py::test_invalid_inputs[empty] PASSED [ 94%]
+backtest/test_dir_b_us_alpha_expansion.py::test_invalid_inputs[crypto] PASSED [ 95%]
+backtest/test_dir_b_us_alpha_expansion.py::test_invalid_inputs[q4] PASSED [ 96%]
+backtest/test_dir_b_us_alpha_expansion.py::test_invalid_inputs[cross] PASSED [ 97%]
+backtest/test_dir_b_us_alpha_expansion.py::test_invalid_inputs[foreign] PASSED [ 98%]
+backtest/test_dir_b_us_alpha_expansion.py::test_shared_indices_and_raw_start PASSED [ 99%]
+backtest/test_dir_b_us_alpha_expansion.py::test_q4_unchanged PASSED      [100%]
+
+============================ 101 passed in 33.25s =============================
+```
+
+正式生成与只读复核均返回 0，原始输出依次如下。
+
+```text
+B1A_US_PB_TRAIL 进攻 0 / 7 未通过
+B1A_US_PB_TRAIL 防守 0 / 7 未通过
+B1B_US_PB_SWING 进攻 0 / 7 未通过
+B1B_US_PB_SWING 防守 0 / 7 未通过
+B2_US_EP_GAP 进攻 4 / 7 未通过
+B2_US_EP_GAP 防守 1 / 7 未通过
+B3_US_PIT_QMOM 进攻 0 / 7 未通过
+B3_US_PIT_QMOM 防守 0 / 7 未通过
+P2 四中心与 32 邻点结果已写入 results_dir_b_us_alpha_expansion.json
+三池双基线、八组独立联合账户及加密腿最大绝对误差均为 0.0。
+```
+```text
+P2 只读复核通过，原始数据重算与 JSON 完全一致。
+三池双基线、八组独立联合账户及加密腿最大绝对误差均为 0.0。
+```
+
+前后各执行一次 `Get-FileHash -Algorithm SHA256 -LiteralPath backtest/results_dir_b_us_alpha_expansion.json`，两次哈希均为 `FF6221D93ECCA7CB7195F17FB0F3F17F15234C83D117295E0164366C3279EF2B`。
+
+`git diff --check main` 退出码 0，标准输出为空。标准错误如下。
+
+```text
+warning: unable to access 'C:\Users\AKK/.config/git/ignore': Permission denied
+warning: in the working copy of 'backtest/run_dir_b_us_alpha_expansion.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'backtest/test_dir_b_us_alpha_expansion.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'docs/dev_loop/20261222_dir_b_us_alpha_expansion/02_HANDOFF.md', LF will be replaced by CRLF the next time Git touches it
+```
+
+`git status --short --untracked-files=all` 退出码 0，标准输出和标准错误依次如下。
+
+```text
+ M backtest/results_dir_b_us_alpha_expansion.json
+ M backtest/run_dir_b_us_alpha_expansion.py
+ M backtest/test_dir_b_us_alpha_expansion.py
+ M docs/dev_loop/20261222_dir_b_us_alpha_expansion/02_HANDOFF.md
+?? docs/dev_loop/20261222_dir_b_us_alpha_expansion/codex_session.json
+?? docs/dir_b_us_alpha_expansion_cert_20261222.md
+```
+
+```text
+warning: unable to access 'C:\Users\AKK/.config/git/ignore': Permission denied
+warning: unable to access 'C:\Users\AKK/.config/git/ignore': Permission denied
+```
+
+全局忽略文件读取权限与工作区换行转换提示均已保留，未改动 Git 配置。另逐行核验五个交付文件，包含未跟踪的终审报告。
