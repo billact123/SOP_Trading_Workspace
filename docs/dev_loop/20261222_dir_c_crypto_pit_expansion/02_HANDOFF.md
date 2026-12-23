@@ -335,3 +335,200 @@ warning: could not open directory 'UsersbilllAppDataLocalTempdir-c-pit-3971de66e
 ```
 
 换行提示来自生成器写入的 LF。与返工起点相比，已跟踪改动仅五个白名单文件。两份审查单和 `codex_elder_session.json` 在返工前即为未跟踪文件，均未改动或暂存。本轮未提交、推送、打标签、写入生产配置或触发交易。
+
+## 第三轮定向返工（2026-12-23）
+
+依据同目录的 [架构师第 2 轮返工单](03_AUDIT_GLOBAL_R2.md) 与 [老法师第 2 轮独立审查](03_GLOBAL_REVIEW_ELDER_R2.md)，返工起点为 `41d4f1d`。本轮无 P0，仅处理 P1-1。审计单明确排除 P2-1 至 P2-5、P3-1 至 P3-2，未调整资金费顺序、横截面压力估值等口径。
+
+### P1-1 正成交量短柱漏触发既有保护单
+
+- `backtest/run_dir_c_crypto_pit_expansion.py` 保留原有开盘报价与停牌状态判断。对齐四小时起点、实际收柱早于足时终点的短柱，只有成交量为正且有限、开高低收均为正有限值且高低价包住开收价时，才将其用于盘中既有止损和止盈撮合。跳空仍优先。四小时行情无法给出首次触价的精确时刻，短柱盘中退出以实际收柱时间记账。
+- 完整四小时指标、完整日、移动止损和新信号仍排除短柱。零量占位柱忽略盘中价格，沿用原冻结和恢复规则。原生双基线沿用各自原始行情。
+- `backtest/test_dir_c_crypto_pit_expansion.py` 新增真实三中心 BTC 回归、多空止盈、无效短柱和收盘动作检查。原持仓测试区分正量短柱触发止损与零量柱冻结，并保留跳空和横截面估值断言。
+
+修复前在原回放上执行新增的三项 BTC 用例，三个退出时间均为 `1609113599999`（12 月 27 日），断言失败。修复后复跑短柱及持仓测试，结果如下。
+
+```text
+====================== 9 passed, 27 deselected in 1.99s =======================
+```
+
+独立回放三中心，筛选 2020-12-15 04:00 UTC 开仓的 BTCUSDT 多头。2020-12-21 12:00 UTC 柱最低价 21,815，跌破既有止损。下列成交字段依次为退出原因、实际收柱毫秒时间戳（13:47:20.521 UTC）、滑点前止损价和含滑点退出价。
+
+```text
+CrBar4H(open_ms=1608552000000, close_ms=1608558440521, open=22646.7, high=22774.0, low=21815.0, close=22681.32, volume=14924.656327, utc_key=20201221, date_str='2020-12-21', is_wknd=False)
+C1A_V7_PIT12_CORE [('SL_HIT', 1608558440521, 22264.017020734773, 22219.488986693304)]
+C1B_V7_PIT12_RISKNORM [('SL_HIT', 1608558440521, 22264.017020734773, 22219.488986693304)]
+C2_CRYPTO_V7_XS3D [('SL_HIT', 1608558440521, 22264.017020734773, 22219.488986693304)]
+```
+
+### 全量验收
+
+在宿主机 PowerShell 使用指定虚拟环境。首次复现时本地 pytest 缓存目录拒绝写入，验收时仅关闭缓存插件和字节码写入，所有测试均实际运行。
+
+```powershell
+$py = '..\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe'
+$env:PYTHONUTF8 = '1'
+$env:PYTHONUNBUFFERED = '1'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+$env:PYTEST_ADDOPTS = '-p no:cacheprovider'
+```
+
+
+```powershell
+& $py -m pytest backtest/test_dir_c_crypto_pit_expansion.py -v -rs
+```
+
+退出码为 0。
+```text
+============================= test session starts =============================
+platform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0 -- D:\WORKING\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe
+rootdir: D:\WORKING\wt_dir_c_crypto_pit_expansion
+collecting ... collected 36 items
+
+backtest/test_dir_c_crypto_pit_expansion.py::test_native PASSED          [  2%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_complete_days PASSED   [  5%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_funding PASSED         [  8%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_ton PASSED             [ 11%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_oos18_pending[plan0] PASSED [ 13%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_oos18_pending[plan1] PASSED [ 16%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_oos18_pending[plan2] PASSED [ 19%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_oos18_due_batches PASSED [ 22%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_oos18_btc_short_bar_stop[plan0] PASSED [ 25%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_oos18_btc_short_bar_stop[plan1] PASSED [ 27%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_oos18_btc_short_bar_stop[plan2] PASSED [ 30%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_oos18_open_invariance PASSED [ 33%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_physical_prefix[2023-06-30] PASSED [ 36%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_physical_prefix[2024-12-31] PASSED [ 38%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_real_slots[4-3] PASSED [ 41%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_real_slots[6-5] PASSED [ 44%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_real_slots[8-6] PASSED [ 47%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_leverage PASSED        [ 50%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_incomplete_position_marks[90.0] PASSED [ 52%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_incomplete_position_marks[102.0] PASSED [ 55%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_short_bar_take_profit[1] PASSED [ 58%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_short_bar_take_profit[-1] PASSED [ 61%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_short_bar_no_close_actions PASSED [ 63%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_invalid_short_bar PASSED [ 66%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_month_rollover PASSED  [ 69%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_cross_extremes_and_transfer PASSED [ 72%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_coupled_feedback_and_latch PASSED [ 75%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_thresholds[True-p0] PASSED [ 77%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_thresholds[True-p1] PASSED [ 80%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_thresholds[True-p2] PASSED [ 83%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_thresholds[False-p0] PASSED [ 86%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_thresholds[False-p1] PASSED [ 88%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_thresholds[False-p2] PASSED [ 91%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_invalid_and_mixed_tracks PASSED [ 94%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_scalar_and_sampling PASSED [ 97%]
+backtest/test_dir_c_crypto_pit_expansion.py::test_verify_independent PASSED [100%]
+
+============================= 36 passed in 38.92s =============================
+```
+
+```powershell
+& $py backtest/run_dir_c_crypto_pit_expansion.py
+```
+
+退出码为 0。
+```text
+核验原生双基线
+读取本地永续与样本外数据
+认证 C1A_V7_PIT12_CORE
+认证 C1B_V7_PIT12_RISKNORM
+认证 C2_CRYPTO_V7_XS3D
+已生成结果和中文报告
+C1A_V7_PIT12_CORE 未通过
+C1B_V7_PIT12_RISKNORM 未通过
+C2_CRYPTO_V7_XS3D 未通过
+```
+
+```powershell
+& $py backtest/run_dir_c_crypto_pit_expansion.py --verify
+```
+
+退出码为 0。
+```text
+核验原生双基线
+读取本地永续与样本外数据
+认证 C1A_V7_PIT12_CORE
+认证 C1B_V7_PIT12_RISKNORM
+认证 C2_CRYPTO_V7_XS3D
+完整重算一致，未覆盖留存结果
+C1A_V7_PIT12_CORE 未通过
+C1B_V7_PIT12_RISKNORM 未通过
+C2_CRYPTO_V7_XS3D 未通过
+```
+
+独立复核前后两份文件的修改时间与 SHA-256 均保持不变。
+
+- JSON 为 `9a45111a83fa2dd7a2f969549fe9792bb7affbeb474f5f2bb94a0459fc9aa1e6`。
+- 中文报告为 `7f36db38a4634c8a4c18a1a793177501ef2f1edb95937a7e20214d5242eaf7f7`。
+
+### 重算结果和认证结论
+
+完整更新 `backtest/results_dir_c_crypto_pit_expansion.json` 与 `docs/dir_c_crypto_pit_expansion_cert_20261222.md`。表内联合年化差均相对 BASE_A1，单位为百分点。
+
+| 中心 | 原 OOS18 年化 | 修复后 OOS18 年化 | Q4_89 年化差 | PIT_89 年化差 | 进攻未过红线 | 防守未过红线 |
+|---|---:|---:|---:|---:|---|---|
+| C1A | 124.1235% | 119.5721% | -0.8303 | -0.4278 | 1、2、3、4、5、6、7 | 1、2、3、4、5、6、7 |
+| C1B | 95.4357% | 92.2762% | -4.0017 | -4.2721 | 1、2、3、4、5、6、7 | 1、2、3、4、5、6、7 |
+| C2 | 87.9791% | 85.0470% | -0.4070 | -0.0988 | 1、2、3、7 | 1、2、3、4、6 |
+
+C2 的 PIT_89 年化差从 +0.1913 降至 -0.0988 个百分点，进攻型第 1 条的该子条件由通过变为失败。第 1 条整体原已失败，三个中心最终仍均未通过认证。
+
+与返工前相比，201 份原始数据指纹、共享抽样指纹、主段指标和两条原生基线均未变化。C2 相关矩阵与旧文件最大绝对差约为 2.78×10⁻¹⁶，未影响展示值和判定。本轮未改动 P2-1 所指的计算方式。宿主机指定解释器为 Python 3.12.10，NumPy 2.5.5。
+
+另从 JSON 重新渲染报告，复查双基线与两轨红线。实测输出如下。
+
+```text
+报告重新渲染与留存文件逐字节一致
+BASE 6 0.0
+BASE_A1 6 0.0
+三个中心的进攻、防守各七条红线与最终判定复算一致
+```
+
+### 工作区检查
+
+```powershell
+git diff --check 5871c24
+```
+
+退出码为 0。
+```text
+warning: unable to access 'C:\Users\AKK/.config/git/ignore': Permission denied
+warning: in the working copy of 'backtest/results_dir_c_crypto_pit_expansion.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'docs/dir_c_crypto_pit_expansion_cert_20261222.md', LF will be replaced by CRLF the next time Git touches it
+```
+
+```powershell
+git diff --check main
+```
+
+退出码为 0。
+```text
+warning: unable to access 'C:\Users\AKK/.config/git/ignore': Permission denied
+warning: in the working copy of 'backtest/results_dir_c_crypto_pit_expansion.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'docs/dir_c_crypto_pit_expansion_cert_20261222.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'docs/dir_c_crypto_pit_expansion_cert_20261222.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'backtest/results_dir_c_crypto_pit_expansion.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'docs/dir_c_crypto_pit_expansion_cert_20261222.md', LF will be replaced by CRLF the next time Git touches it
+```
+
+```powershell
+git status --short --untracked-files=all
+```
+
+退出码为 0。
+```text
+warning: unable to access 'C:\Users\AKK/.config/git/ignore': Permission denied
+warning: unable to access 'C:\Users\AKK/.config/git/ignore': Permission denied
+ M backtest/results_dir_c_crypto_pit_expansion.json
+ M backtest/run_dir_c_crypto_pit_expansion.py
+ M backtest/test_dir_c_crypto_pit_expansion.py
+ M docs/dev_loop/20261222_dir_c_crypto_pit_expansion/02_HANDOFF.md
+ M docs/dir_c_crypto_pit_expansion_cert_20261222.md
+?? docs/dev_loop/20261222_dir_c_crypto_pit_expansion/03_AUDIT_GLOBAL_R2.md
+?? docs/dev_loop/20261222_dir_c_crypto_pit_expansion/codex_session.json
+```
+
+两次差异检查均通过。Git 提示全局忽略文件无读取权限，另有两份生成文件的 LF 转 CRLF 提示。相对返工起点仅修改白名单内五个文件。未跟踪的 `03_AUDIT_GLOBAL_R2.md` 和 `codex_session.json` 在本轮开始前已存在，均未更改。未提交、推送、打标签或远程部署，未改动生产文件、原始行情或既有认证脚本。

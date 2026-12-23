@@ -64,11 +64,14 @@ def date(t):
     return datetime.fromtimestamp(t / 1000, timezone.utc).date().isoformat()
 
 
-def valid(b):
-    return (b.open_ms % H4 == 0 and b.close_ms == b.open_ms + H4 - 1
-            and all(map(math.isfinite, (b.open, b.high, b.low, b.close, b.volume)))
+def traded(b):
+    return (all(map(math.isfinite, (b.open, b.high, b.low, b.close, b.volume)))
             and b.volume > 0 and b.high >= max(b.open, b.close)
             and 0 < b.low <= min(b.open, b.close))
+
+
+def valid(b):
+    return b.open_ms % H4 == 0 and b.close_ms == b.open_ms + H4 - 1 and traded(b)
 
 
 def complete(bars):
@@ -110,10 +113,13 @@ def coin(sym, bars, btc):
     # 当柱开盘只看报价和此前已确认的停牌状态。零量从下一柱起冻结，
     # 恢复柱收盘确认有效后才重新接受开盘委托。
     cd.opens = {}
+    cd.short_bars = {}  # 仅供盘中保护单撮合，不进入完整柱索引。
     suspended = False
     for b in bars:
         if not suspended and b.open_ms % H4 == 0 and math.isfinite(b.open) and b.open > 0:
             cd.opens[b.open_ms] = b.open
+        if b.open_ms % H4 == 0 and b.open_ms <= b.close_ms < b.open_ms + H4 - 1 and traded(b):
+            cd.short_bars[b.open_ms] = b
         if b.open_ms in cd.idx4h:
             suspended = False
         elif b.volume == 0 and b.close_ms < b.open_ms + H4:
@@ -425,10 +431,12 @@ def replay(market, plan, *, raw=False, sl=.002, extra=0., fee=.00075, trace=Fals
                 funding += payment
                 extreme = (b.low if p.d > 0 else b.high) if b else marks[s]
                 worst_v += p.d * p.qty * (extreme - p.entry) - payment
+            match_bar = b if native or b is not None else coins[s].short_bars.get(t)
             for x in list(p.tranches):
-                hit = stop(p, x, opens.get(s), b, native)
+                hit = stop(p, x, opens.get(s), match_bar, native)
                 if hit:
-                    cash += d.settle(p, x, hit[0], b.close_ms if native else t + H4 - 1, hit[1], cfg, log,
+                    exit_ms = match_bar.close_ms if match_bar is not None else t + H4 - 1
+                    cash += d.settle(p, x, hit[0], exit_ms, hit[1], cfg, log,
                                      market.events.get(s) if native else None)
             if not p.tranches:
                 del active[s]
@@ -813,7 +821,8 @@ def report(r):
     lines += ["", f"TONUSDT 自 2026-06-23 12:00 UTC 起全文件有 {ton['zero_total']:,} 根零量占位柱，"
               f"配对窗口内有 {ton['zero_used']} 根。候选开盘按正有限开盘价和此前已确认的状态撮合挂单、"
               "处理跳空和调仓。残柱或零量柱不撤销已发生的开盘成交，收柱时按末次有效收盘价估值，"
-              "不推进指标或生成信号。确认零量后暂停开盘交易，恢复有效收柱后解除。"
+              "不计入完整日、不推进移动止损或生成信号。正量且价格合法的短柱按实际高低价检查既有止损、"
+              "止盈，盘中触发按实际收柱时间记账。零量柱忽略盘中价格，确认零量后暂停开盘交易，恢复有效收柱后解除。"
               "完整日按六根足时、合法且正量的柱累计，缺日跳过。", "",
               "### 六币主段起跑前的预热差异", "",
               "| 标的 | 扩池数据完整日 | 原生数据日数 |", "|---|---:|---:|"]

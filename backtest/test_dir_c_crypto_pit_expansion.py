@@ -131,6 +131,22 @@ def test_oos18_due_batches(spot):
             c.targets(spot.ranks[t], prices, C))
 
 
+@pytest.mark.parametrize("plan", [A, B, C])
+def test_oos18_btc_short_bar_stop(spot, plan):
+    t = d.ms("2020-12-21T12:00")
+    cd = spot.coins["BTCUSDT"]
+    assert cd.opens[t] == 22646.70 and t not in cd.idx4h
+    assert t//DAY*DAY not in cd.keys
+    r = c.replay(spot, plan)
+    exits = [x for x in r["_journal"].exits if x["sym"] == "BTCUSDT"
+             and x["start"] == d.ms("2020-12-15T04:00")]
+    assert exits
+    for x in exits:
+        assert x["d"] == 1 and x["tag"] == "SL_HIT"
+        assert x["time"] == 1608558440521  # 实际收柱 13:47:20.521 UTC
+        assert x["ex"] == pytest.approx(22264.017021 * (1-.002), abs=1e-6)
+
+
 def test_oos18_open_invariance(monkeypatch, spot):
     # 从真实残柱构造足时对照，再逐项破坏收盘字段，重建索引并回放相同历史。
     t = d.ms("2019-11-13")
@@ -228,7 +244,7 @@ def synthetic(times, symbols):
     for s in symbols:
         bars = [bar(t) for t in times]
         coins[s] = SimpleNamespace(sym=s, b4h=bars, idx4h={t: i for i, t in enumerate(times)},
-                                   opens={t: 100. for t in times}, atr14=[2.]*len(times))
+                                   opens={t: 100. for t in times}, short_bars={}, atr14=[2.]*len(times))
     ranks = {t: {s: (10., i, 1.) for i, s in enumerate(symbols)} for t in times if t % DAY == 0}
     return c.Market(coins, {}, {s: {} for s in symbols}, times, ranks, {})
 
@@ -251,6 +267,10 @@ def test_incomplete_position_marks(monkeypatch, price):
         if price == 90.:
             exit_row, = r["_journal"].exits
             assert exit_row["tag"] == "SL_GAP" and exit_row["ex"] == price*(1-.002)
+        elif "close_ms" in change:
+            exit_row, = r["_journal"].exits
+            assert exit_row["tag"] == "SL_HIT" and exit_row["ex"] == 96.*(1-.002)
+            assert exit_row["time"] == change["close_ms"]
         else:
             assert not r["_journal"].exits and r["_4h_eq"][-1] == 10000.
         x = c.Cross(C, 0.)
@@ -258,6 +278,50 @@ def test_incomplete_position_marks(monkeypatch, price):
         x.eq += 2.*(price-100.)
         x.close_bar({}, {"X": 100.}, m.events, T+2*H, {"X": price})
         assert x.eq == 3000.
+
+
+@pytest.mark.parametrize("direction", [1, -1])
+def test_short_bar_take_profit(monkeypatch, direction):
+    times = [T, T+H, T+2*H]
+    m = synthetic(times, ["X"])
+    monkeypatch.setattr(d, "crypto_signal", lambda cd, i, p, *a:
+                        replace(order("X", direction, T), eng="V6") if i == 0 else None)
+    short = replace(bar(times[-1]), close_ms=T+2*H+1000,
+                    high=106. if direction > 0 else 101., low=99. if direction > 0 else 94.)
+    m.coins["X"] = c.coin("X", [bar(T), bar(T+H), short], [])
+    exit_row, = c.replay(m, A)["_journal"].exits
+    assert exit_row["tag"] == "TP" and exit_row["time"] == short.close_ms
+    assert exit_row["ex"] == pytest.approx(100. + direction*4.6)
+
+
+def test_short_bar_no_close_actions(monkeypatch):
+    times = list(range(T, T+DAY, H))
+    m = synthetic(times, ["X"])
+    rows = [bar(t) for t in times]
+    rows[-1] = replace(rows[-1], high=110., close=105., close_ms=T+DAY-2)
+    cd = m.coins["X"] = c.coin("X", rows, [])
+    assert not cd.keys and times[-1] not in cd.idx4h
+    trails, signals = [], []
+
+    def record_signal(coin, i, p, *args):
+        signals.append(i)
+        return signal(coin, i, p)
+
+    monkeypatch.setattr(d, "crypto_signal", record_signal)
+    monkeypatch.setattr(c.g, "trail", lambda *args: trails.append(args[-1]))
+    r = c.replay(m, A, trace=True)
+    assert not r["_journal"].exits and r["_4h_eq"][-1] == 10000.
+    assert trails == [1, 2, 3, 4] and signals == [0, 4]
+    assert not r["_trace"][-1][1]
+
+
+def test_invalid_short_bar():
+    short = replace(bar(T), close_ms=T+H-2)
+    for change in (dict(volume=0.), dict(volume=-1.), dict(volume=math.inf),
+                   dict(low=0.), dict(high=math.inf), dict(close=math.nan),
+                   dict(low=100.5), dict(close=102.), dict(close_ms=T-1)):
+        cd = c.coin("X", [replace(short, **change), bar(T+H)], [])
+        assert T not in cd.short_bars
 
 
 def test_month_rollover(monkeypatch):
