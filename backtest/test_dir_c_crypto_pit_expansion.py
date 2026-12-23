@@ -422,6 +422,79 @@ def test_thresholds(p, defense):
     assert not c.redlines(p, row, defense)["gates"][3]
 
 
+@pytest.mark.parametrize("defense", [False, True])
+@pytest.mark.parametrize("field", ["min_xs", "min_total"])
+def test_c2_oos_equity_gate(defense, field):
+    row = fixture_row(C, defense)
+    candidate = row["oos"]["candidate"]
+    candidate.update(min_xs=.5, min_total=.5)
+    candidate[field] = .20000000000000004
+    assert c.redlines(C, row, defense)["passed"]
+
+    del candidate[field]
+    result = c.redlines(C, row, defense)
+    assert not result["gates"][1] and not result["passed"]
+    for value in (.20, .19999999999999998, None, math.nan, math.inf, -math.inf,
+                  True, False, "0.5"):
+        candidate[field] = value
+        result = c.redlines(C, row, defense)
+        assert not result["gates"][1] and not result["passed"], value
+
+
+@pytest.mark.parametrize("defense", [False, True])
+def test_c2_equity_type_checks(defense):
+    row = fixture_row(C, defense)
+    for gate, pair in [(3, row["main"]), (2, row["friction"]["SL40/XS15"])]:
+        for field in ("min_xs", "min_total"):
+            pair["candidate"][field] = True
+            assert not c.redlines(C, row, defense)["gates"][gate]
+            pair["candidate"][field] = 1
+    assert c.redlines(C, row, defense)["passed"]
+
+
+@pytest.mark.parametrize("plan", [A, B])
+@pytest.mark.parametrize("defense", [False, True])
+def test_c1_oos_ignores_equity_gate(plan, defense):
+    row = fixture_row(plan, defense)
+    expected = c.redlines(plan, row, defense)
+    assert expected["passed"]
+    candidate = row["oos"]["candidate"]
+    candidate.update(min_xs=.1, min_total=.2)
+    assert c.redlines(plan, row, defense) == expected
+    del candidate["min_xs"], candidate["min_total"]
+    assert c.redlines(plan, row, defense) == expected
+
+
+def test_c2_oos_intrabar_recovery(monkeypatch, spot):
+    original = c.replay(spot, C)
+    load = cr.load_crypto_4h_csv
+
+    def stress(path):
+        rows = load(path)
+        if path.name == "oos18_XLMUSDT_4h.csv":
+            t = d.ms("2020-12-31T20:00")
+            i = next(i for i, b in enumerate(rows) if b.open_ms == t)
+            rows[i] = replace(rows[i], high=8*rows[i].open)
+        return rows
+
+    monkeypatch.setattr(cr, "load_crypto_4h_csv", stress)
+    stressed = c.replay(c.load_market(oos=True), C)
+    assert stressed["min_xs"] < .20 < original["min_xs"]
+    assert stressed["min_total"] > .20
+    assert stressed["_4h_eq"] == original["_4h_eq"]
+    assert stressed["trips"] == original["trips"] == 0
+
+    for defense in (False, True):
+        row = fixture_row(C, defense)
+        for side in ("base", "candidate"):
+            row["oos"][side].update(start=c.OOS, end="2020-12-31", days=len(original["_dates"]))
+        assert c.redlines(C, row, defense)["passed"]
+        row["oos"]["candidate"].update(min_xs=stressed["min_xs"], min_total=stressed["min_total"])
+        result = c.redlines(C, row, defense)
+        assert result["gates"] == [True, False, True, True, True, True, True]
+        assert not result["passed"]
+
+
 def test_invalid_and_mixed_tracks():
     row = fixture_row(C)
     assert len(row["friction"]) == 4

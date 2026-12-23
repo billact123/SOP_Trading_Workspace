@@ -630,7 +630,12 @@ def redlines(plan, row, defensive=False):
             return x["mdd"] <= -.50 and x["cagr"] >= -.30 if defensive else x["cagr"] > 0.
 
         def safe(x):
-            return plan.code != C or min(x["candidate"]["min_xs"], x["candidate"]["min_total"]) > .2
+            if plan.code != C:
+                return True
+            candidate = x["candidate"]
+            return all(not isinstance(v, bool) and isinstance(v, (int, float))
+                       and math.isfinite(v) and v > .2
+                       for v in (candidate.get("min_xs"), candidate.get("min_total")))
 
         def neighbor(x):
             return x["mdd"] < 0 and x["cagr"] >= -.50 if defensive else x["cagr"] > 0
@@ -645,7 +650,8 @@ def redlines(plan, row, defensive=False):
                     for pt in points if pt["params"] != row["params"])
         win = row["winner"]
         gates = [all(joint_ok(x, k in g.SHORT) for k, x in j.items()),
-                 o["trips"] <= 0 and (improved(o) if defensive else o["cagr"] >= 0 and o["mdd"] <= .5),
+                 o["trips"] <= 0 and safe(o) and (
+                     improved(o) if defensive else o["cagr"] >= 0 and o["mdd"] <= .5),
                  all(improved(x) and x["trips"] <= 0 and safe(x) for x in costs.values()),
                  improved(m) and m["trips"] <= 0 and joint_ok(j["PIT_59"], True) and safe(m),
                  win["k"] > 0 and win["loss"] <= .05,
