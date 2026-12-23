@@ -71,6 +71,7 @@ strategy_us_v4:
   dc_len: 40
   dc_sl_atr: 2.0
   dc_trail_atr: 3.5
+  dc_trail_atr_cap_mult: 1.5  # 设为 0.0 可停止后续封顶，已上移的止损不会自动放宽。
   pull_rsi_cut: 40.0
   pull_tp_r: 2.5
   c_rsi2_thr: 3.0

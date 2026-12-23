@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from bot.core.indicators import (
     align_by_date,
@@ -25,6 +25,24 @@ from bot.core.models import (
     SymbolConfig,
     TrailingUpdatePlan,
 )
+
+
+def _sanitize_positive_float(val: Any) -> float:
+    """无效的 ATR 或封顶倍数统一记为 0，兼容存量仓和旧挂单。"""
+    try:
+        value = float(val)
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
+    return value if math.isfinite(value) and value > 0.0 else 0.0
+
+
+def _effective_trail_atr(cur_atr: float, entry_atr: float, cap_mult: float) -> float:
+    current = _sanitize_positive_float(cur_atr)
+    if not current:
+        return math.nan
+    entry = _sanitize_positive_float(entry_atr)
+    cap = _sanitize_positive_float(cap_mult)
+    return min(current, cap * entry) if cap and entry else current
 
 
 @dataclass
@@ -71,6 +89,7 @@ class StrategyUsV3B(BaseStrategy):
         self.dc_len: int = int(c.get("dc_len", 40))
         self.dc_sl_atr: float = float(c.get("dc_sl_atr", 2.0))
         self.dc_trail_atr: float = float(c.get("dc_trail_atr", 3.5))
+        self.dc_trail_atr_cap_mult = _sanitize_positive_float(c.get("dc_trail_atr_cap_mult", 0.0))
         self.pull_rsi_cut: float = float(c.get("pull_rsi_cut", 40.0))
         self.pull_tp_r: float = float(c.get("pull_tp_r", 2.5))
         self.c_rsi2_thr: float = float(c.get("c_rsi2_thr", 5.0))
@@ -133,6 +152,49 @@ class StrategyUsV3B(BaseStrategy):
             return "顶部早警·基金/C休眠"
         return "深熊确认·空仓避险"
 
+    def _evaluate_a_trail(
+        self, result: PostCloseEvaluation, bars: List[Bar], pos: PositionRecord,
+        symbol: str, cn_name: str, min_bars: int,
+    ) -> None:
+        """仅按 QQQ 基准日及此前的日线移损，不改变新信号的行情序列。"""
+        sig_date = result.signal_date
+        if pos.entry_date and sig_date < pos.entry_date:
+            result.diagnostics[symbol] = f"基准日 {sig_date} 早于入场日，跳过移损"
+            return
+        if pos.trail_date and sig_date < pos.trail_date:
+            result.diagnostics[symbol] = f"基准日 {sig_date} 早于持仓保护状态日期 {pos.trail_date}，跳过移损"
+            return
+        bars = [bar for bar in bars if bar.date_str <= sig_date]
+        if any(prev.date_str >= cur.date_str for prev, cur in zip(bars, bars[1:])):
+            result.diagnostics[symbol] = "日线日期非严格递增，跳过移损"
+            return
+        if len(bars) < min_bars or bars[-1].date_str != sig_date:
+            result.diagnostics[symbol] = f"基准日 {sig_date} 日线缺失或历史不足，跳过移损"
+            return
+
+        high = _sanitize_positive_float(bars[-1].high)
+        peak = _sanitize_positive_float(pos.peak_fav)
+        if not high or not peak:
+            result.diagnostics[symbol] = "最高价或持仓峰值无效，跳过移损"
+            return
+        new_peak = max(peak, high)
+        if pos.entry_date != sig_date:
+            eff_atr = _effective_trail_atr(calc_atr(bars, 14)[-1], pos.entry_atr, self.dc_trail_atr_cap_mult)
+            if math.isfinite(eff_atr):
+                cand_sl = new_peak - self.dc_trail_atr * eff_atr
+                if math.isfinite(cand_sl) and cand_sl > 0.0 and cand_sl > pos.cur_sl:
+                    result.trailing_updates.append(
+                        TrailingUpdatePlan(
+                            symbol=symbol, cn_name=cn_name, old_sl=pos.cur_sl, new_sl=cand_sl,
+                            new_peak_fav=new_peak, locked_profit=cand_sl > pos.entry_price,
+                            sl_order_id=pos.sl_order_id,
+                        )
+                    )
+                    return
+        # 入场当日或止损未上移时仍保留有利极值。
+        if new_peak > peak:
+            result.peak_updates[symbol] = new_peak
+
     def evaluate_post_close(
         self,
         bars_by_symbol: Dict[str, List[Bar]],
@@ -176,6 +238,12 @@ class StrategyUsV3B(BaseStrategy):
             if b.date_str < sig_date:
                 result.diagnostics[cfg.symbol] = f"数据滞后跳过({b.date_str}<{sig_date})"
                 continue
+            pos = active_positions.get(cfg.symbol)
+            if pos and pos.status == "OPEN" and pos.engine == "A":
+                self._evaluate_a_trail(result, bars, pos, cfg.symbol, cfg.cn_name, 210)
+                if self.anti_merge:
+                    continue
+
             close_arr = [x.close for x in bars]
             high_arr = [x.high for x in bars]
             vol_arr = [x.volume for x in bars]
@@ -191,33 +259,10 @@ class StrategyUsV3B(BaseStrategy):
             hh40 = calc_highest_prev(high_arr, self.dc_len)
             regimes, spy_r63, _, _, _, _ = self._compute_macro_series(bars, qqq_bars, spy_bars, vix_bars)
 
-            # 1) 已有持仓管理（引擎 A 追踪止损上移 / 引擎 C 平仓条件）
-            pos = active_positions.get(cfg.symbol)
             if pos and pos.status == "OPEN":
                 if pos.engine == "CORE":
                     continue
-                if pos.engine == "A":
-                    new_peak = max(pos.peak_fav, b.high)
-                    if pos.entry_date != sig_date and not math.isnan(atr14[i]):
-                        cand_sl = new_peak - self.dc_trail_atr * atr14[i]
-                        if cand_sl > pos.cur_sl:
-                            result.trailing_updates.append(
-                                TrailingUpdatePlan(
-                                    symbol=cfg.symbol,
-                                    cn_name=cfg.cn_name,
-                                    old_sl=pos.cur_sl,
-                                    new_sl=cand_sl,
-                                    new_peak_fav=new_peak,
-                                    locked_profit=cand_sl > pos.entry_price,
-                                    sl_order_id=pos.sl_order_id,
-                                )
-                            )
-                        elif new_peak > pos.peak_fav:
-                            # P1-2: 即使 cand_sl 尚未超过 cur_sl，也必须持久化有利极值防止 peak_fav 遗忘
-                            result.peak_updates[cfg.symbol] = new_peak
-                    elif new_peak > pos.peak_fav:
-                        result.peak_updates[cfg.symbol] = new_peak
-                elif pos.engine == "C":
+                if pos.engine == "C":
                     # 与 10 年回测 1:1 对齐：入场当日收盘不提前评估平仓，从入场次日起计交易日
                     if pos.entry_date != sig_date:
                         hold_days = pos.hold_days + 1
@@ -362,31 +407,12 @@ class StrategyUsV3B(BaseStrategy):
             if b.date_str < sig_date:
                 result.diagnostics[sym] = f"池外存量持仓数据滞后跳过({b.date_str}<{sig_date})"
                 continue
-            close_arr = [x.close for x in bars]
-            sma5 = calc_sma(close_arr, 5)
-            atr14 = calc_atr(bars, 14)
             cn_lbl = pos.cn_name or sym
             if pos.engine == "A":
-                new_peak = max(pos.peak_fav, b.high)
-                if pos.entry_date != sig_date and not math.isnan(atr14[i]):
-                    cand_sl = new_peak - self.dc_trail_atr * atr14[i]
-                    if cand_sl > pos.cur_sl:
-                        result.trailing_updates.append(
-                            TrailingUpdatePlan(
-                                symbol=sym,
-                                cn_name=cn_lbl,
-                                old_sl=pos.cur_sl,
-                                new_sl=cand_sl,
-                                new_peak_fav=new_peak,
-                                locked_profit=cand_sl > pos.entry_price,
-                                sl_order_id=pos.sl_order_id,
-                            )
-                        )
-                    elif new_peak > pos.peak_fav:
-                        result.peak_updates[sym] = new_peak
-                elif new_peak > pos.peak_fav:
-                    result.peak_updates[sym] = new_peak
+                self._evaluate_a_trail(result, bars, pos, sym, cn_lbl, 20)
             elif pos.engine == "C":
+                close_arr = [x.close for x in bars]
+                sma5 = calc_sma(close_arr, 5)
                 if pos.entry_date != sig_date:
                     hold_days = pos.hold_days + 1
                     if (not math.isnan(sma5[i]) and b.close > sma5[i]) or hold_days >= self.c_max_hold:
@@ -441,6 +467,7 @@ class StrategyUsV3B(BaseStrategy):
         pos_sig_idx = -1
         pos_eb = -1
         pos_entry = 0.0
+        pos_entry_atr = 0.0
         pos_sl = 0.0
         pos_init_sl = 0.0
         pos_tp = math.nan
@@ -486,6 +513,7 @@ class StrategyUsV3B(BaseStrategy):
                     pos_sig_idx = pend_sig_idx
                     pos_eb = i
                     pos_entry = o
+                    pos_entry_atr = pend_atr if pend_eng == "A" else 0.0
                     pos_sl = pend_sl
                     pos_init_sl = pend_sl
                     pos_tp = (o + self.pull_tp_r * sd) if pend_eng == "B" else math.nan
@@ -525,9 +553,11 @@ class StrategyUsV3B(BaseStrategy):
                     elif not math.isnan(atr14[i]):
                         if h > peak_fav:
                             peak_fav = h
-                        cnd = peak_fav - self.dc_trail_atr * atr14[i]
-                        if cnd > pos_sl:
-                            pos_sl = cnd
+                        eff_atr = _effective_trail_atr(atr14[i], pos_entry_atr, self.dc_trail_atr_cap_mult)
+                        if math.isfinite(eff_atr):
+                            cnd = peak_fav - self.dc_trail_atr * eff_atr
+                            if cnd > pos_sl:
+                                pos_sl = cnd
                 elif pos_eng == "B":
                     if o <= pos_sl or l <= pos_sl:
                         ex_px = (pos_sl - gap_slip_frac * (pos_sl - o)) if o <= pos_sl else pos_sl

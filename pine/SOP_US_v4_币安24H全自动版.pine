@@ -30,6 +30,7 @@ a_vol_mult    = input.float(1.2, "引擎A：突破日放量倍数 (相对20日�
 dc_len        = input.int(40, "引擎A：唐奇安突破周期", minval=20, maxval=60, group=grp_param)
 dc_sl_atr     = input.float(2.0, "引擎A：初始止损倍数 (ATR14)", minval=1.0, maxval=4.0, step=0.1, group=grp_param)
 dc_trail_atr  = input.float(3.5, "引擎A：完整长尾吊灯追踪倍数 (ATR14)", minval=2.5, maxval=5.0, step=0.1, group=grp_param)
+dc_trail_atr_cap_mult = input.float(1.5, "引擎A：吊灯ATR封顶倍数 (0=关闭)", minval=0.0, maxval=5.0, step=0.25, group=grp_param)
 pull_rsi_cut  = input.float(40.0, "引擎B：回踩超卖 RSI(7) 门槛", minval=20.0, maxval=50.0, step=1.0, group=grp_param)
 pull_tp_r     = input.float(2.5, "引擎B：固定止盈盈亏比 (倍风险)", minval=1.5, maxval=4.0, step=0.1, group=grp_param)
 c_rsi2_thr    = input.float(3.0, "引擎C：极度超卖 RSI(2) 门槛 (v4默认3)", minval=1.0, maxval=15.0, step=1.0, group=grp_param)
@@ -150,6 +151,7 @@ var bool   has_pos       = false
 var string pos_eng       = ""
 var int    pos_eb        = -1
 var float  pos_entry     = na
+var float  pos_entry_atr = na
 var float  pos_init_sd   = na
 var float  pos_sl        = na
 var float  pos_tp        = na
@@ -213,6 +215,7 @@ if barstate.isconfirmed
             pos_eng       := pend_eng
             pos_eb        := bar_index
             pos_entry     := open
+            pos_entry_atr := pend_eng == "A" ? pend_atr : na
             pos_init_sd   := sd
             pos_sl        := pend_sl
             pos_tp        := pend_eng == "B" ? (open + pull_tp_r * sd) : na
@@ -264,7 +267,8 @@ if barstate.isconfirmed
                 has_pos    := false
             else if not na(atr14)
                 peak_fav := math.max(peak_fav, high)
-                float cnd = peak_fav - dc_trail_atr * atr14
+                float eff_atr = (dc_trail_atr_cap_mult > 0.0 and not na(pos_entry_atr) and pos_entry_atr > 0.0) ? math.min(atr14, dc_trail_atr_cap_mult * pos_entry_atr) : atr14
+                float cnd = peak_fav - dc_trail_atr * eff_atr
                 if cnd > pos_sl + syminfo.mintick
                     pos_sl       := cnd
                     evt_a_up     := true
@@ -316,6 +320,9 @@ if barstate.isconfirmed
                 pend_exit_rsn  := (close > sma5) ? "✅ 均线落袋[C]" : "⏱️ 时间平仓[C]"
                 evt_c_prep     := true
                 evt_c_prep_rsn := (close > sma5) ? "站上SMA5" : ("满" + str.tostring(c_max_hold) + "天时间止损")
+
+    if evt_cl
+        pos_entry_atr := na
 
     if has_c_pos and bar_index > c_eb
         if c_pend_exit

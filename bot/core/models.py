@@ -147,6 +147,8 @@ class PositionRecord:
     status: str = "OPEN"
     direction: int = 1  # 1=LONG, -1=SHORT
     created_at: str = ""
+    entry_atr: float = 0.0
+    trail_date: str = ""
 
 
 @dataclass

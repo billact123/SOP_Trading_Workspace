@@ -157,7 +157,7 @@ def test_p0_eng_1_swapped_out_open_satellite_keeps_35_atr_trailing_stop_without_
         PositionRecord(
             symbol="ORCLUSDT", cn_name="甲骨文", engine="A", qty=10.0,
             entry_price=120.0, initial_sl=110.0, cur_sl=112.0, tp_price=None,
-            peak_fav=125.0, sl_order_id="CLIENT_GUARD", tp_order_id="", entry_date="2026-01-01",
+            peak_fav=125.0, sl_order_id="CLIENT_GUARD", tp_order_id="", entry_date="2025-03-07",
         )
     )
     eng = SopBotEngine(
