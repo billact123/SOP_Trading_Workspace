@@ -1,0 +1,3696 @@
+{
+  "baseline_summary": {
+    "joint_base_5_5": {
+      "PIT_59": {
+        "cagr_pct": 33.59,
+        "calmar": 2.1,
+        "days": 2160,
+        "end_date": "2026-12-03",
+        "maxdd_pct": 15.99,
+        "maxuw_months": 18.5,
+        "sharpe": 1.69,
+        "start_date": "2021-01-04"
+      },
+      "PIT_89": {
+        "cagr_pct": 41.72,
+        "calmar": 2.61,
+        "days": 3258,
+        "end_date": "2026-12-03",
+        "maxdd_pct": 15.99,
+        "maxuw_months": 18.5,
+        "sharpe": 1.93,
+        "start_date": "2018-01-02"
+      },
+      "Q4_59": {
+        "cagr_pct": 31.38,
+        "calmar": 1.78,
+        "days": 2160,
+        "end_date": "2026-12-03",
+        "maxdd_pct": 17.61,
+        "maxuw_months": 19.0,
+        "sharpe": 1.55,
+        "start_date": "2021-01-04"
+      },
+      "Q4_89": {
+        "cagr_pct": 38.89,
+        "calmar": 2.04,
+        "days": 3258,
+        "end_date": "2026-12-03",
+        "maxdd_pct": 19.04,
+        "maxuw_months": 19.0,
+        "sharpe": 1.8,
+        "start_date": "2018-01-02"
+      }
+    },
+    "us_base_5_5": {
+      "PIT_59": {
+        "annual_turnover": 20.0847,
+        "avg_risk_pct": 2.6033,
+        "cagr_pct": 27.13,
+        "calmar": 1.22,
+        "cancelled_by_bear": 0,
+        "days": 1487,
+        "defer_events": 0,
+        "end_date": "2026-12-03",
+        "exec_cost_pct_eq": 2.0085,
+        "maxdd_pct": 22.23,
+        "maxuw_months": 18.6,
+        "payoff_ratio": 3.0227,
+        "sharpe": 1.28,
+        "start_date": "2021-01-04",
+        "trades": 119,
+        "trips": 0,
+        "win_rate_pct": 46.218
+      },
+      "PIT_89": {
+        "annual_turnover": 19.9527,
+        "avg_risk_pct": 2.5409,
+        "cagr_pct": 30.42,
+        "calmar": 1.36,
+        "cancelled_by_bear": 0,
+        "days": 2243,
+        "defer_events": 0,
+        "end_date": "2026-12-03",
+        "exec_cost_pct_eq": 1.9953,
+        "maxdd_pct": 22.33,
+        "maxuw_months": 18.6,
+        "payoff_ratio": 3.1305,
+        "sharpe": 1.36,
+        "start_date": "2018-01-02",
+        "trades": 171,
+        "trips": 0,
+        "win_rate_pct": 47.368
+      },
+      "Q4_59": {
+        "annual_turnover": 23.1001,
+        "avg_risk_pct": 2.9362,
+        "cagr_pct": 22.7,
+        "calmar": 0.94,
+        "cancelled_by_bear": 0,
+        "days": 1487,
+        "defer_events": 0,
+        "end_date": "2026-12-03",
+        "exec_cost_pct_eq": 2.31,
+        "maxdd_pct": 24.27,
+        "maxuw_months": 19.5,
+        "payoff_ratio": 2.7808,
+        "sharpe": 1.05,
+        "start_date": "2021-01-04",
+        "trades": 156,
+        "trips": 0,
+        "win_rate_pct": 40.385
+      },
+      "Q4_89": {
+        "annual_turnover": 22.8852,
+        "avg_risk_pct": 2.8623,
+        "cagr_pct": 26.28,
+        "calmar": 1.08,
+        "cancelled_by_bear": 0,
+        "days": 2243,
+        "defer_events": 0,
+        "end_date": "2026-12-03",
+        "exec_cost_pct_eq": 2.2885,
+        "maxdd_pct": 24.27,
+        "maxuw_months": 19.5,
+        "payoff_ratio": 2.7832,
+        "sharpe": 1.17,
+        "start_date": "2018-01-02",
+        "trades": 226,
+        "trips": 0,
+        "win_rate_pct": 41.593
+      }
+    }
+  },
+  "center": {
+    "cost_scenarios": {
+      "base_5_5": {
+        "PIT_59": {
+          "delta_joint": {
+            "cagr_pp": -0.59,
+            "calmar_diff": -0.12,
+            "maxdd_pp": 0.66,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": -0.03
+          },
+          "delta_us": {
+            "cagr_pp": 0.29,
+            "calmar_diff": 0.01,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.01
+          },
+          "joint": {
+            "cagr_pct": 33.0,
+            "calmar": 1.98,
+            "days": 2160,
+            "end_date": "2026-12-03",
+            "maxdd_pct": 16.65,
+            "maxuw_months": 18.5,
+            "sharpe": 1.66,
+            "start_date": "2021-01-04"
+          },
+          "us": {
+            "annual_turnover": 20.1477,
+            "avg_risk_pct": 2.6257,
+            "cagr_pct": 27.42,
+            "calmar": 1.23,
+            "cancelled_by_bear": 0,
+            "days": 1487,
+            "defer_events": 10,
+            "end_date": "2026-12-03",
+            "exec_cost_pct_eq": 2.0148,
+            "maxdd_pct": 22.23,
+            "maxuw_months": 18.6,
+            "payoff_ratio": 3.0417,
+            "sharpe": 1.29,
+            "start_date": "2021-01-04",
+            "trades": 119,
+            "trips": 0,
+            "win_rate_pct": 46.218
+          }
+        },
+        "PIT_89": {
+          "delta_joint": {
+            "cagr_pp": 0.14,
+            "calmar_diff": 0.01,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.0
+          },
+          "delta_us": {
+            "cagr_pp": 0.23,
+            "calmar_diff": 0.02,
+            "maxdd_pp": -0.1,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.0
+          },
+          "joint": {
+            "cagr_pct": 41.86,
+            "calmar": 2.62,
+            "days": 3258,
+            "end_date": "2026-12-03",
+            "maxdd_pct": 15.99,
+            "maxuw_months": 18.5,
+            "sharpe": 1.93,
+            "start_date": "2018-01-02"
+          },
+          "us": {
+            "annual_turnover": 19.9746,
+            "avg_risk_pct": 2.5555,
+            "cagr_pct": 30.65,
+            "calmar": 1.38,
+            "cancelled_by_bear": 0,
+            "days": 2243,
+            "defer_events": 15,
+            "end_date": "2026-12-03",
+            "exec_cost_pct_eq": 1.9975,
+            "maxdd_pct": 22.23,
+            "maxuw_months": 18.6,
+            "payoff_ratio": 3.1443,
+            "sharpe": 1.36,
+            "start_date": "2018-01-02",
+            "trades": 171,
+            "trips": 0,
+            "win_rate_pct": 47.368
+          }
+        },
+        "Q4_59": {
+          "delta_joint": {
+            "cagr_pp": 0.39,
+            "calmar_diff": 0.07,
+            "maxdd_pp": -0.41,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.02
+          },
+          "delta_us": {
+            "cagr_pp": 0.7,
+            "calmar_diff": 0.02,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.03
+          },
+          "joint": {
+            "cagr_pct": 31.77,
+            "calmar": 1.85,
+            "days": 2160,
+            "end_date": "2026-12-03",
+            "maxdd_pct": 17.2,
+            "maxuw_months": 19.0,
+            "sharpe": 1.57,
+            "start_date": "2021-01-04"
+          },
+          "us": {
+            "annual_turnover": 22.8308,
+            "avg_risk_pct": 2.9359,
+            "cagr_pct": 23.4,
+            "calmar": 0.96,
+            "cancelled_by_bear": 0,
+            "days": 1487,
+            "defer_events": 17,
+            "end_date": "2026-12-03",
+            "exec_cost_pct_eq": 2.2831,
+            "maxdd_pct": 24.27,
+            "maxuw_months": 19.5,
+            "payoff_ratio": 2.7772,
+            "sharpe": 1.08,
+            "start_date": "2021-01-04",
+            "trades": 156,
+            "trips": 0,
+            "win_rate_pct": 40.385
+          }
+        },
+        "Q4_89": {
+          "delta_joint": {
+            "cagr_pp": 0.31,
+            "calmar_diff": 0.08,
+            "maxdd_pp": -0.51,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.01
+          },
+          "delta_us": {
+            "cagr_pp": 0.5,
+            "calmar_diff": 0.02,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.02
+          },
+          "joint": {
+            "cagr_pct": 39.2,
+            "calmar": 2.12,
+            "days": 3258,
+            "end_date": "2026-12-03",
+            "maxdd_pct": 18.53,
+            "maxuw_months": 19.0,
+            "sharpe": 1.81,
+            "start_date": "2018-01-02"
+          },
+          "us": {
+            "annual_turnover": 22.6027,
+            "avg_risk_pct": 2.8623,
+            "cagr_pct": 26.78,
+            "calmar": 1.1,
+            "cancelled_by_bear": 0,
+            "days": 2243,
+            "defer_events": 27,
+            "end_date": "2026-12-03",
+            "exec_cost_pct_eq": 2.2603,
+            "maxdd_pct": 24.27,
+            "maxuw_months": 19.5,
+            "payoff_ratio": 2.7779,
+            "sharpe": 1.19,
+            "start_date": "2018-01-02",
+            "trades": 226,
+            "trips": 0,
+            "win_rate_pct": 41.593
+          }
+        }
+      },
+      "high_10_10": {
+        "PIT_59": {
+          "delta_joint": {
+            "cagr_pp": 0.11,
+            "calmar_diff": -0.02,
+            "maxdd_pp": 0.21,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.0
+          },
+          "delta_us": {
+            "cagr_pp": 0.32,
+            "calmar_diff": 0.02,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.01
+          },
+          "joint": {
+            "cagr_pct": 32.64,
+            "calmar": 2.06,
+            "days": 2160,
+            "end_date": "2026-12-03",
+            "maxdd_pct": 15.88,
+            "maxuw_months": 18.9,
+            "sharpe": 1.65,
+            "start_date": "2021-01-04"
+          },
+          "us": {
+            "annual_turnover": 19.8662,
+            "avg_risk_pct": 2.5734,
+            "cagr_pct": 24.81,
+            "calmar": 1.07,
+            "cancelled_by_bear": 0,
+            "days": 1487,
+            "defer_events": 10,
+            "end_date": "2026-12-03",
+            "exec_cost_pct_eq": 3.9732,
+            "maxdd_pct": 23.24,
+            "maxuw_months": 18.7,
+            "payoff_ratio": 2.9073,
+            "sharpe": 1.19,
+            "start_date": "2021-01-04",
+            "trades": 119,
+            "trips": 0,
+            "win_rate_pct": 46.218
+          }
+        },
+        "PIT_89": {
+          "delta_joint": {
+            "cagr_pp": 0.2,
+            "calmar_diff": 0.01,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.01
+          },
+          "delta_us": {
+            "cagr_pp": 0.3,
+            "calmar_diff": 0.01,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.01
+          },
+          "joint": {
+            "cagr_pct": 40.29,
+            "calmar": 2.37,
+            "days": 3258,
+            "end_date": "2026-12-03",
+            "maxdd_pct": 16.98,
+            "maxuw_months": 18.5,
+            "sharpe": 1.88,
+            "start_date": "2018-01-02"
+          },
+          "us": {
+            "annual_turnover": 19.6957,
+            "avg_risk_pct": 2.5086,
+            "cagr_pct": 27.72,
+            "calmar": 1.19,
+            "cancelled_by_bear": 0,
+            "days": 2243,
+            "defer_events": 15,
+            "end_date": "2026-12-03",
+            "exec_cost_pct_eq": 3.9392,
+            "maxdd_pct": 23.24,
+            "maxuw_months": 18.7,
+            "payoff_ratio": 3.0194,
+            "sharpe": 1.26,
+            "start_date": "2018-01-02",
+            "trades": 171,
+            "trips": 0,
+            "win_rate_pct": 47.368
+          }
+        },
+        "Q4_59": {
+          "delta_joint": {
+            "cagr_pp": 0.6,
+            "calmar_diff": 0.07,
+            "maxdd_pp": -0.51,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.02
+          },
+          "delta_us": {
+            "cagr_pp": 1.01,
+            "calmar_diff": 0.04,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.04
+          },
+          "joint": {
+            "cagr_pct": 29.48,
+            "calmar": 1.55,
+            "days": 2160,
+            "end_date": "2026-12-03",
+            "maxdd_pct": 18.98,
+            "maxuw_months": 19.1,
+            "sharpe": 1.47,
+            "start_date": "2021-01-04"
+          },
+          "us": {
+            "annual_turnover": 22.7015,
+            "avg_risk_pct": 2.9136,
+            "cagr_pct": 20.85,
+            "calmar": 0.83,
+            "cancelled_by_bear": 0,
+            "days": 1487,
+            "defer_events": 17,
+            "end_date": "2026-12-03",
+            "exec_cost_pct_eq": 4.5403,
+            "maxdd_pct": 25.06,
+            "maxuw_months": 19.6,
+            "payoff_ratio": 2.6857,
+            "sharpe": 0.99,
+            "start_date": "2021-01-04",
+            "trades": 156,
+            "trips": 0,
+            "win_rate_pct": 40.385
+          }
+        },
+        "Q4_89": {
+          "delta_joint": {
+            "cagr_pp": 0.48,
+            "calmar_diff": 0.07,
+            "maxdd_pp": -0.47,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.02
+          },
+          "delta_us": {
+            "cagr_pp": 0.69,
+            "calmar_diff": 0.03,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.02
+          },
+          "joint": {
+            "cagr_pct": 38.01,
+            "calmar": 2.01,
+            "days": 3258,
+            "end_date": "2026-12-03",
+            "maxdd_pct": 18.9,
+            "maxuw_months": 18.9,
+            "sharpe": 1.77,
+            "start_date": "2018-01-02"
+          },
+          "us": {
+            "annual_turnover": 22.4,
+            "avg_risk_pct": 2.8318,
+            "cagr_pct": 24.12,
+            "calmar": 0.96,
+            "cancelled_by_bear": 0,
+            "days": 2243,
+            "defer_events": 27,
+            "end_date": "2026-12-03",
+            "exec_cost_pct_eq": 4.48,
+            "maxdd_pct": 25.06,
+            "maxuw_months": 19.6,
+            "payoff_ratio": 2.6904,
+            "sharpe": 1.09,
+            "start_date": "2018-01-02",
+            "trades": 226,
+            "trips": 0,
+            "win_rate_pct": 41.593
+          }
+        }
+      },
+      "high_5_15": {
+        "PIT_59": {
+          "delta_joint": {
+            "cagr_pp": 0.1,
+            "calmar_diff": -0.03,
+            "maxdd_pp": 0.22,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.0
+          },
+          "delta_us": {
+            "cagr_pp": 0.3,
+            "calmar_diff": 0.02,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.01
+          },
+          "joint": {
+            "cagr_pct": 32.6,
+            "calmar": 2.05,
+            "days": 2160,
+            "end_date": "2026-12-03",
+            "maxdd_pct": 15.87,
+            "maxuw_months": 18.9,
+            "sharpe": 1.65,
+            "start_date": "2021-01-04"
+          },
+          "us": {
+            "annual_turnover": 19.8512,
+            "avg_risk_pct": 2.5597,
+            "cagr_pct": 24.75,
+            "calmar": 1.07,
+            "cancelled_by_bear": 0,
+            "days": 1487,
+            "defer_events": 10,
+            "end_date": "2026-12-03",
+            "exec_cost_pct_eq": 3.9703,
+            "maxdd_pct": 23.22,
+            "maxuw_months": 18.7,
+            "payoff_ratio": 2.9116,
+            "sharpe": 1.19,
+            "start_date": "2021-01-04",
+            "trades": 119,
+            "trips": 0,
+            "win_rate_pct": 46.218
+          }
+        },
+        "PIT_89": {
+          "delta_joint": {
+            "cagr_pp": 0.17,
+            "calmar_diff": 0.01,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.01
+          },
+          "delta_us": {
+            "cagr_pp": 0.25,
+            "calmar_diff": 0.01,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.01
+          },
+          "joint": {
+            "cagr_pct": 40.22,
+            "calmar": 2.37,
+            "days": 3258,
+            "end_date": "2026-12-03",
+            "maxdd_pct": 16.96,
+            "maxuw_months": 11.2,
+            "sharpe": 1.88,
+            "start_date": "2018-01-02"
+          },
+          "us": {
+            "annual_turnover": 19.6893,
+            "avg_risk_pct": 2.4947,
+            "cagr_pct": 27.62,
+            "calmar": 1.19,
+            "cancelled_by_bear": 0,
+            "days": 2243,
+            "defer_events": 15,
+            "end_date": "2026-12-03",
+            "exec_cost_pct_eq": 3.9379,
+            "maxdd_pct": 23.22,
+            "maxuw_months": 18.7,
+            "payoff_ratio": 3.0239,
+            "sharpe": 1.26,
+            "start_date": "2018-01-02",
+            "trades": 171,
+            "trips": 0,
+            "win_rate_pct": 47.368
+          }
+        },
+        "Q4_59": {
+          "delta_joint": {
+            "cagr_pp": 0.57,
+            "calmar_diff": 0.07,
+            "maxdd_pp": -0.5,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.02
+          },
+          "delta_us": {
+            "cagr_pp": 0.97,
+            "calmar_diff": 0.04,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.04
+          },
+          "joint": {
+            "cagr_pct": 29.45,
+            "calmar": 1.55,
+            "days": 2160,
+            "end_date": "2026-12-03",
+            "maxdd_pct": 18.96,
+            "maxuw_months": 19.1,
+            "sharpe": 1.47,
+            "start_date": "2021-01-04"
+          },
+          "us": {
+            "annual_turnover": 22.6207,
+            "avg_risk_pct": 2.8974,
+            "cagr_pct": 20.82,
+            "calmar": 0.83,
+            "cancelled_by_bear": 0,
+            "days": 1487,
+            "defer_events": 17,
+            "end_date": "2026-12-03",
+            "exec_cost_pct_eq": 4.5242,
+            "maxdd_pct": 25.01,
+            "maxuw_months": 19.6,
+            "payoff_ratio": 2.6884,
+            "sharpe": 0.99,
+            "start_date": "2021-01-04",
+            "trades": 156,
+            "trips": 0,
+            "win_rate_pct": 40.385
+          }
+        },
+        "Q4_89": {
+          "delta_joint": {
+            "cagr_pp": 0.42,
+            "calmar_diff": 0.07,
+            "maxdd_pp": -0.47,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.02
+          },
+          "delta_us": {
+            "cagr_pp": 0.7,
+            "calmar_diff": 0.03,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.02
+          },
+          "joint": {
+            "cagr_pct": 37.96,
+            "calmar": 2.01,
+            "days": 3258,
+            "end_date": "2026-12-03",
+            "maxdd_pct": 18.88,
+            "maxuw_months": 18.9,
+            "sharpe": 1.77,
+            "start_date": "2018-01-02"
+          },
+          "us": {
+            "annual_turnover": 22.3232,
+            "avg_risk_pct": 2.8151,
+            "cagr_pct": 24.06,
+            "calmar": 0.96,
+            "cancelled_by_bear": 0,
+            "days": 2243,
+            "defer_events": 27,
+            "end_date": "2026-12-03",
+            "exec_cost_pct_eq": 4.4647,
+            "maxdd_pct": 25.01,
+            "maxuw_months": 19.6,
+            "payoff_ratio": 2.6929,
+            "sharpe": 1.09,
+            "start_date": "2018-01-02",
+            "trades": 226,
+            "trips": 0,
+            "win_rate_pct": 41.593
+          }
+        }
+      },
+      "minfee_017": {
+        "PIT_59": {
+          "delta_joint": {
+            "cagr_pp": -0.59,
+            "calmar_diff": -0.12,
+            "maxdd_pp": 0.66,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": -0.03
+          },
+          "delta_us": {
+            "cagr_pp": 0.29,
+            "calmar_diff": 0.01,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.01
+          },
+          "joint": {
+            "cagr_pct": 33.0,
+            "calmar": 1.98,
+            "days": 2160,
+            "end_date": "2026-12-03",
+            "maxdd_pct": 16.65,
+            "maxuw_months": 18.5,
+            "sharpe": 1.66,
+            "start_date": "2021-01-04"
+          },
+          "us": {
+            "annual_turnover": 20.1477,
+            "avg_risk_pct": 2.6257,
+            "cagr_pct": 27.41,
+            "calmar": 1.23,
+            "cancelled_by_bear": 0,
+            "days": 1487,
+            "defer_events": 10,
+            "end_date": "2026-12-03",
+            "exec_cost_pct_eq": 2.0151,
+            "maxdd_pct": 22.23,
+            "maxuw_months": 18.6,
+            "payoff_ratio": 3.0417,
+            "sharpe": 1.29,
+            "start_date": "2021-01-04",
+            "trades": 119,
+            "trips": 0,
+            "win_rate_pct": 46.218
+          }
+        },
+        "PIT_89": {
+          "delta_joint": {
+            "cagr_pp": 0.14,
+            "calmar_diff": 0.01,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.0
+          },
+          "delta_us": {
+            "cagr_pp": 0.23,
+            "calmar_diff": 0.02,
+            "maxdd_pp": -0.1,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.0
+          },
+          "joint": {
+            "cagr_pct": 41.86,
+            "calmar": 2.62,
+            "days": 3258,
+            "end_date": "2026-12-03",
+            "maxdd_pct": 15.99,
+            "maxuw_months": 18.5,
+            "sharpe": 1.93,
+            "start_date": "2018-01-02"
+          },
+          "us": {
+            "annual_turnover": 19.9746,
+            "avg_risk_pct": 2.5555,
+            "cagr_pct": 30.65,
+            "calmar": 1.38,
+            "cancelled_by_bear": 0,
+            "days": 2243,
+            "defer_events": 15,
+            "end_date": "2026-12-03",
+            "exec_cost_pct_eq": 1.9975,
+            "maxdd_pct": 22.23,
+            "maxuw_months": 18.6,
+            "payoff_ratio": 3.1443,
+            "sharpe": 1.36,
+            "start_date": "2018-01-02",
+            "trades": 171,
+            "trips": 0,
+            "win_rate_pct": 47.368
+          }
+        },
+        "Q4_59": {
+          "delta_joint": {
+            "cagr_pp": 0.39,
+            "calmar_diff": 0.07,
+            "maxdd_pp": -0.41,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.02
+          },
+          "delta_us": {
+            "cagr_pp": 0.7,
+            "calmar_diff": 0.02,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.03
+          },
+          "joint": {
+            "cagr_pct": 31.77,
+            "calmar": 1.85,
+            "days": 2160,
+            "end_date": "2026-12-03",
+            "maxdd_pct": 17.2,
+            "maxuw_months": 19.0,
+            "sharpe": 1.57,
+            "start_date": "2021-01-04"
+          },
+          "us": {
+            "annual_turnover": 22.8308,
+            "avg_risk_pct": 2.9359,
+            "cagr_pct": 23.4,
+            "calmar": 0.96,
+            "cancelled_by_bear": 0,
+            "days": 1487,
+            "defer_events": 17,
+            "end_date": "2026-12-03",
+            "exec_cost_pct_eq": 2.2831,
+            "maxdd_pct": 24.27,
+            "maxuw_months": 19.5,
+            "payoff_ratio": 2.7772,
+            "sharpe": 1.08,
+            "start_date": "2021-01-04",
+            "trades": 156,
+            "trips": 0,
+            "win_rate_pct": 40.385
+          }
+        },
+        "Q4_89": {
+          "delta_joint": {
+            "cagr_pp": 0.31,
+            "calmar_diff": 0.08,
+            "maxdd_pp": -0.51,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.01
+          },
+          "delta_us": {
+            "cagr_pp": 0.5,
+            "calmar_diff": 0.02,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.02
+          },
+          "joint": {
+            "cagr_pct": 39.2,
+            "calmar": 2.12,
+            "days": 3258,
+            "end_date": "2026-12-03",
+            "maxdd_pct": 18.53,
+            "maxuw_months": 19.0,
+            "sharpe": 1.81,
+            "start_date": "2018-01-02"
+          },
+          "us": {
+            "annual_turnover": 22.6027,
+            "avg_risk_pct": 2.8623,
+            "cagr_pct": 26.78,
+            "calmar": 1.1,
+            "cancelled_by_bear": 0,
+            "days": 2243,
+            "defer_events": 27,
+            "end_date": "2026-12-03",
+            "exec_cost_pct_eq": 2.2603,
+            "maxdd_pct": 24.27,
+            "maxuw_months": 19.5,
+            "payoff_ratio": 2.7779,
+            "sharpe": 1.19,
+            "start_date": "2018-01-02",
+            "trades": 226,
+            "trips": 0,
+            "win_rate_pct": 41.593
+          }
+        }
+      }
+    },
+    "crisis_windows": {
+      "PIT_TOP30_27Y": {
+        "bear_2022": {
+          "base_mdd_pct": 12.76,
+          "base_ret_pct": -12.474,
+          "cand_mdd_pct": 12.76,
+          "cand_ret_pct": -12.474,
+          "mdd_diff_pp": 0.0,
+          "ret_diff_pp": 0.0
+        },
+        "covid_v_2020": {
+          "base_mdd_pct": 22.33,
+          "base_ret_pct": 49.637,
+          "cand_mdd_pct": 22.04,
+          "cand_ret_pct": 50.622,
+          "mdd_diff_pp": -0.29,
+          "ret_diff_pp": 0.985
+        },
+        "dd_repair_2024_2025": {
+          "base_mdd_pct": 18.24,
+          "base_ret_pct": -1.124,
+          "cand_mdd_pct": 18.24,
+          "cand_ret_pct": -0.832,
+          "mdd_diff_pp": 0.0,
+          "ret_diff_pp": 0.292
+        },
+        "dotcom_2000_2002": {
+          "base_mdd_pct": 32.27,
+          "base_ret_pct": -21.009,
+          "cand_mdd_pct": 32.01,
+          "cand_ret_pct": -20.565,
+          "mdd_diff_pp": -0.26,
+          "ret_diff_pp": 0.444
+        },
+        "gfc_2008_2009": {
+          "base_mdd_pct": 12.73,
+          "base_ret_pct": -10.635,
+          "cand_mdd_pct": 12.73,
+          "cand_ret_pct": -10.635,
+          "mdd_diff_pp": 0.0,
+          "ret_diff_pp": -0.0
+        }
+      },
+      "Q4_NEW34": {
+        "bear_2022": {
+          "base_mdd_pct": 13.03,
+          "base_ret_pct": -13.031,
+          "cand_mdd_pct": 13.03,
+          "cand_ret_pct": -13.031,
+          "mdd_diff_pp": 0.0,
+          "ret_diff_pp": -0.0
+        },
+        "covid_v_2020": {
+          "base_mdd_pct": 22.49,
+          "base_ret_pct": 44.078,
+          "cand_mdd_pct": 21.49,
+          "cand_ret_pct": 46.63,
+          "mdd_diff_pp": -1.0,
+          "ret_diff_pp": 2.552
+        },
+        "dd_repair_2024_2025": {
+          "base_mdd_pct": 19.8,
+          "base_ret_pct": -11.242,
+          "cand_mdd_pct": 19.04,
+          "cand_ret_pct": -10.54,
+          "mdd_diff_pp": -0.76,
+          "ret_diff_pp": 0.702
+        },
+        "dotcom_2000_2002": null,
+        "gfc_2008_2009": null
+      }
+    },
+    "defensive_failed": [
+      "G1",
+      "G2",
+      "G3",
+      "G4",
+      "G6",
+      "G7"
+    ],
+    "defensive_gates": {
+      "G1": false,
+      "G2": false,
+      "G3": false,
+      "G4": false,
+      "G5": true,
+      "G6": false,
+      "G7": false
+    },
+    "grid": [
+      {
+        "def_vote": false,
+        "defer_days": 1,
+        "defer_frac": 0.5,
+        "delta_joint": {
+          "PIT_59": {
+            "cagr_pp": 0.15,
+            "calmar_diff": 0.01,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.0
+          },
+          "PIT_89": {
+            "cagr_pp": 0.17,
+            "calmar_diff": 0.01,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.01
+          },
+          "Q4_59": {
+            "cagr_pp": 0.14,
+            "calmar_diff": 0.01,
+            "maxdd_pp": 0.05,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.01
+          },
+          "Q4_89": {
+            "cagr_pp": 0.13,
+            "calmar_diff": 0.02,
+            "maxdd_pp": -0.06,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.0
+          }
+        },
+        "is_center": false,
+        "label": "A3_D1_F050",
+        "off_vote": true
+      },
+      {
+        "def_vote": false,
+        "defer_days": 1,
+        "defer_frac": 1.0,
+        "delta_joint": {
+          "PIT_59": {
+            "cagr_pp": -0.59,
+            "calmar_diff": -0.12,
+            "maxdd_pp": 0.66,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": -0.03
+          },
+          "PIT_89": {
+            "cagr_pp": 0.14,
+            "calmar_diff": 0.01,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.0
+          },
+          "Q4_59": {
+            "cagr_pp": 0.39,
+            "calmar_diff": 0.07,
+            "maxdd_pp": -0.41,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.02
+          },
+          "Q4_89": {
+            "cagr_pp": 0.31,
+            "calmar_diff": 0.08,
+            "maxdd_pp": -0.51,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.01
+          }
+        },
+        "is_center": true,
+        "label": "A3_D1_F100",
+        "off_vote": false
+      },
+      {
+        "def_vote": false,
+        "defer_days": 2,
+        "defer_frac": 0.5,
+        "delta_joint": {
+          "PIT_59": {
+            "cagr_pp": 0.13,
+            "calmar_diff": 0.01,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.0
+          },
+          "PIT_89": {
+            "cagr_pp": 0.2,
+            "calmar_diff": 0.01,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.01
+          },
+          "Q4_59": {
+            "cagr_pp": 0.05,
+            "calmar_diff": -0.01,
+            "maxdd_pp": 0.1,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.0
+          },
+          "Q4_89": {
+            "cagr_pp": 0.09,
+            "calmar_diff": 0.0,
+            "maxdd_pp": 0.11,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.0
+          }
+        },
+        "is_center": false,
+        "label": "A3_D2_F050",
+        "off_vote": true
+      },
+      {
+        "def_vote": false,
+        "defer_days": 2,
+        "defer_frac": 1.0,
+        "delta_joint": {
+          "PIT_59": {
+            "cagr_pp": 0.13,
+            "calmar_diff": 0.01,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.0
+          },
+          "PIT_89": {
+            "cagr_pp": 0.2,
+            "calmar_diff": 0.01,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.01
+          },
+          "Q4_59": {
+            "cagr_pp": 0.12,
+            "calmar_diff": 0.02,
+            "maxdd_pp": -0.15,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.01
+          },
+          "Q4_89": {
+            "cagr_pp": 0.19,
+            "calmar_diff": 0.03,
+            "maxdd_pp": -0.15,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.0
+          }
+        },
+        "is_center": false,
+        "label": "A3_D2_F100",
+        "off_vote": true
+      },
+      {
+        "def_vote": false,
+        "defer_days": 3,
+        "defer_frac": 0.5,
+        "delta_joint": {
+          "PIT_59": {
+            "cagr_pp": 0.07,
+            "calmar_diff": 0.01,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.0
+          },
+          "PIT_89": {
+            "cagr_pp": 0.06,
+            "calmar_diff": 0.0,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.0
+          },
+          "Q4_59": {
+            "cagr_pp": 0.02,
+            "calmar_diff": -0.02,
+            "maxdd_pp": 0.18,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.0
+          },
+          "Q4_89": {
+            "cagr_pp": 0.04,
+            "calmar_diff": -0.02,
+            "maxdd_pp": 0.19,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.0
+          }
+        },
+        "is_center": false,
+        "label": "A3_D3_F050",
+        "off_vote": true
+      },
+      {
+        "def_vote": false,
+        "defer_days": 3,
+        "defer_frac": 1.0,
+        "delta_joint": {
+          "PIT_59": {
+            "cagr_pp": 0.03,
+            "calmar_diff": 0.0,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.0
+          },
+          "PIT_89": {
+            "cagr_pp": 0.06,
+            "calmar_diff": 0.0,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.0
+          },
+          "Q4_59": {
+            "cagr_pp": -0.52,
+            "calmar_diff": -0.15,
+            "maxdd_pp": 1.36,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": -0.02
+          },
+          "Q4_89": {
+            "cagr_pp": 0.12,
+            "calmar_diff": 0.02,
+            "maxdd_pp": -0.1,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.01
+          }
+        },
+        "is_center": false,
+        "label": "A3_D3_F100",
+        "off_vote": false
+      }
+    ],
+    "label": "A3_D1_F100",
+    "offensive_failed": [
+      "G1",
+      "G2",
+      "G3",
+      "G4",
+      "G7"
+    ],
+    "offensive_gates": {
+      "G1": false,
+      "G2": false,
+      "G3": false,
+      "G4": false,
+      "G5": true,
+      "G6": true,
+      "G7": false
+    },
+    "plateau_votes": {
+      "defensive": 0,
+      "offensive": 4,
+      "required": 4,
+      "total_neighbors": 5
+    },
+    "single_legs": {
+      "CRASHED_50": {
+        "cand": {
+          "annual_turnover": 23.2359,
+          "avg_risk_pct": 3.5455,
+          "cagr_pct": 28.27,
+          "calmar": 1.07,
+          "cancelled_by_bear": 0,
+          "days": 2496,
+          "defer_events": 36,
+          "end_date": "2026-12-07",
+          "exec_cost_pct_eq": 2.3236,
+          "maxdd_pct": 26.36,
+          "maxuw_months": 18.8,
+          "payoff_ratio": 2.4757,
+          "sharpe": 1.21,
+          "start_date": "2017-01-03",
+          "trades": 295,
+          "trips": 0,
+          "win_rate_pct": 40.339
+        },
+        "delta": {
+          "cagr_pp": 0.28,
+          "calmar_diff": 0.0,
+          "maxdd_pp": 0.09,
+          "maxuw_months_diff": 0.0,
+          "sharpe_diff": 0.01
+        },
+        "winner_k": 15,
+        "winner_top5_loss_pct": 0.0
+      },
+      "LEGACY_27Y": {
+        "cand": {
+          "annual_turnover": 21.5253,
+          "avg_risk_pct": 2.2424,
+          "cagr_pct": 13.31,
+          "calmar": 0.45,
+          "cancelled_by_bear": 1,
+          "days": 6773,
+          "defer_events": 66,
+          "end_date": "2026-12-07",
+          "exec_cost_pct_eq": 2.1525,
+          "maxdd_pct": 29.7,
+          "maxuw_months": 87.2,
+          "payoff_ratio": 2.9116,
+          "sharpe": 0.76,
+          "start_date": "2000-01-03",
+          "trades": 568,
+          "trips": 0,
+          "win_rate_pct": 39.437
+        },
+        "delta": {
+          "cagr_pp": 0.25,
+          "calmar_diff": -0.01,
+          "maxdd_pp": 1.09,
+          "maxuw_months_diff": 1.3,
+          "sharpe_diff": 0.01
+        },
+        "winner_k": 29,
+        "winner_top5_loss_pct": -3.5827
+      },
+      "PIT_TOP30_27Y": {
+        "cand": {
+          "annual_turnover": 18.414,
+          "avg_risk_pct": 1.4896,
+          "cagr_pct": 13.22,
+          "calmar": 0.41,
+          "cancelled_by_bear": 0,
+          "days": 6773,
+          "defer_events": 25,
+          "end_date": "2026-12-07",
+          "exec_cost_pct_eq": 1.8414,
+          "maxdd_pct": 32.01,
+          "maxuw_months": 128.5,
+          "payoff_ratio": 3.744,
+          "sharpe": 0.83,
+          "start_date": "2000-01-03",
+          "trades": 355,
+          "trips": 0,
+          "win_rate_pct": 41.972
+        },
+        "delta": {
+          "cagr_pp": 0.08,
+          "calmar_diff": 0.0,
+          "maxdd_pp": -0.26,
+          "maxuw_months_diff": 0.0,
+          "sharpe_diff": 0.0
+        },
+        "winner_k": 18,
+        "winner_top5_loss_pct": 0.0
+      },
+      "Q4_NEW34": {
+        "cand": {
+          "annual_turnover": 22.3821,
+          "avg_risk_pct": 2.7615,
+          "cagr_pct": 27.09,
+          "calmar": 1.12,
+          "cancelled_by_bear": 0,
+          "days": 2496,
+          "defer_events": 28,
+          "end_date": "2026-12-07",
+          "exec_cost_pct_eq": 2.2382,
+          "maxdd_pct": 24.27,
+          "maxuw_months": 19.5,
+          "payoff_ratio": 2.8038,
+          "sharpe": 1.23,
+          "start_date": "2017-01-03",
+          "trades": 242,
+          "trips": 0,
+          "win_rate_pct": 41.322
+        },
+        "delta": {
+          "cagr_pp": 0.41,
+          "calmar_diff": 0.02,
+          "maxdd_pp": 0.0,
+          "maxuw_months_diff": 0.0,
+          "sharpe_diff": 0.02
+        },
+        "winner_k": 13,
+        "winner_top5_loss_pct": 0.0
+      }
+    },
+    "stress_5000": {
+      "PIT": {
+        "delta_median_cagr_pp": 0.187,
+        "delta_p50_mdd_pp": -0.0564,
+        "delta_p95_mdd_pp": -0.0751,
+        "delta_p99_mdd_pp": -0.0538,
+        "delta_trip_pp": 0.02,
+        "win_pct": 61.0
+      },
+      "Q4": {
+        "delta_median_cagr_pp": 0.6631,
+        "delta_p50_mdd_pp": -0.1371,
+        "delta_p95_mdd_pp": -0.0546,
+        "delta_p99_mdd_pp": -0.2179,
+        "delta_trip_pp": -0.08,
+        "win_pct": 86.56
+      }
+    },
+    "verdict": "No-Go",
+    "winner_loss_by_pool": {
+      "CRASHED_50": 0.0,
+      "LEGACY_27Y": -3.5827,
+      "PIT_TOP30_27Y": 0.0,
+      "Q4_NEW34": 0.0
+    },
+    "worst_winner_loss_pct": 0.0
+  },
+  "diagnostic_subtypes": {
+    "K3_D1_F100": {
+      "cost_scenarios": {
+        "base_5_5": {
+          "PIT_59": {
+            "delta_joint": {
+              "cagr_pp": 0.0,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "delta_us": {
+              "cagr_pp": 0.0,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "joint": {
+              "cagr_pct": 33.59,
+              "calmar": 2.1,
+              "days": 2160,
+              "end_date": "2026-12-03",
+              "maxdd_pct": 15.99,
+              "maxuw_months": 18.5,
+              "sharpe": 1.69,
+              "start_date": "2021-01-04"
+            },
+            "us": {
+              "annual_turnover": 20.0846,
+              "avg_risk_pct": 2.6033,
+              "cagr_pct": 27.13,
+              "calmar": 1.22,
+              "cancelled_by_bear": 0,
+              "days": 1487,
+              "defer_events": 2,
+              "end_date": "2026-12-03",
+              "exec_cost_pct_eq": 2.0085,
+              "maxdd_pct": 22.23,
+              "maxuw_months": 18.6,
+              "payoff_ratio": 3.0227,
+              "sharpe": 1.28,
+              "start_date": "2021-01-04",
+              "trades": 119,
+              "trips": 0,
+              "win_rate_pct": 46.218
+            }
+          },
+          "PIT_89": {
+            "delta_joint": {
+              "cagr_pp": 0.0,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "delta_us": {
+              "cagr_pp": 0.0,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "joint": {
+              "cagr_pct": 41.72,
+              "calmar": 2.61,
+              "days": 3258,
+              "end_date": "2026-12-03",
+              "maxdd_pct": 15.99,
+              "maxuw_months": 18.5,
+              "sharpe": 1.93,
+              "start_date": "2018-01-02"
+            },
+            "us": {
+              "annual_turnover": 19.953,
+              "avg_risk_pct": 2.5407,
+              "cagr_pct": 30.42,
+              "calmar": 1.36,
+              "cancelled_by_bear": 0,
+              "days": 2243,
+              "defer_events": 5,
+              "end_date": "2026-12-03",
+              "exec_cost_pct_eq": 1.9953,
+              "maxdd_pct": 22.33,
+              "maxuw_months": 18.6,
+              "payoff_ratio": 3.1299,
+              "sharpe": 1.36,
+              "start_date": "2018-01-02",
+              "trades": 171,
+              "trips": 0,
+              "win_rate_pct": 47.368
+            }
+          },
+          "Q4_59": {
+            "delta_joint": {
+              "cagr_pp": 0.0,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "delta_us": {
+              "cagr_pp": 0.0,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "joint": {
+              "cagr_pct": 31.38,
+              "calmar": 1.78,
+              "days": 2160,
+              "end_date": "2026-12-03",
+              "maxdd_pct": 17.61,
+              "maxuw_months": 19.0,
+              "sharpe": 1.55,
+              "start_date": "2021-01-04"
+            },
+            "us": {
+              "annual_turnover": 23.1,
+              "avg_risk_pct": 2.9362,
+              "cagr_pct": 22.7,
+              "calmar": 0.94,
+              "cancelled_by_bear": 0,
+              "days": 1487,
+              "defer_events": 1,
+              "end_date": "2026-12-03",
+              "exec_cost_pct_eq": 2.31,
+              "maxdd_pct": 24.27,
+              "maxuw_months": 19.5,
+              "payoff_ratio": 2.7808,
+              "sharpe": 1.05,
+              "start_date": "2021-01-04",
+              "trades": 156,
+              "trips": 0,
+              "win_rate_pct": 40.385
+            }
+          },
+          "Q4_89": {
+            "delta_joint": {
+              "cagr_pp": -0.05,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": -0.01
+            },
+            "delta_us": {
+              "cagr_pp": -0.06,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": -0.01
+            },
+            "joint": {
+              "cagr_pct": 38.84,
+              "calmar": 2.04,
+              "days": 3258,
+              "end_date": "2026-12-03",
+              "maxdd_pct": 19.04,
+              "maxuw_months": 19.0,
+              "sharpe": 1.79,
+              "start_date": "2018-01-02"
+            },
+            "us": {
+              "annual_turnover": 22.8714,
+              "avg_risk_pct": 2.8624,
+              "cagr_pct": 26.22,
+              "calmar": 1.08,
+              "cancelled_by_bear": 0,
+              "days": 2243,
+              "defer_events": 4,
+              "end_date": "2026-12-03",
+              "exec_cost_pct_eq": 2.2871,
+              "maxdd_pct": 24.27,
+              "maxuw_months": 19.5,
+              "payoff_ratio": 2.7831,
+              "sharpe": 1.16,
+              "start_date": "2018-01-02",
+              "trades": 226,
+              "trips": 0,
+              "win_rate_pct": 41.593
+            }
+          }
+        },
+        "high_10_10": {
+          "PIT_59": {
+            "delta_joint": {
+              "cagr_pp": 0.0,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "delta_us": {
+              "cagr_pp": 0.0,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "joint": {
+              "cagr_pct": 32.53,
+              "calmar": 2.08,
+              "days": 2160,
+              "end_date": "2026-12-03",
+              "maxdd_pct": 15.67,
+              "maxuw_months": 18.9,
+              "sharpe": 1.65,
+              "start_date": "2021-01-04"
+            },
+            "us": {
+              "annual_turnover": 19.8167,
+              "avg_risk_pct": 2.5512,
+              "cagr_pct": 24.49,
+              "calmar": 1.05,
+              "cancelled_by_bear": 0,
+              "days": 1487,
+              "defer_events": 2,
+              "end_date": "2026-12-03",
+              "exec_cost_pct_eq": 3.9633,
+              "maxdd_pct": 23.24,
+              "maxuw_months": 18.7,
+              "payoff_ratio": 2.8883,
+              "sharpe": 1.18,
+              "start_date": "2021-01-04",
+              "trades": 119,
+              "trips": 0,
+              "win_rate_pct": 46.218
+            }
+          },
+          "PIT_89": {
+            "delta_joint": {
+              "cagr_pp": 0.03,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "delta_us": {
+              "cagr_pp": 0.04,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "joint": {
+              "cagr_pct": 40.12,
+              "calmar": 2.36,
+              "days": 3258,
+              "end_date": "2026-12-03",
+              "maxdd_pct": 16.98,
+              "maxuw_months": 18.5,
+              "sharpe": 1.87,
+              "start_date": "2018-01-02"
+            },
+            "us": {
+              "annual_turnover": 19.6896,
+              "avg_risk_pct": 2.494,
+              "cagr_pct": 27.46,
+              "calmar": 1.18,
+              "cancelled_by_bear": 0,
+              "days": 2243,
+              "defer_events": 5,
+              "end_date": "2026-12-03",
+              "exec_cost_pct_eq": 3.9379,
+              "maxdd_pct": 23.24,
+              "maxuw_months": 18.7,
+              "payoff_ratio": 3.0055,
+              "sharpe": 1.25,
+              "start_date": "2018-01-02",
+              "trades": 171,
+              "trips": 0,
+              "win_rate_pct": 47.368
+            }
+          },
+          "Q4_59": {
+            "delta_joint": {
+              "cagr_pp": -0.01,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "delta_us": {
+              "cagr_pp": 0.0,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "joint": {
+              "cagr_pct": 28.87,
+              "calmar": 1.48,
+              "days": 2160,
+              "end_date": "2026-12-03",
+              "maxdd_pct": 19.49,
+              "maxuw_months": 19.1,
+              "sharpe": 1.45,
+              "start_date": "2021-01-04"
+            },
+            "us": {
+              "annual_turnover": 22.8686,
+              "avg_risk_pct": 2.8779,
+              "cagr_pct": 19.84,
+              "calmar": 0.79,
+              "cancelled_by_bear": 0,
+              "days": 1487,
+              "defer_events": 1,
+              "end_date": "2026-12-03",
+              "exec_cost_pct_eq": 4.5737,
+              "maxdd_pct": 25.06,
+              "maxuw_months": 19.6,
+              "payoff_ratio": 2.6696,
+              "sharpe": 0.95,
+              "start_date": "2021-01-04",
+              "trades": 156,
+              "trips": 0,
+              "win_rate_pct": 40.385
+            }
+          },
+          "Q4_89": {
+            "delta_joint": {
+              "cagr_pp": -0.04,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "delta_us": {
+              "cagr_pp": -0.06,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": -0.01
+            },
+            "joint": {
+              "cagr_pct": 37.49,
+              "calmar": 1.94,
+              "days": 3258,
+              "end_date": "2026-12-03",
+              "maxdd_pct": 19.37,
+              "maxuw_months": 18.9,
+              "sharpe": 1.75,
+              "start_date": "2018-01-02"
+            },
+            "us": {
+              "annual_turnover": 22.5399,
+              "avg_risk_pct": 2.808,
+              "cagr_pct": 23.37,
+              "calmar": 0.93,
+              "cancelled_by_bear": 0,
+              "days": 2243,
+              "defer_events": 4,
+              "end_date": "2026-12-03",
+              "exec_cost_pct_eq": 4.508,
+              "maxdd_pct": 25.06,
+              "maxuw_months": 19.6,
+              "payoff_ratio": 2.6802,
+              "sharpe": 1.06,
+              "start_date": "2018-01-02",
+              "trades": 226,
+              "trips": 0,
+              "win_rate_pct": 41.593
+            }
+          }
+        },
+        "high_5_15": {
+          "PIT_59": {
+            "delta_joint": {
+              "cagr_pp": 0.0,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "delta_us": {
+              "cagr_pp": 0.0,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "joint": {
+              "cagr_pct": 32.5,
+              "calmar": 2.08,
+              "days": 2160,
+              "end_date": "2026-12-03",
+              "maxdd_pct": 15.65,
+              "maxuw_months": 18.9,
+              "sharpe": 1.65,
+              "start_date": "2021-01-04"
+            },
+            "us": {
+              "annual_turnover": 19.7423,
+              "avg_risk_pct": 2.5377,
+              "cagr_pct": 24.45,
+              "calmar": 1.05,
+              "cancelled_by_bear": 0,
+              "days": 1487,
+              "defer_events": 2,
+              "end_date": "2026-12-03",
+              "exec_cost_pct_eq": 3.9485,
+              "maxdd_pct": 23.22,
+              "maxuw_months": 18.7,
+              "payoff_ratio": 2.8927,
+              "sharpe": 1.18,
+              "start_date": "2021-01-04",
+              "trades": 119,
+              "trips": 0,
+              "win_rate_pct": 46.218
+            }
+          },
+          "PIT_89": {
+            "delta_joint": {
+              "cagr_pp": 0.0,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "delta_us": {
+              "cagr_pp": -0.01,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "joint": {
+              "cagr_pct": 40.05,
+              "calmar": 2.36,
+              "days": 3258,
+              "end_date": "2026-12-03",
+              "maxdd_pct": 16.96,
+              "maxuw_months": 11.2,
+              "sharpe": 1.87,
+              "start_date": "2018-01-02"
+            },
+            "us": {
+              "annual_turnover": 19.6312,
+              "avg_risk_pct": 2.4802,
+              "cagr_pct": 27.36,
+              "calmar": 1.18,
+              "cancelled_by_bear": 0,
+              "days": 2243,
+              "defer_events": 5,
+              "end_date": "2026-12-03",
+              "exec_cost_pct_eq": 3.9263,
+              "maxdd_pct": 23.22,
+              "maxuw_months": 18.7,
+              "payoff_ratio": 3.0099,
+              "sharpe": 1.25,
+              "start_date": "2018-01-02",
+              "trades": 171,
+              "trips": 0,
+              "win_rate_pct": 47.368
+            }
+          },
+          "Q4_59": {
+            "delta_joint": {
+              "cagr_pp": 0.0,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "delta_us": {
+              "cagr_pp": 0.0,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "joint": {
+              "cagr_pct": 28.88,
+              "calmar": 1.48,
+              "days": 2160,
+              "end_date": "2026-12-03",
+              "maxdd_pct": 19.46,
+              "maxuw_months": 19.1,
+              "sharpe": 1.45,
+              "start_date": "2021-01-04"
+            },
+            "us": {
+              "annual_turnover": 22.7511,
+              "avg_risk_pct": 2.8617,
+              "cagr_pct": 19.85,
+              "calmar": 0.79,
+              "cancelled_by_bear": 0,
+              "days": 1487,
+              "defer_events": 1,
+              "end_date": "2026-12-03",
+              "exec_cost_pct_eq": 4.5502,
+              "maxdd_pct": 25.01,
+              "maxuw_months": 19.6,
+              "payoff_ratio": 2.672,
+              "sharpe": 0.95,
+              "start_date": "2021-01-04",
+              "trades": 156,
+              "trips": 0,
+              "win_rate_pct": 40.385
+            }
+          },
+          "Q4_89": {
+            "delta_joint": {
+              "cagr_pp": -0.03,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "delta_us": {
+              "cagr_pp": -0.06,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": -0.01
+            },
+            "joint": {
+              "cagr_pct": 37.51,
+              "calmar": 1.94,
+              "days": 3258,
+              "end_date": "2026-12-03",
+              "maxdd_pct": 19.35,
+              "maxuw_months": 18.9,
+              "sharpe": 1.75,
+              "start_date": "2018-01-02"
+            },
+            "us": {
+              "annual_turnover": 22.4497,
+              "avg_risk_pct": 2.7913,
+              "cagr_pct": 23.3,
+              "calmar": 0.93,
+              "cancelled_by_bear": 0,
+              "days": 2243,
+              "defer_events": 4,
+              "end_date": "2026-12-03",
+              "exec_cost_pct_eq": 4.49,
+              "maxdd_pct": 25.01,
+              "maxuw_months": 19.6,
+              "payoff_ratio": 2.6822,
+              "sharpe": 1.06,
+              "start_date": "2018-01-02",
+              "trades": 226,
+              "trips": 0,
+              "win_rate_pct": 41.593
+            }
+          }
+        },
+        "minfee_017": {
+          "PIT_59": {
+            "delta_joint": {
+              "cagr_pp": 0.0,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "delta_us": {
+              "cagr_pp": 0.0,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "joint": {
+              "cagr_pct": 33.59,
+              "calmar": 2.1,
+              "days": 2160,
+              "end_date": "2026-12-03",
+              "maxdd_pct": 15.99,
+              "maxuw_months": 18.5,
+              "sharpe": 1.69,
+              "start_date": "2021-01-04"
+            },
+            "us": {
+              "annual_turnover": 20.0847,
+              "avg_risk_pct": 2.6033,
+              "cagr_pct": 27.12,
+              "calmar": 1.22,
+              "cancelled_by_bear": 0,
+              "days": 1487,
+              "defer_events": 2,
+              "end_date": "2026-12-03",
+              "exec_cost_pct_eq": 2.0087,
+              "maxdd_pct": 22.23,
+              "maxuw_months": 18.6,
+              "payoff_ratio": 3.0226,
+              "sharpe": 1.28,
+              "start_date": "2021-01-04",
+              "trades": 119,
+              "trips": 0,
+              "win_rate_pct": 46.218
+            }
+          },
+          "PIT_89": {
+            "delta_joint": {
+              "cagr_pp": 0.0,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "delta_us": {
+              "cagr_pp": 0.0,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "joint": {
+              "cagr_pct": 41.72,
+              "calmar": 2.61,
+              "days": 3258,
+              "end_date": "2026-12-03",
+              "maxdd_pct": 15.99,
+              "maxuw_months": 18.5,
+              "sharpe": 1.93,
+              "start_date": "2018-01-02"
+            },
+            "us": {
+              "annual_turnover": 19.953,
+              "avg_risk_pct": 2.5407,
+              "cagr_pct": 30.42,
+              "calmar": 1.36,
+              "cancelled_by_bear": 0,
+              "days": 2243,
+              "defer_events": 5,
+              "end_date": "2026-12-03",
+              "exec_cost_pct_eq": 1.9953,
+              "maxdd_pct": 22.33,
+              "maxuw_months": 18.6,
+              "payoff_ratio": 3.1299,
+              "sharpe": 1.36,
+              "start_date": "2018-01-02",
+              "trades": 171,
+              "trips": 0,
+              "win_rate_pct": 47.368
+            }
+          },
+          "Q4_59": {
+            "delta_joint": {
+              "cagr_pp": 0.0,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "delta_us": {
+              "cagr_pp": 0.0,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "joint": {
+              "cagr_pct": 31.38,
+              "calmar": 1.78,
+              "days": 2160,
+              "end_date": "2026-12-03",
+              "maxdd_pct": 17.61,
+              "maxuw_months": 19.0,
+              "sharpe": 1.55,
+              "start_date": "2021-01-04"
+            },
+            "us": {
+              "annual_turnover": 23.1,
+              "avg_risk_pct": 2.9362,
+              "cagr_pct": 22.7,
+              "calmar": 0.94,
+              "cancelled_by_bear": 0,
+              "days": 1487,
+              "defer_events": 1,
+              "end_date": "2026-12-03",
+              "exec_cost_pct_eq": 2.3101,
+              "maxdd_pct": 24.27,
+              "maxuw_months": 19.5,
+              "payoff_ratio": 2.7808,
+              "sharpe": 1.05,
+              "start_date": "2021-01-04",
+              "trades": 156,
+              "trips": 0,
+              "win_rate_pct": 40.385
+            }
+          },
+          "Q4_89": {
+            "delta_joint": {
+              "cagr_pp": -0.05,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": -0.01
+            },
+            "delta_us": {
+              "cagr_pp": -0.06,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": -0.01
+            },
+            "joint": {
+              "cagr_pct": 38.84,
+              "calmar": 2.04,
+              "days": 3258,
+              "end_date": "2026-12-03",
+              "maxdd_pct": 19.04,
+              "maxuw_months": 19.0,
+              "sharpe": 1.79,
+              "start_date": "2018-01-02"
+            },
+            "us": {
+              "annual_turnover": 22.8714,
+              "avg_risk_pct": 2.8624,
+              "cagr_pct": 26.22,
+              "calmar": 1.08,
+              "cancelled_by_bear": 0,
+              "days": 2243,
+              "defer_events": 4,
+              "end_date": "2026-12-03",
+              "exec_cost_pct_eq": 2.2872,
+              "maxdd_pct": 24.27,
+              "maxuw_months": 19.5,
+              "payoff_ratio": 2.7831,
+              "sharpe": 1.16,
+              "start_date": "2018-01-02",
+              "trades": 226,
+              "trips": 0,
+              "win_rate_pct": 41.593
+            }
+          }
+        }
+      },
+      "crisis_windows": {
+        "PIT_TOP30_27Y": {
+          "bear_2022": {
+            "base_mdd_pct": 12.76,
+            "base_ret_pct": -12.474,
+            "cand_mdd_pct": 12.76,
+            "cand_ret_pct": -12.474,
+            "mdd_diff_pp": 0.0,
+            "ret_diff_pp": 0.0
+          },
+          "covid_v_2020": {
+            "base_mdd_pct": 22.33,
+            "base_ret_pct": 49.637,
+            "cand_mdd_pct": 22.33,
+            "cand_ret_pct": 50.428,
+            "mdd_diff_pp": 0.0,
+            "ret_diff_pp": 0.79
+          },
+          "dd_repair_2024_2025": {
+            "base_mdd_pct": 18.24,
+            "base_ret_pct": -1.124,
+            "cand_mdd_pct": 18.24,
+            "cand_ret_pct": -1.124,
+            "mdd_diff_pp": 0.0,
+            "ret_diff_pp": -0.0
+          },
+          "dotcom_2000_2002": {
+            "base_mdd_pct": 32.27,
+            "base_ret_pct": -21.009,
+            "cand_mdd_pct": 32.27,
+            "cand_ret_pct": -21.009,
+            "mdd_diff_pp": 0.0,
+            "ret_diff_pp": 0.0
+          },
+          "gfc_2008_2009": {
+            "base_mdd_pct": 12.73,
+            "base_ret_pct": -10.635,
+            "cand_mdd_pct": 12.73,
+            "cand_ret_pct": -10.635,
+            "mdd_diff_pp": 0.0,
+            "ret_diff_pp": -0.0
+          }
+        },
+        "Q4_NEW34": {
+          "bear_2022": {
+            "base_mdd_pct": 13.03,
+            "base_ret_pct": -13.031,
+            "cand_mdd_pct": 13.03,
+            "cand_ret_pct": -13.031,
+            "mdd_diff_pp": 0.0,
+            "ret_diff_pp": 0.0
+          },
+          "covid_v_2020": {
+            "base_mdd_pct": 22.49,
+            "base_ret_pct": 44.078,
+            "cand_mdd_pct": 22.49,
+            "cand_ret_pct": 44.755,
+            "mdd_diff_pp": 0.0,
+            "ret_diff_pp": 0.677
+          },
+          "dd_repair_2024_2025": {
+            "base_mdd_pct": 19.8,
+            "base_ret_pct": -11.242,
+            "cand_mdd_pct": 19.8,
+            "cand_ret_pct": -11.242,
+            "mdd_diff_pp": 0.0,
+            "ret_diff_pp": 0.0
+          },
+          "dotcom_2000_2002": null,
+          "gfc_2008_2009": null
+        }
+      },
+      "defensive_failed": [
+        "G1",
+        "G2",
+        "G3",
+        "G4",
+        "G6",
+        "G7"
+      ],
+      "defensive_gates": {
+        "G1": false,
+        "G2": false,
+        "G3": false,
+        "G4": false,
+        "G5": true,
+        "G6": false,
+        "G7": false
+      },
+      "grid": null,
+      "label": "K3_D1_F100",
+      "offensive_failed": [
+        "G1",
+        "G2",
+        "G3",
+        "G4",
+        "G6",
+        "G7"
+      ],
+      "offensive_gates": {
+        "G1": false,
+        "G2": false,
+        "G3": false,
+        "G4": false,
+        "G5": true,
+        "G6": false,
+        "G7": false
+      },
+      "plateau_votes": null,
+      "single_legs": {
+        "CRASHED_50": {
+          "cand": {
+            "annual_turnover": 23.4486,
+            "avg_risk_pct": 3.5449,
+            "cagr_pct": 28.11,
+            "calmar": 1.07,
+            "cancelled_by_bear": 0,
+            "days": 2496,
+            "defer_events": 6,
+            "end_date": "2026-12-07",
+            "exec_cost_pct_eq": 2.3449,
+            "maxdd_pct": 26.27,
+            "maxuw_months": 18.8,
+            "payoff_ratio": 2.4803,
+            "sharpe": 1.2,
+            "start_date": "2017-01-03",
+            "trades": 295,
+            "trips": 0,
+            "win_rate_pct": 40.339
+          },
+          "delta": {
+            "cagr_pp": 0.12,
+            "calmar_diff": 0.0,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.0
+          },
+          "winner_k": 15,
+          "winner_top5_loss_pct": -0.0
+        },
+        "LEGACY_27Y": {
+          "cand": {
+            "annual_turnover": 21.7539,
+            "avg_risk_pct": 2.2154,
+            "cagr_pct": 12.99,
+            "calmar": 0.44,
+            "cancelled_by_bear": 0,
+            "days": 6773,
+            "defer_events": 17,
+            "end_date": "2026-12-07",
+            "exec_cost_pct_eq": 2.1754,
+            "maxdd_pct": 29.7,
+            "maxuw_months": 87.2,
+            "payoff_ratio": 2.8865,
+            "sharpe": 0.75,
+            "start_date": "2000-01-03",
+            "trades": 568,
+            "trips": 0,
+            "win_rate_pct": 39.437
+          },
+          "delta": {
+            "cagr_pp": -0.07,
+            "calmar_diff": -0.02,
+            "maxdd_pp": 1.09,
+            "maxuw_months_diff": 1.3,
+            "sharpe_diff": 0.0
+          },
+          "winner_k": 29,
+          "winner_top5_loss_pct": -1.2575
+        },
+        "PIT_TOP30_27Y": {
+          "cand": {
+            "annual_turnover": 18.3788,
+            "avg_risk_pct": 1.4846,
+            "cagr_pct": 13.12,
+            "calmar": 0.41,
+            "cancelled_by_bear": 0,
+            "days": 6773,
+            "defer_events": 7,
+            "end_date": "2026-12-07",
+            "exec_cost_pct_eq": 1.8379,
+            "maxdd_pct": 32.27,
+            "maxuw_months": 128.5,
+            "payoff_ratio": 3.7263,
+            "sharpe": 0.83,
+            "start_date": "2000-01-03",
+            "trades": 355,
+            "trips": 0,
+            "win_rate_pct": 41.972
+          },
+          "delta": {
+            "cagr_pp": -0.02,
+            "calmar_diff": 0.0,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.0
+          },
+          "winner_k": 18,
+          "winner_top5_loss_pct": 0.0
+        },
+        "Q4_NEW34": {
+          "cand": {
+            "annual_turnover": 22.6397,
+            "avg_risk_pct": 2.7615,
+            "cagr_pct": 26.62,
+            "calmar": 1.1,
+            "cancelled_by_bear": 0,
+            "days": 2496,
+            "defer_events": 4,
+            "end_date": "2026-12-07",
+            "exec_cost_pct_eq": 2.264,
+            "maxdd_pct": 24.27,
+            "maxuw_months": 19.5,
+            "payoff_ratio": 2.8089,
+            "sharpe": 1.21,
+            "start_date": "2017-01-03",
+            "trades": 242,
+            "trips": 0,
+            "win_rate_pct": 41.322
+          },
+          "delta": {
+            "cagr_pp": -0.06,
+            "calmar_diff": 0.0,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.0
+          },
+          "winner_k": 13,
+          "winner_top5_loss_pct": 0.0
+        }
+      },
+      "stress_5000": {
+        "PIT": {
+          "delta_median_cagr_pp": 0.0002,
+          "delta_p50_mdd_pp": 0.0001,
+          "delta_p95_mdd_pp": 0.0297,
+          "delta_p99_mdd_pp": -0.0053,
+          "delta_trip_pp": 0.0,
+          "win_pct": 37.2
+        },
+        "Q4": {
+          "delta_median_cagr_pp": 0.0,
+          "delta_p50_mdd_pp": 0.0042,
+          "delta_p95_mdd_pp": 0.0,
+          "delta_p99_mdd_pp": 0.0,
+          "delta_trip_pp": 0.0,
+          "win_pct": 60.96
+        }
+      },
+      "verdict": "CONTROL",
+      "winner_loss_by_pool": {
+        "CRASHED_50": -0.0,
+        "LEGACY_27Y": -1.2575,
+        "PIT_TOP30_27Y": 0.0,
+        "Q4_NEW34": 0.0
+      },
+      "worst_winner_loss_pct": 0.0
+    },
+    "LOSS_D1_F100": {
+      "cost_scenarios": {
+        "base_5_5": {
+          "PIT_59": {
+            "delta_joint": {
+              "cagr_pp": -0.03,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "delta_us": {
+              "cagr_pp": -0.05,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "joint": {
+              "cagr_pct": 33.56,
+              "calmar": 2.1,
+              "days": 2160,
+              "end_date": "2026-12-03",
+              "maxdd_pct": 15.99,
+              "maxuw_months": 18.5,
+              "sharpe": 1.69,
+              "start_date": "2021-01-04"
+            },
+            "us": {
+              "annual_turnover": 20.0636,
+              "avg_risk_pct": 2.6034,
+              "cagr_pct": 27.08,
+              "calmar": 1.22,
+              "cancelled_by_bear": 0,
+              "days": 1487,
+              "defer_events": 1,
+              "end_date": "2026-12-03",
+              "exec_cost_pct_eq": 2.0064,
+              "maxdd_pct": 22.23,
+              "maxuw_months": 18.6,
+              "payoff_ratio": 3.0226,
+              "sharpe": 1.28,
+              "start_date": "2021-01-04",
+              "trades": 119,
+              "trips": 0,
+              "win_rate_pct": 46.218
+            }
+          },
+          "PIT_89": {
+            "delta_joint": {
+              "cagr_pp": -0.01,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "delta_us": {
+              "cagr_pp": -0.03,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": -0.01
+            },
+            "joint": {
+              "cagr_pct": 41.71,
+              "calmar": 2.61,
+              "days": 3258,
+              "end_date": "2026-12-03",
+              "maxdd_pct": 15.99,
+              "maxuw_months": 18.5,
+              "sharpe": 1.93,
+              "start_date": "2018-01-02"
+            },
+            "us": {
+              "annual_turnover": 19.9362,
+              "avg_risk_pct": 2.5408,
+              "cagr_pct": 30.39,
+              "calmar": 1.36,
+              "cancelled_by_bear": 0,
+              "days": 2243,
+              "defer_events": 1,
+              "end_date": "2026-12-03",
+              "exec_cost_pct_eq": 1.9936,
+              "maxdd_pct": 22.33,
+              "maxuw_months": 18.6,
+              "payoff_ratio": 3.1307,
+              "sharpe": 1.35,
+              "start_date": "2018-01-02",
+              "trades": 171,
+              "trips": 0,
+              "win_rate_pct": 47.368
+            }
+          },
+          "Q4_59": {
+            "delta_joint": {
+              "cagr_pp": 0.02,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "delta_us": {
+              "cagr_pp": 0.04,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.01
+            },
+            "joint": {
+              "cagr_pct": 31.4,
+              "calmar": 1.78,
+              "days": 2160,
+              "end_date": "2026-12-03",
+              "maxdd_pct": 17.61,
+              "maxuw_months": 19.0,
+              "sharpe": 1.55,
+              "start_date": "2021-01-04"
+            },
+            "us": {
+              "annual_turnover": 22.9641,
+              "avg_risk_pct": 2.9362,
+              "cagr_pct": 22.74,
+              "calmar": 0.94,
+              "cancelled_by_bear": 0,
+              "days": 1487,
+              "defer_events": 4,
+              "end_date": "2026-12-03",
+              "exec_cost_pct_eq": 2.2964,
+              "maxdd_pct": 24.27,
+              "maxuw_months": 19.5,
+              "payoff_ratio": 2.7807,
+              "sharpe": 1.06,
+              "start_date": "2021-01-04",
+              "trades": 156,
+              "trips": 0,
+              "win_rate_pct": 40.385
+            }
+          },
+          "Q4_89": {
+            "delta_joint": {
+              "cagr_pp": -0.06,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": -0.01
+            },
+            "delta_us": {
+              "cagr_pp": -0.08,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": -0.01
+            },
+            "joint": {
+              "cagr_pct": 38.83,
+              "calmar": 2.04,
+              "days": 3258,
+              "end_date": "2026-12-03",
+              "maxdd_pct": 19.04,
+              "maxuw_months": 19.0,
+              "sharpe": 1.79,
+              "start_date": "2018-01-02"
+            },
+            "us": {
+              "annual_turnover": 22.7398,
+              "avg_risk_pct": 2.8623,
+              "cagr_pct": 26.2,
+              "calmar": 1.08,
+              "cancelled_by_bear": 0,
+              "days": 2243,
+              "defer_events": 8,
+              "end_date": "2026-12-03",
+              "exec_cost_pct_eq": 2.274,
+              "maxdd_pct": 24.27,
+              "maxuw_months": 19.5,
+              "payoff_ratio": 2.7834,
+              "sharpe": 1.16,
+              "start_date": "2018-01-02",
+              "trades": 226,
+              "trips": 0,
+              "win_rate_pct": 41.593
+            }
+          }
+        },
+        "high_10_10": {
+          "PIT_59": {
+            "delta_joint": {
+              "cagr_pp": -0.03,
+              "calmar_diff": -0.01,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "delta_us": {
+              "cagr_pp": -0.04,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "joint": {
+              "cagr_pct": 32.5,
+              "calmar": 2.07,
+              "days": 2160,
+              "end_date": "2026-12-03",
+              "maxdd_pct": 15.67,
+              "maxuw_months": 18.9,
+              "sharpe": 1.65,
+              "start_date": "2021-01-04"
+            },
+            "us": {
+              "annual_turnover": 19.7942,
+              "avg_risk_pct": 2.5512,
+              "cagr_pct": 24.45,
+              "calmar": 1.05,
+              "cancelled_by_bear": 0,
+              "days": 1487,
+              "defer_events": 1,
+              "end_date": "2026-12-03",
+              "exec_cost_pct_eq": 3.9588,
+              "maxdd_pct": 23.24,
+              "maxuw_months": 18.7,
+              "payoff_ratio": 2.8882,
+              "sharpe": 1.18,
+              "start_date": "2021-01-04",
+              "trades": 119,
+              "trips": 0,
+              "win_rate_pct": 46.218
+            }
+          },
+          "PIT_89": {
+            "delta_joint": {
+              "cagr_pp": -0.01,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "delta_us": {
+              "cagr_pp": -0.02,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "joint": {
+              "cagr_pct": 40.08,
+              "calmar": 2.36,
+              "days": 3258,
+              "end_date": "2026-12-03",
+              "maxdd_pct": 16.98,
+              "maxuw_months": 18.5,
+              "sharpe": 1.87,
+              "start_date": "2018-01-02"
+            },
+            "us": {
+              "annual_turnover": 19.688,
+              "avg_risk_pct": 2.4941,
+              "cagr_pct": 27.4,
+              "calmar": 1.18,
+              "cancelled_by_bear": 0,
+              "days": 2243,
+              "defer_events": 1,
+              "end_date": "2026-12-03",
+              "exec_cost_pct_eq": 3.9376,
+              "maxdd_pct": 23.24,
+              "maxuw_months": 18.7,
+              "payoff_ratio": 3.006,
+              "sharpe": 1.25,
+              "start_date": "2018-01-02",
+              "trades": 171,
+              "trips": 0,
+              "win_rate_pct": 47.368
+            }
+          },
+          "Q4_59": {
+            "delta_joint": {
+              "cagr_pp": 0.02,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "delta_us": {
+              "cagr_pp": 0.05,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "joint": {
+              "cagr_pct": 28.9,
+              "calmar": 1.48,
+              "days": 2160,
+              "end_date": "2026-12-03",
+              "maxdd_pct": 19.49,
+              "maxuw_months": 19.1,
+              "sharpe": 1.45,
+              "start_date": "2021-01-04"
+            },
+            "us": {
+              "annual_turnover": 22.7384,
+              "avg_risk_pct": 2.8779,
+              "cagr_pct": 19.89,
+              "calmar": 0.79,
+              "cancelled_by_bear": 0,
+              "days": 1487,
+              "defer_events": 4,
+              "end_date": "2026-12-03",
+              "exec_cost_pct_eq": 4.5477,
+              "maxdd_pct": 25.06,
+              "maxuw_months": 19.6,
+              "payoff_ratio": 2.6694,
+              "sharpe": 0.95,
+              "start_date": "2021-01-04",
+              "trades": 156,
+              "trips": 0,
+              "win_rate_pct": 40.385
+            }
+          },
+          "Q4_89": {
+            "delta_joint": {
+              "cagr_pp": -0.01,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "delta_us": {
+              "cagr_pp": -0.12,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": -0.01
+            },
+            "joint": {
+              "cagr_pct": 37.52,
+              "calmar": 1.94,
+              "days": 3258,
+              "end_date": "2026-12-03",
+              "maxdd_pct": 19.37,
+              "maxuw_months": 18.9,
+              "sharpe": 1.75,
+              "start_date": "2018-01-02"
+            },
+            "us": {
+              "annual_turnover": 22.4257,
+              "avg_risk_pct": 2.8081,
+              "cagr_pct": 23.31,
+              "calmar": 0.93,
+              "cancelled_by_bear": 0,
+              "days": 2243,
+              "defer_events": 8,
+              "end_date": "2026-12-03",
+              "exec_cost_pct_eq": 4.4852,
+              "maxdd_pct": 25.06,
+              "maxuw_months": 19.6,
+              "payoff_ratio": 2.6803,
+              "sharpe": 1.06,
+              "start_date": "2018-01-02",
+              "trades": 226,
+              "trips": 0,
+              "win_rate_pct": 41.593
+            }
+          }
+        },
+        "high_5_15": {
+          "PIT_59": {
+            "delta_joint": {
+              "cagr_pp": -0.03,
+              "calmar_diff": -0.01,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "delta_us": {
+              "cagr_pp": -0.04,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "joint": {
+              "cagr_pct": 32.47,
+              "calmar": 2.07,
+              "days": 2160,
+              "end_date": "2026-12-03",
+              "maxdd_pct": 15.65,
+              "maxuw_months": 18.9,
+              "sharpe": 1.65,
+              "start_date": "2021-01-04"
+            },
+            "us": {
+              "annual_turnover": 19.72,
+              "avg_risk_pct": 2.5377,
+              "cagr_pct": 24.41,
+              "calmar": 1.05,
+              "cancelled_by_bear": 0,
+              "days": 1487,
+              "defer_events": 1,
+              "end_date": "2026-12-03",
+              "exec_cost_pct_eq": 3.944,
+              "maxdd_pct": 23.22,
+              "maxuw_months": 18.7,
+              "payoff_ratio": 2.8926,
+              "sharpe": 1.18,
+              "start_date": "2021-01-04",
+              "trades": 119,
+              "trips": 0,
+              "win_rate_pct": 46.218
+            }
+          },
+          "PIT_89": {
+            "delta_joint": {
+              "cagr_pp": 0.02,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.01
+            },
+            "delta_us": {
+              "cagr_pp": -0.02,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "joint": {
+              "cagr_pct": 40.07,
+              "calmar": 2.36,
+              "days": 3258,
+              "end_date": "2026-12-03",
+              "maxdd_pct": 16.96,
+              "maxuw_months": 11.2,
+              "sharpe": 1.88,
+              "start_date": "2018-01-02"
+            },
+            "us": {
+              "annual_turnover": 19.6301,
+              "avg_risk_pct": 2.4803,
+              "cagr_pct": 27.35,
+              "calmar": 1.18,
+              "cancelled_by_bear": 0,
+              "days": 2243,
+              "defer_events": 1,
+              "end_date": "2026-12-03",
+              "exec_cost_pct_eq": 3.9261,
+              "maxdd_pct": 23.22,
+              "maxuw_months": 18.7,
+              "payoff_ratio": 3.0107,
+              "sharpe": 1.25,
+              "start_date": "2018-01-02",
+              "trades": 171,
+              "trips": 0,
+              "win_rate_pct": 47.368
+            }
+          },
+          "Q4_59": {
+            "delta_joint": {
+              "cagr_pp": 0.03,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.01,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "delta_us": {
+              "cagr_pp": 0.05,
+              "calmar_diff": 0.01,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "joint": {
+              "cagr_pct": 28.91,
+              "calmar": 1.48,
+              "days": 2160,
+              "end_date": "2026-12-03",
+              "maxdd_pct": 19.47,
+              "maxuw_months": 19.1,
+              "sharpe": 1.45,
+              "start_date": "2021-01-04"
+            },
+            "us": {
+              "annual_turnover": 22.6218,
+              "avg_risk_pct": 2.8617,
+              "cagr_pct": 19.9,
+              "calmar": 0.8,
+              "cancelled_by_bear": 0,
+              "days": 1487,
+              "defer_events": 4,
+              "end_date": "2026-12-03",
+              "exec_cost_pct_eq": 4.5244,
+              "maxdd_pct": 25.01,
+              "maxuw_months": 19.6,
+              "payoff_ratio": 2.6718,
+              "sharpe": 0.95,
+              "start_date": "2021-01-04",
+              "trades": 156,
+              "trips": 0,
+              "win_rate_pct": 40.385
+            }
+          },
+          "Q4_89": {
+            "delta_joint": {
+              "cagr_pp": -0.05,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "delta_us": {
+              "cagr_pp": -0.08,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": -0.01
+            },
+            "joint": {
+              "cagr_pct": 37.49,
+              "calmar": 1.94,
+              "days": 3258,
+              "end_date": "2026-12-03",
+              "maxdd_pct": 19.35,
+              "maxuw_months": 18.9,
+              "sharpe": 1.75,
+              "start_date": "2018-01-02"
+            },
+            "us": {
+              "annual_turnover": 22.3182,
+              "avg_risk_pct": 2.7913,
+              "cagr_pct": 23.28,
+              "calmar": 0.93,
+              "cancelled_by_bear": 0,
+              "days": 2243,
+              "defer_events": 8,
+              "end_date": "2026-12-03",
+              "exec_cost_pct_eq": 4.4637,
+              "maxdd_pct": 25.01,
+              "maxuw_months": 19.6,
+              "payoff_ratio": 2.6824,
+              "sharpe": 1.06,
+              "start_date": "2018-01-02",
+              "trades": 226,
+              "trips": 0,
+              "win_rate_pct": 41.593
+            }
+          }
+        },
+        "minfee_017": {
+          "PIT_59": {
+            "delta_joint": {
+              "cagr_pp": -0.03,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "delta_us": {
+              "cagr_pp": -0.04,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "joint": {
+              "cagr_pct": 33.56,
+              "calmar": 2.1,
+              "days": 2160,
+              "end_date": "2026-12-03",
+              "maxdd_pct": 15.99,
+              "maxuw_months": 18.5,
+              "sharpe": 1.69,
+              "start_date": "2021-01-04"
+            },
+            "us": {
+              "annual_turnover": 20.0636,
+              "avg_risk_pct": 2.6034,
+              "cagr_pct": 27.08,
+              "calmar": 1.22,
+              "cancelled_by_bear": 0,
+              "days": 1487,
+              "defer_events": 1,
+              "end_date": "2026-12-03",
+              "exec_cost_pct_eq": 2.0067,
+              "maxdd_pct": 22.23,
+              "maxuw_months": 18.6,
+              "payoff_ratio": 3.0225,
+              "sharpe": 1.28,
+              "start_date": "2021-01-04",
+              "trades": 119,
+              "trips": 0,
+              "win_rate_pct": 46.218
+            }
+          },
+          "PIT_89": {
+            "delta_joint": {
+              "cagr_pp": -0.01,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "delta_us": {
+              "cagr_pp": -0.03,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": -0.01
+            },
+            "joint": {
+              "cagr_pct": 41.71,
+              "calmar": 2.61,
+              "days": 3258,
+              "end_date": "2026-12-03",
+              "maxdd_pct": 15.99,
+              "maxuw_months": 18.5,
+              "sharpe": 1.93,
+              "start_date": "2018-01-02"
+            },
+            "us": {
+              "annual_turnover": 19.9362,
+              "avg_risk_pct": 2.5408,
+              "cagr_pct": 30.39,
+              "calmar": 1.36,
+              "cancelled_by_bear": 0,
+              "days": 2243,
+              "defer_events": 1,
+              "end_date": "2026-12-03",
+              "exec_cost_pct_eq": 1.9936,
+              "maxdd_pct": 22.33,
+              "maxuw_months": 18.6,
+              "payoff_ratio": 3.1307,
+              "sharpe": 1.35,
+              "start_date": "2018-01-02",
+              "trades": 171,
+              "trips": 0,
+              "win_rate_pct": 47.368
+            }
+          },
+          "Q4_59": {
+            "delta_joint": {
+              "cagr_pp": 0.02,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.0
+            },
+            "delta_us": {
+              "cagr_pp": 0.04,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": 0.01
+            },
+            "joint": {
+              "cagr_pct": 31.4,
+              "calmar": 1.78,
+              "days": 2160,
+              "end_date": "2026-12-03",
+              "maxdd_pct": 17.61,
+              "maxuw_months": 19.0,
+              "sharpe": 1.55,
+              "start_date": "2021-01-04"
+            },
+            "us": {
+              "annual_turnover": 22.9641,
+              "avg_risk_pct": 2.9362,
+              "cagr_pct": 22.74,
+              "calmar": 0.94,
+              "cancelled_by_bear": 0,
+              "days": 1487,
+              "defer_events": 4,
+              "end_date": "2026-12-03",
+              "exec_cost_pct_eq": 2.2965,
+              "maxdd_pct": 24.27,
+              "maxuw_months": 19.5,
+              "payoff_ratio": 2.7807,
+              "sharpe": 1.06,
+              "start_date": "2021-01-04",
+              "trades": 156,
+              "trips": 0,
+              "win_rate_pct": 40.385
+            }
+          },
+          "Q4_89": {
+            "delta_joint": {
+              "cagr_pp": -0.06,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": -0.01
+            },
+            "delta_us": {
+              "cagr_pp": -0.08,
+              "calmar_diff": 0.0,
+              "maxdd_pp": 0.0,
+              "maxuw_months_diff": 0.0,
+              "sharpe_diff": -0.01
+            },
+            "joint": {
+              "cagr_pct": 38.83,
+              "calmar": 2.04,
+              "days": 3258,
+              "end_date": "2026-12-03",
+              "maxdd_pct": 19.04,
+              "maxuw_months": 19.0,
+              "sharpe": 1.79,
+              "start_date": "2018-01-02"
+            },
+            "us": {
+              "annual_turnover": 22.7398,
+              "avg_risk_pct": 2.8623,
+              "cagr_pct": 26.2,
+              "calmar": 1.08,
+              "cancelled_by_bear": 0,
+              "days": 2243,
+              "defer_events": 8,
+              "end_date": "2026-12-03",
+              "exec_cost_pct_eq": 2.274,
+              "maxdd_pct": 24.27,
+              "maxuw_months": 19.5,
+              "payoff_ratio": 2.7834,
+              "sharpe": 1.16,
+              "start_date": "2018-01-02",
+              "trades": 226,
+              "trips": 0,
+              "win_rate_pct": 41.593
+            }
+          }
+        }
+      },
+      "crisis_windows": {
+        "PIT_TOP30_27Y": {
+          "bear_2022": {
+            "base_mdd_pct": 12.76,
+            "base_ret_pct": -12.474,
+            "cand_mdd_pct": 12.76,
+            "cand_ret_pct": -12.474,
+            "mdd_diff_pp": 0.0,
+            "ret_diff_pp": 0.0
+          },
+          "covid_v_2020": {
+            "base_mdd_pct": 22.33,
+            "base_ret_pct": 49.637,
+            "cand_mdd_pct": 22.33,
+            "cand_ret_pct": 49.637,
+            "mdd_diff_pp": 0.0,
+            "ret_diff_pp": -0.0
+          },
+          "dd_repair_2024_2025": {
+            "base_mdd_pct": 18.24,
+            "base_ret_pct": -1.124,
+            "cand_mdd_pct": 18.24,
+            "cand_ret_pct": -1.124,
+            "mdd_diff_pp": 0.0,
+            "ret_diff_pp": -0.0
+          },
+          "dotcom_2000_2002": {
+            "base_mdd_pct": 32.27,
+            "base_ret_pct": -21.009,
+            "cand_mdd_pct": 31.92,
+            "cand_ret_pct": -20.462,
+            "mdd_diff_pp": -0.35,
+            "ret_diff_pp": 0.548
+          },
+          "gfc_2008_2009": {
+            "base_mdd_pct": 12.73,
+            "base_ret_pct": -10.635,
+            "cand_mdd_pct": 12.73,
+            "cand_ret_pct": -10.635,
+            "mdd_diff_pp": 0.0,
+            "ret_diff_pp": 0.0
+          }
+        },
+        "Q4_NEW34": {
+          "bear_2022": {
+            "base_mdd_pct": 13.03,
+            "base_ret_pct": -13.031,
+            "cand_mdd_pct": 13.03,
+            "cand_ret_pct": -13.031,
+            "mdd_diff_pp": 0.0,
+            "ret_diff_pp": -0.0
+          },
+          "covid_v_2020": {
+            "base_mdd_pct": 22.49,
+            "base_ret_pct": 44.078,
+            "cand_mdd_pct": 22.49,
+            "cand_ret_pct": 44.083,
+            "mdd_diff_pp": 0.0,
+            "ret_diff_pp": 0.005
+          },
+          "dd_repair_2024_2025": {
+            "base_mdd_pct": 19.8,
+            "base_ret_pct": -11.242,
+            "cand_mdd_pct": 19.8,
+            "cand_ret_pct": -11.242,
+            "mdd_diff_pp": 0.0,
+            "ret_diff_pp": 0.0
+          },
+          "dotcom_2000_2002": null,
+          "gfc_2008_2009": null
+        }
+      },
+      "defensive_failed": [
+        "G1",
+        "G2",
+        "G3",
+        "G4",
+        "G6",
+        "G7"
+      ],
+      "defensive_gates": {
+        "G1": false,
+        "G2": false,
+        "G3": false,
+        "G4": false,
+        "G5": true,
+        "G6": false,
+        "G7": false
+      },
+      "grid": null,
+      "label": "LOSS_D1_F100",
+      "offensive_failed": [
+        "G1",
+        "G2",
+        "G3",
+        "G4",
+        "G6",
+        "G7"
+      ],
+      "offensive_gates": {
+        "G1": false,
+        "G2": false,
+        "G3": false,
+        "G4": false,
+        "G5": true,
+        "G6": false,
+        "G7": false
+      },
+      "plateau_votes": null,
+      "single_legs": {
+        "CRASHED_50": {
+          "cand": {
+            "annual_turnover": 23.3881,
+            "avg_risk_pct": 3.5379,
+            "cagr_pct": 27.84,
+            "calmar": 1.06,
+            "cancelled_by_bear": 0,
+            "days": 2496,
+            "defer_events": 13,
+            "end_date": "2026-12-07",
+            "exec_cost_pct_eq": 2.3388,
+            "maxdd_pct": 26.36,
+            "maxuw_months": 18.8,
+            "payoff_ratio": 2.4896,
+            "sharpe": 1.19,
+            "start_date": "2017-01-03",
+            "trades": 295,
+            "trips": 0,
+            "win_rate_pct": 40.339
+          },
+          "delta": {
+            "cagr_pp": -0.15,
+            "calmar_diff": -0.01,
+            "maxdd_pp": 0.09,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": -0.01
+          },
+          "winner_k": 15,
+          "winner_top5_loss_pct": 0.0
+        },
+        "LEGACY_27Y": {
+          "cand": {
+            "annual_turnover": 21.6871,
+            "avg_risk_pct": 2.2209,
+            "cagr_pct": 13.05,
+            "calmar": 0.44,
+            "cancelled_by_bear": 1,
+            "days": 6773,
+            "defer_events": 27,
+            "end_date": "2026-12-07",
+            "exec_cost_pct_eq": 2.1687,
+            "maxdd_pct": 29.7,
+            "maxuw_months": 87.1,
+            "payoff_ratio": 2.9113,
+            "sharpe": 0.75,
+            "start_date": "2000-01-03",
+            "trades": 568,
+            "trips": 0,
+            "win_rate_pct": 39.437
+          },
+          "delta": {
+            "cagr_pp": -0.01,
+            "calmar_diff": -0.02,
+            "maxdd_pp": 1.09,
+            "maxuw_months_diff": 1.2,
+            "sharpe_diff": 0.0
+          },
+          "winner_k": 29,
+          "winner_top5_loss_pct": -2.3252
+        },
+        "PIT_TOP30_27Y": {
+          "cand": {
+            "annual_turnover": 18.3508,
+            "avg_risk_pct": 1.4848,
+            "cagr_pct": 12.99,
+            "calmar": 0.39,
+            "cancelled_by_bear": 0,
+            "days": 6773,
+            "defer_events": 6,
+            "end_date": "2026-12-07",
+            "exec_cost_pct_eq": 1.8351,
+            "maxdd_pct": 32.93,
+            "maxuw_months": 128.6,
+            "payoff_ratio": 3.7283,
+            "sharpe": 0.82,
+            "start_date": "2000-01-03",
+            "trades": 355,
+            "trips": 0,
+            "win_rate_pct": 41.972
+          },
+          "delta": {
+            "cagr_pp": -0.15,
+            "calmar_diff": -0.02,
+            "maxdd_pp": 0.66,
+            "maxuw_months_diff": 0.1,
+            "sharpe_diff": -0.01
+          },
+          "winner_k": 18,
+          "winner_top5_loss_pct": 0.0
+        },
+        "Q4_NEW34": {
+          "cand": {
+            "annual_turnover": 22.5118,
+            "avg_risk_pct": 2.7615,
+            "cagr_pct": 26.6,
+            "calmar": 1.1,
+            "cancelled_by_bear": 0,
+            "days": 2496,
+            "defer_events": 8,
+            "end_date": "2026-12-07",
+            "exec_cost_pct_eq": 2.2512,
+            "maxdd_pct": 24.27,
+            "maxuw_months": 19.5,
+            "payoff_ratio": 2.8092,
+            "sharpe": 1.21,
+            "start_date": "2017-01-03",
+            "trades": 242,
+            "trips": 0,
+            "win_rate_pct": 41.322
+          },
+          "delta": {
+            "cagr_pp": -0.08,
+            "calmar_diff": 0.0,
+            "maxdd_pp": 0.0,
+            "maxuw_months_diff": 0.0,
+            "sharpe_diff": 0.0
+          },
+          "winner_k": 13,
+          "winner_top5_loss_pct": 0.0
+        }
+      },
+      "stress_5000": {
+        "PIT": {
+          "delta_median_cagr_pp": -0.0502,
+          "delta_p50_mdd_pp": 0.0048,
+          "delta_p95_mdd_pp": 0.0129,
+          "delta_p99_mdd_pp": 0.0,
+          "delta_trip_pp": 0.0,
+          "win_pct": 30.2
+        },
+        "Q4": {
+          "delta_median_cagr_pp": 0.0346,
+          "delta_p50_mdd_pp": -0.0003,
+          "delta_p95_mdd_pp": -0.0045,
+          "delta_p99_mdd_pp": 0.0001,
+          "delta_trip_pp": -0.02,
+          "win_pct": 62.42
+        }
+      },
+      "verdict": "CONTROL",
+      "winner_loss_by_pool": {
+        "CRASHED_50": 0.0,
+        "LEGACY_27Y": -2.3252,
+        "PIT_TOP30_27Y": 0.0,
+        "Q4_NEW34": 0.0
+      },
+      "worst_winner_loss_pct": 0.0
+    }
+  },
+  "event_study": {
+    "by_pool": {
+      "LEGACY_27Y": {
+        "ALL_CLUSTER": {
+          "ret_1d": {
+            "mean_ex_worst3_pct": 0.0715,
+            "mean_pct": -0.1234,
+            "median_pct": 0.0025,
+            "n": 77,
+            "win_pct": 50.65
+          },
+          "ret_5d": {
+            "mean_ex_worst3_pct": 0.5684,
+            "mean_pct": 0.3656,
+            "median_pct": 0.4971,
+            "n": 77,
+            "win_pct": 55.84
+          }
+        },
+        "ALL_LOSS": {
+          "ret_1d": {
+            "mean_ex_worst3_pct": 0.0916,
+            "mean_pct": -0.4,
+            "median_pct": 0.2666,
+            "n": 29,
+            "win_pct": 55.17
+          },
+          "ret_5d": {
+            "mean_ex_worst3_pct": 0.3912,
+            "mean_pct": -0.0679,
+            "median_pct": -0.1155,
+            "n": 29,
+            "win_pct": 48.28
+          }
+        },
+        "ALL_PROFIT": {
+          "ret_1d": {
+            "mean_ex_worst3_pct": 0.2758,
+            "mean_pct": -0.0543,
+            "median_pct": -0.2513,
+            "n": 18,
+            "win_pct": 44.44
+          },
+          "ret_5d": {
+            "mean_ex_worst3_pct": 1.4028,
+            "mean_pct": 0.5887,
+            "median_pct": 0.9742,
+            "n": 18,
+            "win_pct": 61.11
+          }
+        },
+        "MIXED": {
+          "ret_1d": {
+            "mean_ex_worst3_pct": 0.4625,
+            "mean_pct": 0.1026,
+            "median_pct": 0.0013,
+            "n": 30,
+            "win_pct": 50.0
+          },
+          "ret_5d": {
+            "mean_ex_worst3_pct": 1.1818,
+            "mean_pct": 0.6509,
+            "median_pct": 0.5354,
+            "n": 30,
+            "win_pct": 60.0
+          }
+        }
+      },
+      "PIT_TOP30_27Y": {
+        "ALL_CLUSTER": {
+          "ret_1d": {
+            "mean_ex_worst3_pct": 0.1495,
+            "mean_pct": -0.2959,
+            "median_pct": 0.3507,
+            "n": 31,
+            "win_pct": 54.84
+          },
+          "ret_5d": {
+            "mean_ex_worst3_pct": 1.3338,
+            "mean_pct": 0.8458,
+            "median_pct": 1.0819,
+            "n": 31,
+            "win_pct": 70.97
+          }
+        },
+        "ALL_LOSS": {
+          "ret_1d": {
+            "mean_ex_worst3_pct": 1.1622,
+            "mean_pct": -0.2402,
+            "median_pct": 0.6796,
+            "n": 6,
+            "win_pct": 83.33
+          },
+          "ret_5d": {
+            "mean_ex_worst3_pct": 2.5147,
+            "mean_pct": 0.6282,
+            "median_pct": 0.8006,
+            "n": 6,
+            "win_pct": 66.67
+          }
+        },
+        "ALL_PROFIT": {
+          "ret_1d": {
+            "mean_ex_worst3_pct": 0.2881,
+            "mean_pct": -0.4493,
+            "median_pct": -0.3023,
+            "n": 10,
+            "win_pct": 40.0
+          },
+          "ret_5d": {
+            "mean_ex_worst3_pct": 2.2578,
+            "mean_pct": 0.4726,
+            "median_pct": 0.9676,
+            "n": 10,
+            "win_pct": 60.0
+          }
+        },
+        "MIXED": {
+          "ret_1d": {
+            "mean_ex_worst3_pct": 0.2768,
+            "mean_pct": -0.2159,
+            "median_pct": 0.0025,
+            "n": 15,
+            "win_pct": 53.33
+          },
+          "ret_5d": {
+            "mean_ex_worst3_pct": 1.9573,
+            "mean_pct": 1.1816,
+            "median_pct": 1.2432,
+            "n": 15,
+            "win_pct": 80.0
+          }
+        }
+      },
+      "Q4_NEW34": {
+        "ALL_CLUSTER": {
+          "ret_1d": {
+            "mean_ex_worst3_pct": 0.0798,
+            "mean_pct": -0.1546,
+            "median_pct": -0.1333,
+            "n": 31,
+            "win_pct": 45.16
+          },
+          "ret_5d": {
+            "mean_ex_worst3_pct": 0.4696,
+            "mean_pct": 0.0084,
+            "median_pct": 0.843,
+            "n": 31,
+            "win_pct": 64.52
+          }
+        },
+        "ALL_LOSS": {
+          "ret_1d": {
+            "mean_ex_worst3_pct": 1.0537,
+            "mean_pct": 0.5144,
+            "median_pct": 0.2666,
+            "n": 7,
+            "win_pct": 71.43
+          },
+          "ret_5d": {
+            "mean_ex_worst3_pct": 1.7273,
+            "mean_pct": 0.6581,
+            "median_pct": 1.0986,
+            "n": 7,
+            "win_pct": 71.43
+          }
+        },
+        "ALL_PROFIT": {
+          "ret_1d": {
+            "mean_ex_worst3_pct": 0.3212,
+            "mean_pct": -0.2947,
+            "median_pct": -0.1687,
+            "n": 10,
+            "win_pct": 50.0
+          },
+          "ret_5d": {
+            "mean_ex_worst3_pct": 1.7901,
+            "mean_pct": 1.0713,
+            "median_pct": 0.986,
+            "n": 10,
+            "win_pct": 80.0
+          }
+        },
+        "MIXED": {
+          "ret_1d": {
+            "mean_ex_worst3_pct": 0.0782,
+            "mean_pct": -0.389,
+            "median_pct": -0.7074,
+            "n": 14,
+            "win_pct": 28.57
+          },
+          "ret_5d": {
+            "mean_ex_worst3_pct": -0.1972,
+            "mean_pct": -1.0756,
+            "median_pct": -0.5534,
+            "n": 14,
+            "win_pct": 50.0
+          }
+        }
+      }
+    },
+    "dedup_union": {
+      "ALL_CLUSTER": {
+        "ret_1d": {
+          "mean_ex_worst3_pct": 0.0456,
+          "mean_pct": -0.1139,
+          "median_pct": 0.2666,
+          "n": 95,
+          "win_pct": 52.63
+        },
+        "ret_5d": {
+          "mean_ex_worst3_pct": 0.3961,
+          "mean_pct": 0.2266,
+          "median_pct": 0.4971,
+          "n": 95,
+          "win_pct": 55.79
+        }
+      },
+      "ALL_LOSS": {
+        "ret_1d": {
+          "mean_ex_worst3_pct": 0.3409,
+          "mean_pct": -0.128,
+          "median_pct": 0.4394,
+          "n": 32,
+          "win_pct": 65.62
+        },
+        "ret_5d": {
+          "mean_ex_worst3_pct": 0.3737,
+          "mean_pct": -0.0407,
+          "median_pct": 0.07,
+          "n": 32,
+          "win_pct": 50.0
+        }
+      },
+      "ALL_PROFIT": {
+        "ret_1d": {
+          "mean_ex_worst3_pct": 0.2161,
+          "mean_pct": -0.1779,
+          "median_pct": -0.2646,
+          "n": 23,
+          "win_pct": 43.48
+        },
+        "ret_5d": {
+          "mean_ex_worst3_pct": 1.2166,
+          "mean_pct": 0.5761,
+          "median_pct": 0.9248,
+          "n": 23,
+          "win_pct": 60.87
+        }
+      },
+      "MIXED": {
+        "ret_1d": {
+          "mean_ex_worst3_pct": 0.2073,
+          "mean_pct": -0.0658,
+          "median_pct": -0.0017,
+          "n": 40,
+          "win_pct": 47.5
+        },
+        "ret_5d": {
+          "mean_ex_worst3_pct": 0.6585,
+          "mean_pct": 0.2395,
+          "median_pct": 0.443,
+          "n": 40,
+          "win_pct": 57.5
+        }
+      }
+    },
+    "matched_non_event": {
+      "event_days": 95,
+      "k_neighbors": 5,
+      "ret_1d": {
+        "mean_ex_worst3_pct": 0.1133,
+        "mean_pct": 0.076,
+        "median_pct": 0.1164,
+        "n": 475,
+        "win_pct": 54.32
+      },
+      "ret_5d": {
+        "mean_ex_worst3_pct": 0.621,
+        "mean_pct": 0.541,
+        "median_pct": 0.6106,
+        "n": 475,
+        "win_pct": 62.11
+      }
+    }
+  },
+  "experiment_registry": {
+    "category": "strategy_certification_defensive",
+    "failed_centers": [
+      "A3_D1_F100"
+    ],
+    "note": "防守轨轻量化证伪：1 中心 A3_D1_F100 + 5 邻点（D in {1,2,3} x F in {0.5,1.0}）+ 2 诊断亚型（K=3、仅亏损退出），共 8 组试验。",
+    "passed_centers": [],
+    "task_id": "20261224_jia3_us_cluster_exit_qqq",
+    "total_trials": 8,
+    "trials": [
+      {
+        "family": "A3_GRID",
+        "is_center": false,
+        "label": "A3_D1_F050",
+        "pit_59_cagr_pp": 0.15,
+        "pit_59_mdd_pp": 0.0,
+        "q4_59_cagr_pp": 0.14,
+        "q4_59_mdd_pp": 0.05
+      },
+      {
+        "family": "A3_GRID",
+        "is_center": true,
+        "label": "A3_D1_F100",
+        "pit_59_cagr_pp": -0.59,
+        "pit_59_mdd_pp": 0.66,
+        "q4_59_cagr_pp": 0.39,
+        "q4_59_mdd_pp": -0.41
+      },
+      {
+        "family": "A3_GRID",
+        "is_center": false,
+        "label": "A3_D2_F050",
+        "pit_59_cagr_pp": 0.13,
+        "pit_59_mdd_pp": 0.0,
+        "q4_59_cagr_pp": 0.05,
+        "q4_59_mdd_pp": 0.1
+      },
+      {
+        "family": "A3_GRID",
+        "is_center": false,
+        "label": "A3_D2_F100",
+        "pit_59_cagr_pp": 0.13,
+        "pit_59_mdd_pp": 0.0,
+        "q4_59_cagr_pp": 0.12,
+        "q4_59_mdd_pp": -0.15
+      },
+      {
+        "family": "A3_GRID",
+        "is_center": false,
+        "label": "A3_D3_F050",
+        "pit_59_cagr_pp": 0.07,
+        "pit_59_mdd_pp": 0.0,
+        "q4_59_cagr_pp": 0.02,
+        "q4_59_mdd_pp": 0.18
+      },
+      {
+        "family": "A3_GRID",
+        "is_center": false,
+        "label": "A3_D3_F100",
+        "pit_59_cagr_pp": 0.03,
+        "pit_59_mdd_pp": 0.0,
+        "q4_59_cagr_pp": -0.52,
+        "q4_59_mdd_pp": 1.36
+      },
+      {
+        "family": "A3_DIAGNOSTIC",
+        "is_center": false,
+        "label": "K3_D1_F100",
+        "pit_59_cagr_pp": 0.0,
+        "pit_59_mdd_pp": 0.0,
+        "q4_59_cagr_pp": 0.0,
+        "q4_59_mdd_pp": 0.0
+      },
+      {
+        "family": "A3_DIAGNOSTIC",
+        "is_center": false,
+        "label": "LOSS_D1_F100",
+        "pit_59_cagr_pp": -0.03,
+        "pit_59_mdd_pp": 0.0,
+        "q4_59_cagr_pp": 0.02,
+        "q4_59_mdd_pp": 0.0
+      }
+    ]
+  }
+}

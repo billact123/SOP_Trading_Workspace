@@ -1,0 +1,1725 @@
+{
+  "experiment_registry": {
+    "attack_fail": [
+      "Q4_59",
+      "PIT_59"
+    ],
+    "defense_fail": [
+      "Q4_59",
+      "PIT_59",
+      "Q4_89",
+      "PIT_89"
+    ],
+    "family": "LOW_RS_NEAR_OLD_HIGH",
+    "post_hoc": true,
+    "reason": "进攻与防守首关均未通过，停止",
+    "total_trials": 1
+  },
+  "full": {
+    "CRASHED_50": {
+      "base": {
+        "avg_risk_pct": 3.537618929208423,
+        "cagr_pct": 27.99,
+        "calmar": 1.07,
+        "closed": 295,
+        "maxdd_pct": 26.27,
+        "maxuw_months": 18.8,
+        "sharpe": 1.2,
+        "trips": 0,
+        "win_pct": 40.33898305084746
+      },
+      "delta": {
+        "avg_risk_pct": -0.210332,
+        "cagr_pct": -4.81,
+        "calmar": -0.19,
+        "closed": -7,
+        "maxdd_pct": 0.0,
+        "maxuw_months": 0.0,
+        "sharpe": -0.15,
+        "trips": 0,
+        "win_pct": 0.980461
+      },
+      "direct_closed": 14,
+      "only_base": 20,
+      "only_candidate": 13,
+      "rejected": 47,
+      "test": {
+        "avg_risk_pct": 3.327286998480595,
+        "cagr_pct": 23.18,
+        "calmar": 0.88,
+        "closed": 288,
+        "maxdd_pct": 26.27,
+        "maxuw_months": 18.8,
+        "sharpe": 1.05,
+        "trips": 0,
+        "win_pct": 41.31944444444444
+      },
+      "top_windows": [
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 12.068061117215677
+          },
+          "base_weight": 35.10344525380711,
+          "damage_pp": 6.38164064396981,
+          "entry": "2019-12-17",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "TSLAUSDT",
+          "test_state": {
+            "h1": 0.65,
+            "open_dd_pct": 16.03844043711038
+          },
+          "test_weight": 22.81723941497463
+        },
+        {
+          "base_state": {
+            "h1": 0.65,
+            "open_dd_pct": 19.03346418512219
+          },
+          "base_weight": 14.212186057107003,
+          "damage_pp": 5.1354224795655785,
+          "entry": "2026-04-02",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "MRVLUSDT",
+          "test_state": {
+            "h1": 0.35,
+            "open_dd_pct": 22.337457501425433
+          },
+          "test_weight": 7.652715569211462
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 6.072449848222421
+          },
+          "base_weight": 34.080327782179815,
+          "damage_pp": 3.701354541172723e-15,
+          "entry": "2017-09-15",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "XYZUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 5.146590352824775
+          },
+          "test_weight": 34.08032778217981
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 14.176900027614892
+          },
+          "base_weight": 14.418511878062958,
+          "damage_pp": 3.701354541172723e-15,
+          "entry": "2024-08-12",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "PLTRUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 14.152246997012371
+          },
+          "test_weight": 14.418511878062958
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 9.100567336690371
+          },
+          "base_weight": 14.897499823848541,
+          "damage_pp": -1.2337848470575745e-15,
+          "entry": "2026-04-17",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "DELLUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 14.68902658431177
+          },
+          "test_weight": 14.897499823848547
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 6.6168603571070905
+          },
+          "base_weight": 18.080978582377984,
+          "damage_pp": 2.5336438885796104,
+          "entry": "2021-06-07",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "MRNAUSDT",
+          "test_state": {
+            "h1": 0.65,
+            "open_dd_pct": 15.213562475890777
+          },
+          "test_weight": 11.752636078545693
+        },
+        {
+          "base_state": {
+            "h1": 0.65,
+            "open_dd_pct": 18.236683904379106
+          },
+          "base_weight": 12.592249188562626,
+          "damage_pp": -2.467569694115149e-15,
+          "entry": "2023-02-02",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "NVDAUSDT",
+          "test_state": {
+            "h1": 0.65,
+            "open_dd_pct": 18.236691183405508
+          },
+          "test_weight": 12.592249188562628
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 4.710072156081577
+          },
+          "base_weight": 23.75021864534501,
+          "damage_pp": 3.084462117643936e-15,
+          "entry": "2021-09-27",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "TSLAUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 4.40114450357704
+          },
+          "test_weight": 23.750218645345008
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 6.63989188796394
+          },
+          "base_weight": 17.301833990342654,
+          "damage_pp": -1.2337848470575745e-15,
+          "entry": "2018-03-01",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "ETSYUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 6.639891887963949
+          },
+          "test_weight": 17.301833990342658
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 14.388307446299509
+          },
+          "base_weight": 19.313170547290433,
+          "damage_pp": 1.4732302833505828,
+          "entry": "2019-09-09",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "DOCUUSDT",
+          "test_state": {
+            "h1": 0.65,
+            "open_dd_pct": 16.237392430228777
+          },
+          "test_weight": 12.553560855738784
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 10.76327898990787
+          },
+          "base_weight": 13.952646078158438,
+          "damage_pp": 0.0,
+          "entry": "2024-08-23",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "PTONUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 10.737645382934504
+          },
+          "test_weight": 13.952646078158434
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 6.580180875948384
+          },
+          "base_weight": 19.952233409525977,
+          "damage_pp": 1.2337848470575745e-15,
+          "entry": "2020-07-01",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "TSLAUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 6.476469932334955
+          },
+          "test_weight": 19.952233409525974
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 6.553794329367159
+          },
+          "base_weight": 14.137070983303431,
+          "damage_pp": -1.2337848470575745e-15,
+          "entry": "2020-11-19",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "TSLAUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 9.404703040185876
+          },
+          "test_weight": 14.137070983303435
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 4.497066508055263
+          },
+          "base_weight": 30.121941086435093,
+          "damage_pp": -3.084462117643936e-15,
+          "entry": "2020-11-17",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "MUUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 7.410706330557988
+          },
+          "test_weight": 30.121941086435097
+        },
+        {
+          "base_state": {
+            "h1": 0.65,
+            "open_dd_pct": 21.814656867487567
+          },
+          "base_weight": 15.470213328220202,
+          "damage_pp": 1.2337848470575745e-15,
+          "entry": "2023-03-16",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "METAUSDT",
+          "test_state": {
+            "h1": 0.65,
+            "open_dd_pct": 21.814663827982876
+          },
+          "test_weight": 15.4702133282202
+        }
+      ],
+      "winner_loss_pct": 15.523937295465572
+    },
+    "LEGACY_27Y": {
+      "base": {
+        "avg_risk_pct": 2.2526675863682604,
+        "cagr_pct": 13.06,
+        "calmar": 0.46,
+        "closed": 568,
+        "maxdd_pct": 28.61,
+        "maxuw_months": 85.9,
+        "sharpe": 0.75,
+        "trips": 0,
+        "win_pct": 39.436619718309856
+      },
+      "delta": {
+        "avg_risk_pct": 0.025174,
+        "cagr_pct": 0.69,
+        "calmar": 0.02,
+        "closed": -16,
+        "maxdd_pct": 0.09,
+        "maxuw_months": 0.4,
+        "sharpe": 0.03,
+        "trips": 0,
+        "win_pct": 1.686569
+      },
+      "direct_closed": 37,
+      "only_base": 49,
+      "only_candidate": 33,
+      "rejected": 89,
+      "test": {
+        "avg_risk_pct": 2.277841875226766,
+        "cagr_pct": 13.75,
+        "calmar": 0.48,
+        "closed": 552,
+        "maxdd_pct": 28.7,
+        "maxuw_months": 86.3,
+        "sharpe": 0.78,
+        "trips": 0,
+        "win_pct": 41.1231884057971
+      },
+      "top_windows": [
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 2.5162461128592257
+          },
+          "base_weight": 35.103445253807116,
+          "damage_pp": 4.655462306113633,
+          "entry": "2019-12-17",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "TSLAUSDT",
+          "test_state": {
+            "h1": 0.65,
+            "open_dd_pct": 15.219678299129106
+          },
+          "test_weight": 22.817239414974633
+        },
+        {
+          "base_state": {
+            "h1": 0.65,
+            "open_dd_pct": 17.521749224227317
+          },
+          "base_weight": 14.212186057107001,
+          "damage_pp": 0.0,
+          "entry": "2026-04-02",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "MRVLUSDT",
+          "test_state": {
+            "h1": 0.65,
+            "open_dd_pct": 17.52174923612411
+          },
+          "test_weight": 14.212186057107001
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 12.644313742478472
+          },
+          "base_weight": 29.499523360535452,
+          "damage_pp": -1.800113534991422e-15,
+          "entry": "2010-12-08",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "NVDAUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 8.799321119070736
+          },
+          "test_weight": 29.49952336053546
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 8.736341622884174
+          },
+          "base_weight": 19.21621652952844,
+          "damage_pp": -1.225669120383598,
+          "entry": "2025-09-08",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "MUUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 10.483926907700358
+          },
+          "test_weight": 24.020270661910548
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 3.1428324944007193
+          },
+          "base_weight": 27.195575730260867,
+          "damage_pp": 0.0,
+          "entry": "2021-09-01",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "TSLAUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 5.293124958763766
+          },
+          "test_weight": 27.19557573026087
+        },
+        {
+          "base_state": {
+            "h1": 0.65,
+            "open_dd_pct": 15.496599229472416
+          },
+          "base_weight": 12.592249188562626,
+          "damage_pp": -2.325207679168162,
+          "entry": "2023-02-02",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "NVDAUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 14.504674285559172
+          },
+          "test_weight": 19.372691059327117
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 6.511710700345984
+          },
+          "base_weight": 11.173124867886408,
+          "damage_pp": 0.0,
+          "entry": "2026-04-17",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "DELLUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 6.511710713830874
+          },
+          "test_weight": 11.173124867886408
+        },
+        {
+          "base_state": {
+            "h1": 0.65,
+            "open_dd_pct": 15.983451098945018
+          },
+          "base_weight": 9.372032720740924,
+          "damage_pp": -2.2486654516222315,
+          "entry": "2024-08-12",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "PLTRUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 13.848882670539162
+          },
+          "test_weight": 14.418511878062958
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 9.393335473360915
+          },
+          "base_weight": 25.987831889754652,
+          "damage_pp": 4.500283837478555e-16,
+          "entry": "2020-11-06",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "AMATUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 9.393417817305725
+          },
+          "test_weight": 25.987831889754652
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 13.661268095923408
+          },
+          "base_weight": 16.956488392326577,
+          "damage_pp": 4.500283837478555e-16,
+          "entry": "2026-04-09",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "NOKUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 13.661268108377037
+          },
+          "test_weight": 16.956488392326577
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 1.167239506234388
+          },
+          "base_weight": 48.031661206003776,
+          "damage_pp": 1.3500851512435667e-15,
+          "entry": "2010-04-07",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "NFLXUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 1.0696980715009548
+          },
+          "test_weight": 48.03166120600378
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 8.317076944868694
+          },
+          "base_weight": 12.930876899282481,
+          "damage_pp": -4.500283837478555e-16,
+          "entry": "2016-03-18",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "AMDUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 8.086073881350707
+          },
+          "test_weight": 12.930876899282481
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 14.565334300949614
+          },
+          "base_weight": 9.626030578900192,
+          "damage_pp": -1.3500851512435667e-15,
+          "entry": "2020-04-16",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "MRNAUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 9.654508189425597
+          },
+          "test_weight": 9.626030578900194
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 4.449051119918149
+          },
+          "base_weight": 30.453914172195745,
+          "damage_pp": 0.0,
+          "entry": "2000-01-04",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "TSMUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 4.449051119918149
+          },
+          "test_weight": 30.453914172195745
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 9.970794969525624
+          },
+          "base_weight": 14.137070983303431,
+          "damage_pp": -4.500283837478555e-16,
+          "entry": "2020-11-19",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "TSLAUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 9.970876799681879
+          },
+          "test_weight": 14.137070983303435
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 9.488574439270584
+          },
+          "base_weight": 26.760476431088073,
+          "damage_pp": -1.3500851512435667e-15,
+          "entry": "2015-10-01",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "NVDAUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 9.48857443927057
+          },
+          "test_weight": 26.76047643108807
+        },
+        {
+          "base_state": {
+            "h1": 0.65,
+            "open_dd_pct": 15.222503567893522
+          },
+          "base_weight": 19.12422879763943,
+          "damage_pp": -1.3500851512435667e-15,
+          "entry": "2013-07-26",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "METAUSDT",
+          "test_state": {
+            "h1": 0.65,
+            "open_dd_pct": 15.39579621714498
+          },
+          "test_weight": 19.124228797639425
+        },
+        {
+          "base_state": {
+            "h1": 0.65,
+            "open_dd_pct": 17.598193863821702
+          },
+          "base_weight": 15.470213328220202,
+          "damage_pp": 0.0,
+          "entry": "2023-03-16",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "METAUSDT",
+          "test_state": {
+            "h1": 0.65,
+            "open_dd_pct": 16.377575368198624
+          },
+          "test_weight": 15.4702133282202
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 4.8963317795984835
+          },
+          "base_weight": 12.172745501238103,
+          "damage_pp": 4.500283837478555e-16,
+          "entry": "2018-07-27",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "AMDUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 4.896331779598465
+          },
+          "test_weight": 12.1727455012381
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 5.912829538058672
+          },
+          "base_weight": 20.582124705689765,
+          "damage_pp": 0.0,
+          "entry": "2017-09-12",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "MUUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 5.172886060991466
+          },
+          "test_weight": 20.582124705689765
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 2.157853247643251
+          },
+          "base_weight": 15.96178672762078,
+          "damage_pp": 4.500283837478555e-16,
+          "entry": "2020-07-01",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "TSLAUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 1.6294135368194487
+          },
+          "test_weight": 15.961786727620778
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 7.789473194795082
+          },
+          "base_weight": 32.67375113524962,
+          "damage_pp": -1.3500851512435667e-15,
+          "entry": "2007-04-26",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "AMZNUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 11.105082380670927
+          },
+          "test_weight": 32.67375113524962
+        },
+        {
+          "base_state": {
+            "h1": 0.65,
+            "open_dd_pct": 16.577269095328994
+          },
+          "base_weight": 19.763467562416903,
+          "damage_pp": -1.1351567471024735,
+          "entry": "2020-04-15",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "AMZNUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 12.324876275876894
+          },
+          "test_weight": 30.405334711410617
+        },
+        {
+          "base_state": {
+            "h1": 0.35,
+            "open_dd_pct": 24.30242121137269
+          },
+          "base_weight": 5.246115656686523,
+          "damage_pp": -4.500283837478555e-16,
+          "entry": "2012-11-01",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "NFLXUSDT",
+          "test_state": {
+            "h1": 0.35,
+            "open_dd_pct": 23.77645930129847
+          },
+          "test_weight": 5.2461156566865235
+        },
+        {
+          "base_state": {
+            "h1": 0.65,
+            "open_dd_pct": 15.784088442063341
+          },
+          "base_weight": 15.199288608173495,
+          "damage_pp": -1.125070959369639e-15,
+          "entry": "2009-10-09",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "AMZNUSDT",
+          "test_state": {
+            "h1": 0.65,
+            "open_dd_pct": 15.433001290877318
+          },
+          "test_weight": 15.199288608173495
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 10.077374426545902
+          },
+          "base_weight": 11.220743638620439,
+          "damage_pp": -4.500283837478555e-16,
+          "entry": "2020-11-12",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "MRNAUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 10.077456160050144
+          },
+          "test_weight": 11.220743638620439
+        },
+        {
+          "base_state": {
+            "h1": 0.65,
+            "open_dd_pct": 17.887770536890727
+          },
+          "base_weight": 13.78472166979652,
+          "damage_pp": 0.6714585704592297,
+          "entry": "2019-08-14",
+          "reason": "符合屏蔽条件",
+          "same_exit": false,
+          "sym": "PDDUSDT",
+          "test_state": null,
+          "test_weight": null
+        },
+        {
+          "base_state": {
+            "h1": 0.65,
+            "open_dd_pct": 19.157491945938265
+          },
+          "base_weight": 13.752281872194459,
+          "damage_pp": 2.2501419187392776e-16,
+          "entry": "2005-10-21",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "AAPLUSDT",
+          "test_state": {
+            "h1": 0.65,
+            "open_dd_pct": 20.704782156996366
+          },
+          "test_weight": 13.752281872194462
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 6.939107936045216
+          },
+          "base_weight": 27.694490477461756,
+          "damage_pp": -4.500283837478555e-16,
+          "entry": "2015-02-02",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "AMZNUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 7.180929162490372
+          },
+          "test_weight": 27.69449047746176
+        }
+      ],
+      "winner_loss_pct": -1.607778121703629
+    },
+    "PIT_TOP30_27Y": {
+      "base": {
+        "avg_risk_pct": 1.4846239397401122,
+        "cagr_pct": 13.14,
+        "calmar": 0.41,
+        "closed": 355,
+        "maxdd_pct": 32.27,
+        "maxuw_months": 128.5,
+        "sharpe": 0.83,
+        "trips": 0,
+        "win_pct": 41.971830985915496
+      },
+      "delta": {
+        "avg_risk_pct": 0.049302,
+        "cagr_pct": 0.34,
+        "calmar": 0.02,
+        "closed": -14,
+        "maxdd_pct": -0.74,
+        "maxuw_months": -7.9,
+        "sharpe": 0.01,
+        "trips": 0,
+        "win_pct": 2.016439
+      },
+      "direct_closed": 30,
+      "only_base": 30,
+      "only_candidate": 16,
+      "rejected": 49,
+      "test": {
+        "avg_risk_pct": 1.5339259623926456,
+        "cagr_pct": 13.48,
+        "calmar": 0.43,
+        "closed": 341,
+        "maxdd_pct": 31.53,
+        "maxuw_months": 120.6,
+        "sharpe": 0.84,
+        "trips": 0,
+        "win_pct": 43.988269794721404
+      },
+      "top_windows": [
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 9.842576116571395
+          },
+          "base_weight": 35.103445253807116,
+          "damage_pp": 2.3148981723611646e-15,
+          "entry": "2019-12-17",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "TSLAUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 11.217109273576218
+          },
+          "test_weight": 35.10344525380711
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 12.144425895555104
+          },
+          "base_weight": 14.418511878062962,
+          "damage_pp": 2.3148981723611646e-15,
+          "entry": "2024-08-12",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "PLTRUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 12.144425895555102
+          },
+          "test_weight": 14.418511878062956
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 2.8148429886230186
+          },
+          "base_weight": 24.020270661910548,
+          "damage_pp": 0.0,
+          "entry": "2025-09-08",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "MUUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 2.8148429886230275
+          },
+          "test_weight": 24.02027066191055
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 11.088598844688343
+          },
+          "base_weight": 14.98890187624721,
+          "damage_pp": -1.1574490861805823e-15,
+          "entry": "2012-11-01",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "NFLXUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 10.334108655815838
+          },
+          "test_weight": 14.988901876247207
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 7.264136995138138
+          },
+          "base_weight": 18.080978582377988,
+          "damage_pp": 2.3148981723611646e-15,
+          "entry": "2021-06-07",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "MRNAUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 7.267001628926079
+          },
+          "test_weight": 18.08097858237798
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 3.352327890433198
+          },
+          "base_weight": 27.195575730260863,
+          "damage_pp": 1.1574490861805823e-15,
+          "entry": "2021-09-01",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "TSLAUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 3.3571675820866655
+          },
+          "test_weight": 27.195575730260863
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 9.51068464272606
+          },
+          "base_weight": 11.904905730062646,
+          "damage_pp": 0.0,
+          "entry": "2026-04-08",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "INTCUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 9.510684642726039
+          },
+          "test_weight": 11.904905730062646
+        },
+        {
+          "base_state": {
+            "h1": 0.65,
+            "open_dd_pct": 19.0119661925253
+          },
+          "base_weight": 12.592249188562626,
+          "damage_pp": -1.1574490861805823e-15,
+          "entry": "2023-02-02",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "NVDAUSDT",
+          "test_state": {
+            "h1": 0.65,
+            "open_dd_pct": 19.011966468836413
+          },
+          "test_weight": 12.592249188562626
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 12.969490523453711
+          },
+          "base_weight": 30.405334711410624,
+          "damage_pp": 0.0,
+          "entry": "2020-04-15",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "AMZNUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 12.969490523453741
+          },
+          "test_weight": 30.405334711410617
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 12.015877448185282
+          },
+          "base_weight": 37.65242635804387,
+          "damage_pp": -5.787245430902911e-16,
+          "entry": "2020-11-17",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "MUUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 12.347700082791812
+          },
+          "test_weight": 37.65242635804387
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 3.0186927721870553
+          },
+          "base_weight": 15.215931876547625,
+          "damage_pp": 1.1574490861805823e-15,
+          "entry": "2018-07-27",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "AMDUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 2.568659846051654
+          },
+          "test_weight": 15.215931876547627
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 0.23054967665178638
+          },
+          "base_weight": 19.38459490033936,
+          "damage_pp": 5.787245430902911e-16,
+          "entry": "2024-11-07",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "TSLAUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": -0.44466041145580487
+          },
+          "test_weight": 19.384594900339362
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 4.822360973167332
+          },
+          "base_weight": 19.952233409525977,
+          "damage_pp": -1.7361736292708737e-15,
+          "entry": "2020-07-01",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "TSLAUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 4.822360973167345
+          },
+          "test_weight": 19.952233409525977
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": -0.5408325550104781
+          },
+          "base_weight": 31.394795816695336,
+          "damage_pp": 1.7361736292708737e-15,
+          "entry": "2021-10-27",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "NVDAUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": -0.5408322512599333
+          },
+          "test_weight": 31.394795816695343
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 8.066433029739807
+          },
+          "base_weight": 15.513898839193685,
+          "damage_pp": -1.7361736292708737e-15,
+          "entry": "2020-05-18",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "NVDAUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 8.066433029739821
+          },
+          "test_weight": 15.513898839193686
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 11.718429258329053
+          },
+          "base_weight": 22.76779035928385,
+          "damage_pp": 5.787245430902911e-16,
+          "entry": "2010-10-14",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "SLBUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 2.6409179246571313
+          },
+          "test_weight": 22.767790359283854
+        },
+        {
+          "base_state": {
+            "h1": 0.65,
+            "open_dd_pct": 21.135455929838763
+          },
+          "base_weight": 15.4702133282202,
+          "damage_pp": 1.1574490861805823e-15,
+          "entry": "2023-03-16",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "METAUSDT",
+          "test_state": {
+            "h1": 0.65,
+            "open_dd_pct": 21.135456198905064
+          },
+          "test_weight": 15.4702133282202
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 2.031144470608019
+          },
+          "base_weight": 14.198154872259497,
+          "damage_pp": 1.1574490861805823e-15,
+          "entry": "2026-04-17",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "AMDUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 2.0311444706079853
+          },
+          "test_weight": 14.198154872259497
+        }
+      ],
+      "winner_loss_pct": 2.220446049250313e-14
+    },
+    "Q4_NEW34": {
+      "base": {
+        "avg_risk_pct": 2.7614585087300334,
+        "cagr_pct": 26.68,
+        "calmar": 1.1,
+        "closed": 242,
+        "maxdd_pct": 24.27,
+        "maxuw_months": 19.5,
+        "sharpe": 1.21,
+        "trips": 0,
+        "win_pct": 41.32231404958678
+      },
+      "delta": {
+        "avg_risk_pct": -0.011733,
+        "cagr_pct": 0.74,
+        "calmar": 0.03,
+        "closed": -9,
+        "maxdd_pct": 0.0,
+        "maxuw_months": 0.0,
+        "sharpe": 0.04,
+        "trips": 0,
+        "win_pct": 2.45451
+      },
+      "direct_closed": 14,
+      "only_base": 19,
+      "only_candidate": 10,
+      "rejected": 35,
+      "test": {
+        "avg_risk_pct": 2.7497252059835775,
+        "cagr_pct": 27.42,
+        "calmar": 1.13,
+        "closed": 233,
+        "maxdd_pct": 24.27,
+        "maxuw_months": 19.5,
+        "sharpe": 1.25,
+        "trips": 0,
+        "win_pct": 43.776824034334766
+      },
+      "top_windows": [
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 13.378037863602335
+          },
+          "base_weight": 35.10344525380711,
+          "damage_pp": 6.882248330780935,
+          "entry": "2019-12-17",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "TSLAUSDT",
+          "test_state": {
+            "h1": 0.65,
+            "open_dd_pct": 15.425289404287776
+          },
+          "test_weight": 22.817239414974626
+        },
+        {
+          "base_state": {
+            "h1": 0.65,
+            "open_dd_pct": 16.62689720376084
+          },
+          "base_weight": 14.212186057107001,
+          "damage_pp": -6.461315705408068,
+          "entry": "2026-04-02",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "MRVLUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 11.34211615448236
+          },
+          "test_weight": 21.86490162631846
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 13.11597185833318
+          },
+          "base_weight": 14.418511878062958,
+          "damage_pp": 0.0,
+          "entry": "2024-08-12",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "PLTRUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 13.92857240906472
+          },
+          "test_weight": 14.418511878062958
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 8.459573206454548
+          },
+          "base_weight": 24.020270661910548,
+          "damage_pp": 1.330569077440671e-15,
+          "entry": "2025-09-08",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "MUUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 9.903750440850308
+          },
+          "test_weight": 24.020270661910548
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 6.210128690178919
+          },
+          "base_weight": 14.897499823848543,
+          "damage_pp": -1.330569077440671e-15,
+          "entry": "2026-04-17",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "DELLUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": -1.1584238322919187
+          },
+          "test_weight": 14.897499823848547
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 4.3403204431752735
+          },
+          "base_weight": 18.080978582377988,
+          "damage_pp": 0.0,
+          "entry": "2021-06-07",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "MRNAUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 4.340971681763007
+          },
+          "test_weight": 18.080978582377984
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 5.006992007258839
+          },
+          "base_weight": 27.195575730260867,
+          "damage_pp": -1.330569077440671e-15,
+          "entry": "2021-09-01",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "TSLAUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 5.006992007258849
+          },
+          "test_weight": 27.19557573026087
+        },
+        {
+          "base_state": {
+            "h1": 0.65,
+            "open_dd_pct": 19.570789397265216
+          },
+          "base_weight": 12.592249188562628,
+          "damage_pp": -2.661138154881342e-15,
+          "entry": "2023-02-02",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "NVDAUSDT",
+          "test_state": {
+            "h1": 0.65,
+            "open_dd_pct": 19.570789397265226
+          },
+          "test_weight": 12.592249188562628
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 13.976719856527634
+          },
+          "base_weight": 30.40533471141062,
+          "damage_pp": -1.330569077440671e-15,
+          "entry": "2020-04-15",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "AMZNUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 13.53568564135077
+          },
+          "test_weight": 30.40533471141062
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 11.356662852561476
+          },
+          "base_weight": 9.626030578900194,
+          "damage_pp": 6.652845387203355e-16,
+          "entry": "2020-04-16",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "MRNAUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 10.902195822656624
+          },
+          "test_weight": 9.626030578900194
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": -0.5449300482780989
+          },
+          "base_weight": 31.394795816695336,
+          "damage_pp": 1.995853616161006e-15,
+          "entry": "2021-10-27",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "NVDAUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": -0.5449300482781136
+          },
+          "test_weight": 31.394795816695343
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 11.313134527719585
+          },
+          "base_weight": 14.137070983303435,
+          "damage_pp": -6.652845387203355e-16,
+          "entry": "2020-11-19",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "TSLAUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 11.313134527719557
+          },
+          "test_weight": 14.137070983303436
+        },
+        {
+          "base_state": {
+            "h1": 1.0,
+            "open_dd_pct": 3.5796733054087273
+          },
+          "base_weight": 12.1727455012381,
+          "damage_pp": 0.0,
+          "entry": "2018-07-27",
+          "reason": "同日仍入场",
+          "same_exit": true,
+          "sym": "AMDUSDT",
+          "test_state": {
+            "h1": 1.0,
+            "open_dd_pct": 3.5796733054087158
+          },
+          "test_weight": 12.1727455012381
+        }
+      ],
+      "winner_loss_pct": 0.4209326253728607
+    }
+  },
+  "joint": {
+    "PIT_59": {
+      "base": {
+        "cagr_pct": 33.59,
+        "calmar": 2.1,
+        "maxdd_pct": 15.99,
+        "maxuw_months": 18.5,
+        "rebalances": 4,
+        "sharpe": 1.69
+      },
+      "delta": {
+        "cagr_pct": -0.5,
+        "calmar": -0.13,
+        "maxdd_pct": 0.81,
+        "maxuw_months": 0.0,
+        "rebalances": -3,
+        "sharpe": -0.02
+      },
+      "test": {
+        "cagr_pct": 33.09,
+        "calmar": 1.97,
+        "maxdd_pct": 16.8,
+        "maxuw_months": 18.5,
+        "rebalances": 1,
+        "sharpe": 1.67
+      }
+    },
+    "PIT_89": {
+      "base": {
+        "cagr_pct": 41.72,
+        "calmar": 2.61,
+        "maxdd_pct": 15.99,
+        "maxuw_months": 18.5,
+        "rebalances": 7,
+        "sharpe": 1.93
+      },
+      "delta": {
+        "cagr_pct": 0.36,
+        "calmar": 0.02,
+        "maxdd_pct": -0.02,
+        "maxuw_months": 0.0,
+        "rebalances": 2,
+        "sharpe": 0.01
+      },
+      "test": {
+        "cagr_pct": 42.08,
+        "calmar": 2.63,
+        "maxdd_pct": 15.97,
+        "maxuw_months": 18.5,
+        "rebalances": 9,
+        "sharpe": 1.94
+      }
+    },
+    "Q4_59": {
+      "base": {
+        "cagr_pct": 31.38,
+        "calmar": 1.78,
+        "maxdd_pct": 17.61,
+        "maxuw_months": 19.0,
+        "rebalances": 6,
+        "sharpe": 1.55
+      },
+      "delta": {
+        "cagr_pct": 1.7,
+        "calmar": 0.04,
+        "maxdd_pct": 0.55,
+        "maxuw_months": 0.0,
+        "rebalances": 0,
+        "sharpe": 0.06
+      },
+      "test": {
+        "cagr_pct": 33.08,
+        "calmar": 1.82,
+        "maxdd_pct": 18.16,
+        "maxuw_months": 19.0,
+        "rebalances": 6,
+        "sharpe": 1.61
+      }
+    },
+    "Q4_89": {
+      "base": {
+        "cagr_pct": 38.89,
+        "calmar": 2.04,
+        "maxdd_pct": 19.04,
+        "maxuw_months": 19.0,
+        "rebalances": 7,
+        "sharpe": 1.8
+      },
+      "delta": {
+        "cagr_pct": 1.0,
+        "calmar": 0.01,
+        "maxdd_pct": 0.47,
+        "maxuw_months": 0.0,
+        "rebalances": 2,
+        "sharpe": 0.04
+      },
+      "test": {
+        "cagr_pct": 39.89,
+        "calmar": 2.05,
+        "maxdd_pct": 19.51,
+        "maxuw_months": 19.0,
+        "rebalances": 9,
+        "sharpe": 1.84
+      }
+    }
+  },
+  "legs": {
+    "PIT_59": {
+      "base": {
+        "avg_risk_pct": 2.6033409720491663,
+        "cagr_pct": 27.13,
+        "calmar": 1.22,
+        "closed": 119,
+        "maxdd_pct": 22.23,
+        "maxuw_months": 18.6,
+        "sharpe": 1.28,
+        "trips": 0,
+        "win_pct": 46.21848739495798
+      },
+      "delta": {
+        "avg_risk_pct": -0.012122,
+        "cagr_pct": 0.53,
+        "calmar": 0.02,
+        "closed": -5,
+        "maxdd_pct": 0.0,
+        "maxuw_months": 0.0,
+        "sharpe": 0.02,
+        "trips": 0,
+        "win_pct": 2.027127
+      },
+      "only_base": 9,
+      "only_candidate": 4,
+      "rejected": 19,
+      "test": {
+        "avg_risk_pct": 2.5912185748774563,
+        "cagr_pct": 27.66,
+        "calmar": 1.24,
+        "closed": 114,
+        "maxdd_pct": 22.23,
+        "maxuw_months": 18.6,
+        "sharpe": 1.3,
+        "trips": 0,
+        "win_pct": 48.24561403508772
+      },
+      "winner_loss_pct": 1.1102230246251565e-14
+    },
+    "PIT_89": {
+      "base": {
+        "avg_risk_pct": 2.540862024190218,
+        "cagr_pct": 30.42,
+        "calmar": 1.36,
+        "closed": 171,
+        "maxdd_pct": 22.33,
+        "maxuw_months": 18.6,
+        "sharpe": 1.36,
+        "trips": 0,
+        "win_pct": 47.368421052631575
+      },
+      "delta": {
+        "avg_risk_pct": -0.026187,
+        "cagr_pct": 0.0,
+        "calmar": 0.0,
+        "closed": -6,
+        "maxdd_pct": 0.0,
+        "maxuw_months": 0.0,
+        "sharpe": 0.0,
+        "trips": 0,
+        "win_pct": 1.722488
+      },
+      "only_base": 14,
+      "only_candidate": 8,
+      "rejected": 28,
+      "test": {
+        "avg_risk_pct": 2.51467524663584,
+        "cagr_pct": 30.42,
+        "calmar": 1.36,
+        "closed": 165,
+        "maxdd_pct": 22.33,
+        "maxuw_months": 18.6,
+        "sharpe": 1.36,
+        "trips": 0,
+        "win_pct": 49.09090909090909
+      },
+      "winner_loss_pct": -2.220446049250313e-14
+    },
+    "Q4_59": {
+      "base": {
+        "avg_risk_pct": 2.9361949593302468,
+        "cagr_pct": 22.7,
+        "calmar": 0.94,
+        "closed": 156,
+        "maxdd_pct": 24.27,
+        "maxuw_months": 19.5,
+        "sharpe": 1.05,
+        "trips": 0,
+        "win_pct": 40.38461538461539
+      },
+      "delta": {
+        "avg_risk_pct": 0.011517,
+        "cagr_pct": 2.69,
+        "calmar": 0.11,
+        "closed": -4,
+        "maxdd_pct": 0.0,
+        "maxuw_months": 0.0,
+        "sharpe": 0.1,
+        "trips": 0,
+        "win_pct": 1.720648
+      },
+      "only_base": 9,
+      "only_candidate": 5,
+      "rejected": 23,
+      "test": {
+        "avg_risk_pct": 2.9477119448447486,
+        "cagr_pct": 25.39,
+        "calmar": 1.05,
+        "closed": 152,
+        "maxdd_pct": 24.27,
+        "maxuw_months": 19.5,
+        "sharpe": 1.15,
+        "trips": 0,
+        "win_pct": 42.10526315789473
+      },
+      "winner_loss_pct": -10.062928283943284
+    },
+    "Q4_89": {
+      "base": {
+        "avg_risk_pct": 2.862312964290152,
+        "cagr_pct": 26.28,
+        "calmar": 1.08,
+        "closed": 226,
+        "maxdd_pct": 24.27,
+        "maxuw_months": 19.5,
+        "sharpe": 1.17,
+        "trips": 0,
+        "win_pct": 41.5929203539823
+      },
+      "delta": {
+        "avg_risk_pct": -0.010803,
+        "cagr_pct": 0.58,
+        "calmar": 0.03,
+        "closed": -7,
+        "maxdd_pct": 0.0,
+        "maxuw_months": 0.0,
+        "sharpe": 0.03,
+        "trips": 0,
+        "win_pct": 2.242696
+      },
+      "only_base": 17,
+      "only_candidate": 10,
+      "rejected": 33,
+      "test": {
+        "avg_risk_pct": 2.85150965844486,
+        "cagr_pct": 26.86,
+        "calmar": 1.11,
+        "closed": 219,
+        "maxdd_pct": 24.27,
+        "maxuw_months": 19.5,
+        "sharpe": 1.2,
+        "trips": 0,
+        "win_pct": 43.83561643835616
+      },
+      "winner_loss_pct": 0.43582934122474715
+    }
+  },
+  "unique_low_near_original_closed_three_pools": 56
+}

@@ -134,6 +134,7 @@ def us_run_jia1(
     slip_side: float = 0.0005,
     min_leg_fee_usd: float = 0.0,
     exclude_symbols: Optional[Set[str]] = None,
+    extra_satellite_entry_bps: float = 0.0,
 ) -> Dict[str, Any]:
     """1:1 复刻 BASE_A1 并按 Jia1Spec 对高档 RS63>=30% 分配盘中/隔夜风险系数。"""
     start_ds = start or ref.US_START[pool]
@@ -280,7 +281,9 @@ def us_run_jia1(
             i = u.by_date.get(ds)
             if i is None or count >= cfg.max_per_sector:
                 continue
-            entry = u.bars[i]["open"] * (1.0 + slip)
+            # 仅卫星买入的额外延迟压力，保留卖出、核心与估值基准。
+            entry_factor = 1.0 + slip + extra_satellite_entry_bps / 10000.0
+            entry = u.bars[i]["open"] * entry_factor
             distance = entry - order.sl
             if not 0.5 * order.atr <= distance <= 5.0 * order.atr:
                 continue
@@ -330,7 +333,7 @@ def us_run_jia1(
             f_buy = leg_fee(amount)
             cash -= amount + f_buy
             turnover_notional += amount
-            total_exec_cost_usd += (amount - amount / (1.0 + slip)) + f_buy
+            total_exec_cost_usd += (amount - amount / entry_factor) + f_buy
             sat += amount
             active[sym] = b.Position(
                 sym, order.eng, ds, i, entry, amount / entry,
