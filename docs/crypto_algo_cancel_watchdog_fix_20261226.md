@@ -7,12 +7,12 @@
 | 项目 | 内容 |
 | :--- | :--- |
 | **报告日期** | `2026-12-26`（UTC+8） |
-| **修复前基线** | `main` `1de7852` |
+| **修复前基线 / 修复提交** | `main` `1de7852` → `5f0eb2b` |
 | **适用范围** | 加密实盘线 `SOP_Crypto_v7`（币安 U 本位永续 `BinanceFuturesAdapter` 与 `CryptoBotEngine`） |
 | **改动文件** | `bot/exchange/binance_futures.py`、`bot/crypto_runner.py`、`bot/tests/test_pre_live_batch2_crypto.py`、`docs/crypto_algo_cancel_watchdog_fix_20261226.md` |
 | **变更规模** | 源码 `+67 / -11` 行，单测 `+135 / -3` 行 |
 | **红线核验** | **零改动**交易信号、止损/止盈公式、仓位风控系数（`C1/C3/H1`）、配置文件、美股线代码与 TradingView 脚本 |
-| **当前落地状态** | **代码修改、644 项全量本地单测与 GitHub 云端提交已落地成功**；东京 VPS 容器待周末空仓窗口执行拉取重建 |
+| **当前落地状态** | **全链路闭环上线**：代码修改、644/644 全量单测、GitHub 云端推送（`5f0eb2b`）与东京 VPS `sop-crypto-v7` 双容器热升级重建均已验收通过（四容器 `healthy`，美股双容器零扰动） |
 
 ---
 
@@ -95,14 +95,14 @@
 
 ---
 
-## 6. 落地状态与生产 VPS 升级指引
+## 6. 落地状态与东京 VPS 上线验收
 
-- **已落地完成**：代码修复、5 组新增回归单测、`644/644` 全量验通、本修补报告已提交并推送至 GitHub `origin/main`。
-- **待执行（东京 VPS 热更新）**：当前周末空仓窗口期（`0/3` 槽且 UTC 周末拦截新开仓）最适合无痛升级加密容器（美股容器无需重启）：
-  ```bash
-  cd ~/SOP_Trading_Workspace
-  git pull --ff-only
-  sudo docker compose -p sop-crypto-v7 -f bot/deploy/docker-compose.crypto.yml up -d --build
-  sudo docker exec sop-crypto-v7-bot python -m pytest bot/tests/test_pre_live_batch2_crypto.py -q -k "cancel or watchdog"
-  ```
-- 升级后在 Telegram 发送 `/status` 核验状态为 `运行中`、`0/3 槽` 即可；如需回滚，直接 `git checkout 1de7852` 重建容器即可。
+- **GitHub 云端落地**：代码修复、5 组新增回归单测、`644/644` 全量验通与本修补报告已推送至 `origin/main`（`5f0eb2b`）。
+- **东京 VPS 热升级验收通关（2026-12-26）**：
+  - `git pull --ff-only` 干净快进 `c1a6e05..5f0eb2b`；
+  - `sudo docker compose -p sop-crypto-v7 -f bot/deploy/docker-compose.crypto.yml up -d --build` 3.3s 完成双镜像重建并拉起新容器；
+  - `sudo docker ps` 现场核验四容器全绿：
+    - `sop-crypto-v7-bot`：`Up 2 minutes (healthy)`（心跳探针通过）
+    - `sop-crypto-v7-web`：`Up 2 minutes (healthy)`（内置 `:8081/health` 探针通过）
+    - `sop-us-v4-bot` / `sop-us-v4-web`：`Up 2 days (healthy)`（美股双容器全程零扰动）
+- **回滚方式**：如需回退至本次修补前版本，执行 `git checkout 1de7852` 并按原命令重建 `sop-crypto-v7` 双容器即可。
