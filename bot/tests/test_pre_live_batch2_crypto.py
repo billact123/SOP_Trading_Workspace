@@ -8,7 +8,7 @@ import pytest
 from bot import crypto_runner as cr
 from bot.core.models import AccountSnapshot, ContractSpec, ExecutionResult, PositionRecord, SignalCandidate
 from bot.core.strategy_crypto_v7 import CryptoEvalResult
-from bot.exchange.binance_futures import BinanceFuturesAdapter, matches_protection
+from bot.exchange.binance_futures import BinanceAPIError, BinanceFuturesAdapter, matches_protection
 from bot.storage.state_db import StateDB
 
 
@@ -440,10 +440,11 @@ def test_exchange_only_flatten_rechecks_actual(db, broker, left):
 
 
 def test_algo_cancel_must_prove_terminal(adapter):
-    adapter._signed_request = Mock(side_effect=[{"code": 200}, {"algoStatus": "NEW"}])
-    with pytest.raises(RuntimeError):
+    n_polls = len(adapter._cancel_poll_delays)
+    adapter._signed_request = Mock(side_effect=[{"code": 200}] + [{"algoId": "12", "symbol": SYM, "algoStatus": "NEW"}] * n_polls)
+    with pytest.raises(RuntimeError, match="撤单终态未知"):
         adapter.cancel_verified(dict(SL, orderId="ALGO:12", isAlgo=True))
-    assert adapter._signed_request.call_count == 2
+    assert adapter._signed_request.call_count == 1 + n_polls
 
 
 def test_approval_with_verified_inspection_and_fresh_snapshot(db, broker):
@@ -587,3 +588,132 @@ def test_transient_new_ioc_order_polls_to_filled_without_false_halt(db, adapter)
     assert not db.crypto_intents()
     assert len(posts) == 1
     assert adapter._query_order_by_cid_status.call_count == 2
+
+
+def test_algo_cancel_polls_past_transient_new_lag(adapter, monkeypatch):
+    sleeps = []
+    monkeypatch.setattr("bot.exchange.binance_futures.time.sleep", sleeps.append)
+    assert len(BinanceFuturesAdapter._cancel_poll_delays) >= 3
+    adapter._signed_request = Mock(side_effect=[
+        {"algoId": 12, "clientAlgoId": "tp1", "code": "200", "msg": "success"},
+        {"algoId": 12, "symbol": SYM, "algoStatus": "NEW"},
+        {"algoId": 12, "symbol": SYM, "algoStatus": "CANCELED"},
+    ])
+    adapter.cancel_verified(dict(SL, orderId="ALGO:12", isAlgo=True))
+    assert adapter._signed_request.call_count == 3
+    assert len(sleeps) == 2
+
+
+def test_algo_cancel_accepts_cancelled_double_l_spelling(adapter):
+    adapter._signed_request = Mock(side_effect=[
+        {"algoId": 12, "code": "200", "msg": "success"},
+        {"algoId": 12, "symbol": SYM, "algoStatus": "CANCELLED"},
+    ])
+    adapter.cancel_verified(dict(SL, orderId="ALGO:12", isAlgo=True))
+    assert adapter._signed_request.call_count == 2
+
+
+def test_algo_cancel_purged_2013_passes_only_when_delete_confirmed_and_absent(adapter):
+    # 超过3天的已撤条件单 GET 返 -2013，DELETE 已返 200 且实时挂单表无此单 -> 放行
+    adapter._signed_request = Mock(side_effect=[
+        {"algoId": 12, "code": "200", "msg": "success"},
+        BinanceAPIError(-2013, "Order does not exist", http_status=400),
+    ])
+    adapter.get_open_orders = Mock(return_value=[])
+    adapter.cancel_verified(dict(SL, orderId="ALGO:12", isAlgo=True))
+    adapter.get_open_orders.assert_called_once_with(SYM)
+
+    # 若实时挂单表里仍有此单（即使入参不带 ALGO: 前缀）-> 绝不误放行
+    n_polls = len(adapter._cancel_poll_delays)
+    adapter._signed_request = Mock(side_effect=[
+        {"algoId": 12, "code": "200", "msg": "success"},
+    ] + [BinanceAPIError(-2013, "Order does not exist", http_status=400)] * n_polls)
+    adapter.get_open_orders = Mock(return_value=[dict(SL, orderId="ALGO:12", isAlgo=True)])
+    with pytest.raises(RuntimeError, match="撤单终态未知"):
+        adapter.cancel_verified(dict(SL, orderId="12", isAlgo=True))
+
+    # 若 DELETE 超时未知（未确认），即便 GET 返 -2013 且 open_orders 为空也绝不放行
+    adapter._signed_request = Mock(side_effect=[
+        TimeoutError("delete timeout"),
+    ] + [BinanceAPIError(-2013, "Order does not exist", http_status=400)] * n_polls)
+    adapter.get_open_orders = Mock(return_value=[])
+    with pytest.raises(RuntimeError, match="撤单终态未知"):
+        adapter.cancel_verified(dict(SL, orderId="ALGO:12", isAlgo=True))
+    adapter.get_open_orders.assert_not_called()
+
+
+def test_watchdog_staggered_stopouts_do_not_false_pause_and_real_failures_still_pause(db, broker, monkeypatch):
+    """复现 2026-12-25 实盘场景：3 个 V6 仓位错峰正常止损防抖不误触发 /pause，真实持续失败 3 次仍准确 /pause。"""
+    now = [1_700_000_000.0]
+    monkeypatch.setattr(cr.time, "time", lambda: now[0])
+
+    for sym, qty, px in (("BTCUSDT", 0.024, 48312.0), ("ETHUSDT", 0.689, 1531.9), ("BNBUSDT", 3.16, 457.6)):
+        db.open_new_position(PositionRecord(
+            sym, sym, "V6", qty, px, px * 1.04, px * 1.04, px * 0.95, px,
+            f"ALGO:{sym}_SL", f"ALGO:{sym}_TP", "2026-12-24", direction=-1,
+        ))
+
+    eng = cr.CryptoBotEngine(
+        config("live"), "BTCUSDT", {"BTCUSDT": "比特币", "ETHUSDT": "以太坊", "BNBUSDT": "币安币"},
+        "live", db, broker, Mock(),
+    )
+    broker.get_open_orders = Mock(return_value=[])
+    broker.cancel_all_orders = Mock()
+    broker.get_contract_specs = Mock(return_value={
+        s: ContractSpec(s, "TRADING", "PERPETUAL", 0.001, 0.01, 0.01, 5)
+        for s in ("BTCUSDT", "ETHUSDT", "BNBUSDT")
+    })
+    eng._protect = Mock(return_value=False)
+    eng._query_recent_exit_fill = Mock(return_value={"avg_price": 50450.0, "fee_usdt": 1.0})
+
+    # Tick 1 (17:59): BTCUSDT 刚止损 -> 进入首轮防抖，不应算对账异常
+    broker.positions = {
+        "ETHUSDT": dict(qty=-0.689, entryPrice=1531.9),
+        "BNBUSDT": dict(qty=-3.16, entryPrice=457.6),
+    }
+    r1 = eng.run_watchdog()
+    assert r1["mismatches"] == [] and eng._recon_mismatch_streak == 0 and not db.is_paused()
+
+    # Tick 2 (18:14): BTCUSDT 核销归零；同时 ETHUSDT 刚止损进入首轮防抖
+    now[0] += 900.0
+    broker.positions = {"BNBUSDT": dict(qty=-3.16, entryPrice=457.6)}
+    r2 = eng.run_watchdog()
+    assert "BTCUSDT" in r2["closed"] and r2["mismatches"] == [] and eng._recon_mismatch_streak == 0 and not db.is_paused()
+
+    # Tick 3 (18:29): ETHUSDT 核销归零；同时 BNBUSDT 刚止损进入首轮防抖
+    now[0] += 900.0
+    broker.positions = {}
+    r3 = eng.run_watchdog()
+    assert "ETHUSDT" in r3["closed"] and r3["mismatches"] == [] and eng._recon_mismatch_streak == 0 and not db.is_paused()
+
+    # Tick 4 (18:44): BNBUSDT 核销归零，全过程 0 误暂停
+    now[0] += 900.0
+    r4 = eng.run_watchdog()
+    assert "BNBUSDT" in r4["closed"] and not db.get_open_positions() and not db.is_paused()
+
+    # 反向验证：真实持续清理失败（cancel_all_orders 一直抛错）满 3 次仍准确自动 /pause
+    db.open_new_position(PositionRecord(
+        "SOLUSDT", "SOL", "V6", 1.0, 100.0, 105.0, 105.0, 95.0, 100.0,
+        "ALGO:SOL_SL", "ALGO:SOL_TP", "2026-12-25", direction=-1,
+    ))
+    broker.cancel_all_orders = Mock(side_effect=RuntimeError("撤单持续失败"))
+    now[0] += 900.0
+    eng.run_watchdog()  # Tick 1: 正常首轮防抖
+    assert not db.is_paused() and eng._recon_mismatch_streak == 0
+    for expected_streak in (1, 2, 3):
+        now[0] += 900.0
+        eng.run_watchdog()
+        assert eng._recon_mismatch_streak == expected_streak
+        assert db.is_paused() is (expected_streak >= 3)
+
+
+def test_watchdog_prunes_stale_missing_pos_ticks_when_closed_externally(db, broker):
+    eng = engine(db, broker, "live")
+    eng._missing_pos_ticks[SYM] = 2
+    eng._missing_pos_first_ts[SYM] = 1.0
+    broker.positions = {}
+    broker.get_open_orders = Mock(return_value=[])
+    r = eng.run_watchdog()
+    assert SYM not in eng._missing_pos_ticks
+    assert r["mismatches"] == [] and not db.is_paused()
+

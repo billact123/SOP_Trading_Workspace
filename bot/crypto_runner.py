@@ -752,6 +752,11 @@ class CryptoBotEngine:
             # 1) 本地有仓但交易所已无仓（定期巡检保持 2-tick+60s 防抖；4H 扫描前置 fast_verify_fills=True 若查到实证平仓成交则 0 延迟立即核销）
             min_confirm_sec = float(self.settings.get("execution", {}).get("watchdog_missing_confirm_sec", 60.0))
             now_wall = time.time()
+            for stale_sym in list(self._missing_pos_ticks):
+                if stale_sym not in local_pos:
+                    self._missing_pos_ticks.pop(stale_sym, None)
+                    self._missing_pos_first_ts.pop(stale_sym, None)
+            debouncing_missing_syms: set = set()
             for sym, pos in local_pos.items():
                 if sym in ex_pos or sym in pending:
                     self._missing_pos_ticks.pop(sym, None)
@@ -781,6 +786,7 @@ class CryptoBotEngine:
                         if fast_verify_fills:
                             real_fill = self._query_recent_exit_fill(sym, since_ms, d_val, pos.qty)
                         if not (real_fill and float(real_fill.get("avg_price", 0.0)) > 0):
+                            debouncing_missing_syms.add(sym)
                             logger.warning(
                                 "加密看门狗发现 %s 交易所无仓 (ticks=%d, elapsed=%.1fs < %.0fs)，等待下轮确认",
                                 sym, ticks, elapsed_s, min_confirm_sec,
@@ -882,7 +888,11 @@ class CryptoBotEngine:
                 self.db.expire_stale_pending_signals(timeout_min)
 
             # 4.6 live 模式持仓对账一致性防呆：连续 3 次发现不一致自动 /pause 新开仓并保留止损守护
-            mismatch_syms = sorted(set(orphan_syms) | set(self._missing_pos_ticks) | set(qty_div_syms) | set(protection_errors) | pending)
+            # 刚触发原生止损/止盈且处于正常防抖等待窗口的过渡标的，不计入连续对账异常。
+            unresolved_missing_syms = set(self._missing_pos_ticks) - debouncing_missing_syms
+            mismatch_syms = sorted(
+                set(orphan_syms) | unresolved_missing_syms | set(qty_div_syms) | set(protection_errors) | pending
+            )
             if self.mode == "live":
                 if mismatch_syms:
                     self._recon_mismatch_streak += 1

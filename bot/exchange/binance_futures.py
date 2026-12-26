@@ -82,6 +82,7 @@ class BinanceFuturesAdapter(BrokerAdapter):
     BASE_URL = "https://fapi.binance.com"
     _ack_poll_delays = (0.0, 0.25, 0.5)
     _intent_poll_delays: Tuple[float, ...] = (0.25, 0.4, 0.6, 1.0)
+    _cancel_poll_delays: Tuple[float, ...] = (0.3, 0.6, 1.2, 2.0)
 
     def __init__(
         self,
@@ -1556,16 +1557,63 @@ class BinanceFuturesAdapter(BrokerAdapter):
         path = "/fapi/v1/algoOrder" if algo else "/fapi/v1/order"
         params = ({"algoId": str(order["orderId"]).removeprefix("ALGO:")} if algo else
                   {"symbol": order["symbol"], "orderId": order["orderId"]})
+        field = "algoStatus" if algo else "status"
+        id_key = "algoId" if algo else "orderId"
+        terminal = {"CANCELED", "CANCELLED", "EXPIRED", "FINISHED", "FILLED", "REJECTED", "EXPIRED_IN_MATCH"}
+
+        def _is_terminal(row: Any) -> bool:
+            return (
+                isinstance(row, dict)
+                and str(row.get(field) or "").upper() in terminal
+                and str(row.get(id_key, "")) == str(params[id_key])
+                and row.get("symbol", order["symbol"]) == order["symbol"]
+            )
+
+        delete_confirmed_or_absent = False
         try:
             result = self._signed_request("DELETE", path, params)
+            if (isinstance(result, dict) and str(result.get("code", "")) == "200"
+                    and (id_key not in result or str(result.get(id_key, "")) == str(params[id_key]))):
+                delete_confirmed_or_absent = True
+        except BinanceAPIError as exc:
+            result = None
+            if exc.code in (-2011, -2013):
+                delete_confirmed_or_absent = True
         except Exception:
             result = None
-        field = "algoStatus" if algo else "status"
-        terminal = {"CANCELED", "EXPIRED", "FINISHED", "FILLED", "REJECTED", "EXPIRED_IN_MATCH"}
-        if not isinstance(result, dict) or result.get(field) not in terminal:
-            result = self._signed_request("GET", path, params)
-        id_key = "algoId" if algo else "orderId"
-        if (not isinstance(result, dict) or result.get(field) not in terminal
-                or str(result.get(id_key, "")) != str(params[id_key])
-                or result.get("symbol", order["symbol"]) != order["symbol"]):
-            raise RuntimeError(f"撤单终态未知 {order['orderId']}")
+
+        if _is_terminal(result):
+            return
+
+        target_oid = self._format_algo_order_id(params["algoId"]) if algo else str(params["orderId"])
+        delays = self._cancel_poll_delays or (0.0,)
+        last_exc: Optional[Exception] = None
+        for wait in delays:
+            if wait > 0:
+                time.sleep(wait)
+            try:
+                result = self._signed_request("GET", path, params)
+                last_exc = None
+            except BinanceAPIError as exc:
+                result = None
+                last_exc = exc
+                # 币安规定无成交且创建时间 > 3 天的已撤/过期单会被归档清除，GET 会返 -2013；
+                # 仅在 DELETE 已明确确认成功/不存在且实时挂单列表中已无该单时放行。
+                if exc.code == -2013 and delete_confirmed_or_absent:
+                    try:
+                        open_orders = self.get_open_orders(order["symbol"])
+                        if not any(str(o.get("orderId", "")) in (target_oid, str(order["orderId"])) for o in open_orders):
+                            return
+                    except Exception as open_exc:
+                        last_exc = open_exc
+                continue
+            except Exception as exc:
+                result = None
+                last_exc = exc
+                continue
+            if _is_terminal(result):
+                return
+
+        if last_exc is not None and not isinstance(result, dict):
+            raise RuntimeError(f"撤单终态未知 {order['orderId']}: {last_exc}") from last_exc
+        raise RuntimeError(f"撤单终态未知 {order['orderId']}")
