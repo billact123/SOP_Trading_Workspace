@@ -11,7 +11,7 @@
       "rows": 41520,
       "sha256": "8f9eed32abe819745aeacd186cb54fc6ca49eea7c7f601df86f5265750b08d46",
       "source_4h": "v6_longterm/crypto_BNBUSDT_4h.csv",
-      "source_sha256": "51be7d2da2651a92cb7aeb039ff4e6dcb8f10ce660ca433b89d5072a500a58b9",
+      "source_sha256": "60f1bac9817c55fffbcb71f925055499df532f331a216dbadafb5066cd00d03a",
       "start_ms": 1609459200000,
       "symbol": "BNBUSDT",
       "windows": 865
@@ -27,7 +27,7 @@
       "rows": 39936,
       "sha256": "c0be4fc7a8082934c19b106086351e92f209d1bc09b3e12114c55ab91a0de89c",
       "source_4h": "v6_longterm/crypto_BTCUSDT_4h.csv",
-      "source_sha256": "69e181d02a8969a0c4be9ffdb4b576492f6ecf60dc23fa8e2c60b6e21e1b415a",
+      "source_sha256": "a7204348d5d46047e3fe6edb3581f4cefd8e20c921e65a87c33789e285bf0e75",
       "start_ms": 1609459200000,
       "symbol": "BTCUSDT",
       "windows": 832
@@ -43,7 +43,7 @@
       "rows": 40272,
       "sha256": "8a06b9e038ed1cb7b2cfda3159fab41e413ffbde35fb3b619f15cbdaf6a111b5",
       "source_4h": "v6_longterm/crypto_ETHUSDT_4h.csv",
-      "source_sha256": "cb4a265421cff3da07e68d09f2aa3110c6b87e855941c1c1ad9ed32f7d6aa536",
+      "source_sha256": "4fe7d2a5451e53a5777a696225257325b56049058ba9271db3ff3f20e8d86277",
       "start_ms": 1609459200000,
       "symbol": "ETHUSDT",
       "windows": 839
@@ -59,7 +59,7 @@
       "rows": 40608,
       "sha256": "2232694fa342e15e3b92479fbe031af358ae0cfaef7b7a94f0a445c4d18b1894",
       "source_4h": "v6_longterm/crypto_LINKUSDT_4h.csv",
-      "source_sha256": "86d17a9419df53589eefbe44995d8ce4e7e648e0f38cb62f7483a2684ce459b0",
+      "source_sha256": "15556642de8c0412327c43038df8a700f79d668657638ad1bc0977a30774e421",
       "start_ms": 1609459200000,
       "symbol": "LINKUSDT",
       "windows": 846
@@ -75,7 +75,7 @@
       "rows": 37152,
       "sha256": "ce561407e5754d6018d8475e3f9351bf29c847ce4a73820316400c986dd5a584",
       "source_4h": "v6_longterm/crypto_SOLUSDT_4h.csv",
-      "source_sha256": "628e08ab4a9658a3b9c8e8e444d54295b6f0631f1df0397ce41ee107832dc8ab",
+      "source_sha256": "312914e7c8075e447a881b55d553c3c433b6c28cb4b8ac233fa41f51efff9bc5",
       "start_ms": 1609459200000,
       "symbol": "SOLUSDT",
       "windows": 774
@@ -91,7 +91,7 @@
       "rows": 24912,
       "sha256": "198c28b37edb1a665edbeb9f135989e6818aa695604b59c539d0539619e82485",
       "source_4h": "v6_longterm/crypto_SUIUSDT_4h.csv",
-      "source_sha256": "479e0c305b2e61605233769076f2cd87884a708b11a59f2742b2071c1583f239",
+      "source_sha256": "cd75d531755ad1757f3b4735fad5c685c1d0a6b7f449338206ed164de9ea253b",
       "start_ms": 1609459200000,
       "symbol": "SUIUSDT",
       "windows": 519
@@ -107,7 +107,7 @@
       "rows": 16992,
       "sha256": "a071f47d31522cdd80f87a9d57137e0092f69210050db25b6eb7c50af0affa28",
       "source_4h": "crypto_v8_audit/oos18_ADAUSDT_4h.csv",
-      "source_sha256": "5566f6dda9fb144d7ba8e98df4c41bde6b7d1aaf9cd1a9a3152cca4176e0f3c4",
+      "source_sha256": "c57bb62bb9871621d962a373fb61a3aa28861305250370ce22929d762fb83f9f",
       "start_ms": 1514764800000,
       "symbol": "ADAUSDT",
       "windows": 354
@@ -123,7 +123,7 @@
       "rows": 15924,
       "sha256": "826552bb4d505254a32c2123705fb78412f19815f29a6776855b070dac1a5b55",
       "source_4h": "crypto_v8_audit/oos18_BNBUSDT_4h.csv",
-      "source_sha256": "f1d991a18c1628ae19cc68d8dda791c1b4353aad547b0a51fcf20258a9948176",
+      "source_sha256": "fdeed5b45f17d6a18761bd9190181cd3d4985bcdcab8bd3c40461bd244436792",
       "start_ms": 1514764800000,
       "symbol": "BNBUSDT",
       "windows": 332
@@ -139,7 +139,7 @@
       "rows": 16644,
       "sha256": "f96ed5489d8931d063c31b73776146aff7254699c7196d93747b1c0f831e8cb7",
       "source_4h": "crypto_v8_audit/oos18_BTCUSDT_4h.csv",
-      "source_sha256": "24899db15fe4da16dc5370c796e20de9fa29547becf84b3f5b318813e391f483",
+      "source_sha256": "d2a7f7a135db8e8eca799dda939db1ba8d5cd74e58af065cc8b5e545ea0bf9d9",
       "start_ms": 1514764800000,
       "symbol": "BTCUSDT",
       "windows": 347
@@ -155,7 +155,7 @@
       "rows": 17328,
       "sha256": "6674507e609b155f046374991abf570e93297fa76148b662a68cc0d1403cafa3",
       "source_4h": "crypto_v8_audit/oos18_ETHUSDT_4h.csv",
-      "source_sha256": "7db78ca2d71dc987472c1b055297f58580e2f34023ec67df72663eafd3273e92",
+      "source_sha256": "a994b6501751ca2492dc92608714f7a93d25f611c069aaa69bb89454da2fed85",
       "start_ms": 1514764800000,
       "symbol": "ETHUSDT",
       "windows": 361
@@ -171,7 +171,7 @@
       "rows": 11808,
       "sha256": "1330ef3c2921ffcdd57d0ce18a3e956e87c36d6dfae8e6804c18c560cd37abcf",
       "source_4h": "crypto_v8_audit/oos18_LINKUSDT_4h.csv",
-      "source_sha256": "1b619d042336905ea2101d800d79be5a1f71717ef31c653e4d3e2af4082213f7",
+      "source_sha256": "867d1a9d46fb80103d4a54db22223956d52d7956bdced3ca69a0b6a7d69ffecc",
       "start_ms": 1514764800000,
       "symbol": "LINKUSDT",
       "windows": 246
@@ -187,7 +187,7 @@
       "rows": 16608,
       "sha256": "16873efbfcee4b31a5dc3a526469158e85887d8460ce66903a971e2ffbfb24d6",
       "source_4h": "crypto_v8_audit/oos18_XRPUSDT_4h.csv",
-      "source_sha256": "aa8b7de1ef214ae075b0890ffca44578d4e4e590641dba4760fffdc0d19d7139",
+      "source_sha256": "cf82cf6145524faa25e61e82b0fad6d1c2a317be3d8b24a6711650c80e258976",
       "start_ms": 1514764800000,
       "symbol": "XRPUSDT",
       "windows": 346

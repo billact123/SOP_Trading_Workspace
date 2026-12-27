@@ -3,7 +3,9 @@ import csv
 import hashlib
 import json
 import math
+import subprocess
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest
@@ -225,6 +227,46 @@ def test_mock_fetch_retry_quarantine_and_offline_verify(frozen):
     assert anomaly["anomaly_quarantined"] and anomaly["fields"]["high"]["aggregate_5m"] == 110.5
     assert anomaly["bar_4h_ms"] == f.POOLS[0].start
     assert file.read_bytes().splitlines()[1].split(b",")[7] == b"0.25"
+
+
+@pytest.mark.parametrize("autocrlf", ["true", "false"])
+def test_git_checkout_offline_verify(frozen, tmp_path, monkeypatch, autocrlf):
+    """实际执行 Git 检出过滤，既有行情允许 CRLF，三类冻结产物必须保持 LF。"""
+    csv_file, manifest, source = frozen
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    def git(*args):
+        return subprocess.check_output(["git", "-c", f"core.autocrlf={autocrlf}", *args], cwd=repo)
+
+    git("init", "-q")
+    root = Path(__file__).resolve().parents[1]
+    (repo / ".gitattributes").write_bytes((root / ".gitattributes").read_bytes())
+    data = Path("backtest/data")
+    out = data / "crypto_sfp_5m_windows"
+    (repo / out).mkdir(parents=True)
+    original = source.read_bytes().replace(b"\r\n", b"\n")
+    (repo / data / source.name).write_bytes(original)
+    artifacts = {out / csv_file.name: csv_file.read_bytes(), out / manifest.name: manifest.read_bytes(),
+                 Path("backtest") / cert.RESULT.name: b"{}\n"}
+    for path, raw in artifacts.items():
+        (repo / path).write_bytes(raw)
+        attrs = git("check-attr", "text", "eol", "--", path.as_posix()).splitlines()
+        assert attrs[0].endswith(b": text: set") and attrs[1].endswith(b": eol: lf")
+    git("add", ".")
+    git("checkout-index", "--all", "--prefix=checkout/")
+    checkout = repo / "checkout"
+    for path, raw in artifacts.items():
+        assert (checkout / path).read_bytes() == raw
+    checked = checkout / data / source.name
+    assert checked.read_bytes() == (original.replace(b"\n", b"\r\n") if autocrlf == "true" else original)
+    monkeypatch.setattr(f, "DATA", checkout / data)
+    monkeypatch.setattr(f, "OUT_DIR", checkout / out)
+    assert f.main(["--verify"]) == 0
+    # 修改候选区间之外的内容，仍须由原始文件指纹拦截。
+    checked.write_bytes(checked.read_bytes() + b"\n")
+    with pytest.raises(ValueError, match="manifest.json"):
+        f.verify(f.DATA, f.OUT_DIR)
 
 
 @pytest.mark.parametrize("market, limit", [("CORE6", 1), ("OOS6", 6)])
@@ -935,7 +977,7 @@ def test_cert_verify_rejects_rehashed_tampering(tmp_path, monkeypatch, field):
 
     monkeypatch.setattr(cert, "document", replay)
     path = tmp_path / "evidence.json"
-    path.write_text(cert.canonical(original), encoding="utf-8")
+    path.write_bytes((cert.canonical(original) + "\n").encode("utf-8"))
     assert cert.verify(path) == original
     saved = json.loads(path.read_text(encoding="utf-8"))
     if field == "verdicts":
@@ -943,7 +985,7 @@ def test_cert_verify_rejects_rehashed_tampering(tmp_path, monkeypatch, field):
     else:
         saved["inputs"][field].clear()
         saved["inputs_sha256"] = cert.digest(saved["inputs"])
-    path.write_text(cert.canonical(saved), encoding="utf-8")
+    path.write_bytes((cert.canonical(saved) + "\n").encode("utf-8"))
     with pytest.raises(ValueError, match="全量重放"):
         cert.verify(path)
     assert len(calls) == 2
@@ -957,6 +999,27 @@ def test_cert_verify_rejects_rehashed_tampering(tmp_path, monkeypatch, field):
 def test_cert_verify_rejects_invalid_evidence(tmp_path, monkeypatch, payload):
     monkeypatch.setattr(cert, "document", lambda: pytest.fail("非法证据应在重放前拒绝"))
     path = tmp_path / "evidence.json"
-    path.write_text(payload, encoding="utf-8")
+    path.write_bytes((payload + "\n").encode("utf-8"))
     with pytest.raises(ValueError):
+        cert.verify(path)
+
+
+def test_cert_git_input_fingerprints(monkeypatch):
+    paths = cert.p.prior.us_files() + cert.p.prior.crypto_files()
+    originals = {path: path.read_bytes().replace(b"\r\n", b"\n") for path in paths}
+    expected = {path.relative_to(cert.cr.ROOT_DIR).as_posix(): hashlib.sha256(raw).hexdigest()
+                for path, raw in originals.items()}
+    assert len(expected) == 125
+    for eol in (b"\n", b"\r\n"):
+        monkeypatch.setattr(Path, "read_bytes", lambda path: originals[path].replace(b"\n", eol))
+        assert cert.input_fingerprints() == expected
+    originals[paths[-1]] += b" "
+    assert cert.input_fingerprints() != expected
+
+
+@pytest.mark.parametrize("raw", [b"{}\r\n", b"\xef\xbb\xbf{}\n", b"{}"])
+def test_cert_requires_utf8_lf(tmp_path, raw):
+    path = tmp_path / cert.RESULT.name
+    path.write_bytes(raw)
+    with pytest.raises(ValueError, match="UTF-8"):
         cert.verify(path)

@@ -55,6 +55,11 @@ def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def source_sha256(path: Path) -> str:
+    """仅既有原始输入允许 Git 检出换行差异。冻结产物仍按完整字节校验。"""
+    return _sha(path.read_bytes().replace(b"\r\n", b"\n"))
+
+
 def _json(obj) -> bytes:
     return (json.dumps(obj, ensure_ascii=False, sort_keys=True, allow_nan=False, indent=2)
             + "\n").encode("utf-8")
@@ -105,7 +110,7 @@ def extract_candidate_windows(data_dir: Path) -> list[Source]:
             if not events:
                 raise ValueError(f"{path.name} 无候选")
             refs = {b.open_ms: b for b in bars if b.open_ms in events}
-            sources.append(Source(pool, sym, _sha(path.read_bytes()), refs, events))
+            sources.append(Source(pool, sym, source_sha256(path), refs, events))
     return sources
 
 

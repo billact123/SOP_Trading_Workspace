@@ -245,15 +245,21 @@ def configuration():
     return config
 
 
+def input_fingerprints():
+    paths = p.prior.us_files() + p.prior.crypto_files()
+    return {path.relative_to(cr.ROOT_DIR).as_posix(): rt.data.source_sha256(path) for path in paths}
+
+
 def document():
     config = configuration()
     manifest = rt.data.verify()
     require(len(manifest["files"]) == 12 and manifest["windows"] == 6661 and manifest["rows"] == 319704
             and manifest["windows"] + len(manifest["short_bar_quarantined"]) == 6667, "冻结规模不符")
+    fingerprints = input_fingerprints()
     study = p.Study()
-    require(len(study.hashes) == 125, "原始指纹数量不符")
+    require(len(fingerprints) == 125 and fingerprints.keys() == study.hashes.keys(), "原始指纹集合不符")
     frozen = {k: prepare_market(study.bundle, k, manifest) for k in CR}
-    inputs = dict(config=config, config_sha256=digest(config), fingerprints=study.hashes, manifest=manifest,
+    inputs = dict(config=config, config_sha256=digest(config), fingerprints=fingerprints, manifest=manifest,
                   volume={k: {str(n): volume_stats(v) for n, v in frozen[k][1].items()} for k in CR},
                   baselines={}, trials={}, attribution={}, truncations={})
     print("冻结候选 6667 窗，量能分布核对完成", flush=True)
@@ -305,15 +311,17 @@ def document():
         inputs["truncations"][cut] = us_cut(study.data, cut)
         print("物理截断", cut, "误差 0.0", flush=True)
     verdict = decision(inputs["trials"][e.BASE_A1.code])
-    current = p.prior.fingerprints(p.prior.us_files() + p.prior.crypto_files())
-    require(current == study.hashes and digest(configuration()) == inputs["config_sha256"]
+    require(input_fingerprints() == fingerprints and digest(configuration()) == inputs["config_sha256"]
             and rt.data.verify() == manifest, "回放期间输入或配置发生变化")
     return dict(schema_version=SCHEMA, inputs=inputs, inputs_sha256=digest(inputs),
                 verdicts={rt.ROUTE: verdict})
 
 
 def verify(path=RESULT):
-    saved = h.strict_json(Path(path).read_text(encoding="utf-8"))
+    raw = Path(path).read_bytes()
+    require(b"\r" not in raw and raw.endswith(b"\n") and not raw.startswith(b"\xef\xbb\xbf"),
+            "认证文件必须使用 UTF-8 无 BOM 和 LF")
+    saved = h.strict_json(raw.decode("utf-8"))
     require(saved.get("schema_version") == SCHEMA and "inputs" in saved, "认证版本或证据错误")
     require(saved.get("inputs_sha256") == digest(saved["inputs"]), "输入摘要不符")
     rebuilt = document()

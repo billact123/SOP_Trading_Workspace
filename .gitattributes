@@ -1,1 +1,4 @@
 backtest/data/defensive_metals_27y/*.csv text eol=lf
+backtest/data/crypto_sfp_5m_windows/*.csv text eol=lf
+backtest/data/crypto_sfp_5m_windows/manifest.json text eol=lf
+backtest/results_rt19_sfp_complement_cert.json text eol=lf
