@@ -1,0 +1,418 @@
+{
+  "files": {
+    "CORE6_BNBUSDT_5m.csv": {
+      "anomaly_count": 0,
+      "candidate_sha256": "f5c95c8589844227ecd7548345927a558e1d679cd7e36ada96d035cc7b072ced",
+      "end_ms_exclusive": 1796342400000,
+      "endpoint": "https://fapi.binance.com/fapi/v1/klines",
+      "first_ms": 1609992000000,
+      "last_ms": 1796112000000,
+      "market": "CORE6",
+      "rows": 41520,
+      "sha256": "8f9eed32abe819745aeacd186cb54fc6ca49eea7c7f601df86f5265750b08d46",
+      "source_4h": "v6_longterm/crypto_BNBUSDT_4h.csv",
+      "source_sha256": "51be7d2da2651a92cb7aeb039ff4e6dcb8f10ce660ca433b89d5072a500a58b9",
+      "start_ms": 1609459200000,
+      "symbol": "BNBUSDT",
+      "windows": 865
+    },
+    "CORE6_BTCUSDT_5m.csv": {
+      "anomaly_count": 1,
+      "candidate_sha256": "a863c220847818be07020c796ff0c21abaedd7f449f1f65be60539846fe4d448",
+      "end_ms_exclusive": 1796342400000,
+      "endpoint": "https://fapi.binance.com/fapi/v1/klines",
+      "first_ms": 1609747200000,
+      "last_ms": 1795939200000,
+      "market": "CORE6",
+      "rows": 39936,
+      "sha256": "c0be4fc7a8082934c19b106086351e92f209d1bc09b3e12114c55ab91a0de89c",
+      "source_4h": "v6_longterm/crypto_BTCUSDT_4h.csv",
+      "source_sha256": "69e181d02a8969a0c4be9ffdb4b576492f6ecf60dc23fa8e2c60b6e21e1b415a",
+      "start_ms": 1609459200000,
+      "symbol": "BTCUSDT",
+      "windows": 832
+    },
+    "CORE6_ETHUSDT_5m.csv": {
+      "anomaly_count": 1,
+      "candidate_sha256": "aec12c1715e450e01156d42c6d0e4c9a4886643071a2f8aa0383c32ed51d7d37",
+      "end_ms_exclusive": 1796342400000,
+      "endpoint": "https://fapi.binance.com/fapi/v1/klines",
+      "first_ms": 1609905600000,
+      "last_ms": 1795939200000,
+      "market": "CORE6",
+      "rows": 40272,
+      "sha256": "8a06b9e038ed1cb7b2cfda3159fab41e413ffbde35fb3b619f15cbdaf6a111b5",
+      "source_4h": "v6_longterm/crypto_ETHUSDT_4h.csv",
+      "source_sha256": "cb4a265421cff3da07e68d09f2aa3110c6b87e855941c1c1ad9ed32f7d6aa536",
+      "start_ms": 1609459200000,
+      "symbol": "ETHUSDT",
+      "windows": 839
+    },
+    "CORE6_LINKUSDT_5m.csv": {
+      "anomaly_count": 0,
+      "candidate_sha256": "abb6a62d7ad1c21d7bb3a061e15920fd1b77fdfaa522af23a824ea9694b6694c",
+      "end_ms_exclusive": 1796342400000,
+      "endpoint": "https://fapi.binance.com/fapi/v1/klines",
+      "first_ms": 1610323200000,
+      "last_ms": 1795982400000,
+      "market": "CORE6",
+      "rows": 40608,
+      "sha256": "2232694fa342e15e3b92479fbe031af358ae0cfaef7b7a94f0a445c4d18b1894",
+      "source_4h": "v6_longterm/crypto_LINKUSDT_4h.csv",
+      "source_sha256": "86d17a9419df53589eefbe44995d8ce4e7e648e0f38cb62f7483a2684ce459b0",
+      "start_ms": 1609459200000,
+      "symbol": "LINKUSDT",
+      "windows": 846
+    },
+    "CORE6_SOLUSDT_5m.csv": {
+      "anomaly_count": 1,
+      "candidate_sha256": "ded03f4087df910522894676db98479052b4b8e6391f07e21fdb623fc125520e",
+      "end_ms_exclusive": 1796342400000,
+      "endpoint": "https://fapi.binance.com/fapi/v1/klines",
+      "first_ms": 1610020800000,
+      "last_ms": 1795939200000,
+      "market": "CORE6",
+      "rows": 37152,
+      "sha256": "ce561407e5754d6018d8475e3f9351bf29c847ce4a73820316400c986dd5a584",
+      "source_4h": "v6_longterm/crypto_SOLUSDT_4h.csv",
+      "source_sha256": "628e08ab4a9658a3b9c8e8e444d54295b6f0631f1df0397ce41ee107832dc8ab",
+      "start_ms": 1609459200000,
+      "symbol": "SOLUSDT",
+      "windows": 774
+    },
+    "CORE6_SUIUSDT_5m.csv": {
+      "anomaly_count": 0,
+      "candidate_sha256": "e4f49b68c9c413710ce07f936c10bce40a06134c00be929e2e47741d80bd1965",
+      "end_ms_exclusive": 1796342400000,
+      "endpoint": "https://fapi.binance.com/fapi/v1/klines",
+      "first_ms": 1683806400000,
+      "last_ms": 1795896000000,
+      "market": "CORE6",
+      "rows": 24912,
+      "sha256": "198c28b37edb1a665edbeb9f135989e6818aa695604b59c539d0539619e82485",
+      "source_4h": "v6_longterm/crypto_SUIUSDT_4h.csv",
+      "source_sha256": "479e0c305b2e61605233769076f2cd87884a708b11a59f2742b2071c1583f239",
+      "start_ms": 1609459200000,
+      "symbol": "SUIUSDT",
+      "windows": 519
+    },
+    "OOS6_ADAUSDT_5m.csv": {
+      "anomaly_count": 0,
+      "candidate_sha256": "ec20af06c47ecf638a9b4b7a3e1e21487bff8f166e5c70360ae561957f272862",
+      "end_ms_exclusive": 1609459200000,
+      "endpoint": "https://api.binance.com/api/v3/klines",
+      "first_ms": 1524628800000,
+      "last_ms": 1609416000000,
+      "market": "OOS6",
+      "rows": 16992,
+      "sha256": "a071f47d31522cdd80f87a9d57137e0092f69210050db25b6eb7c50af0affa28",
+      "source_4h": "crypto_v8_audit/oos18_ADAUSDT_4h.csv",
+      "source_sha256": "5566f6dda9fb144d7ba8e98df4c41bde6b7d1aaf9cd1a9a3152cca4176e0f3c4",
+      "start_ms": 1514764800000,
+      "symbol": "ADAUSDT",
+      "windows": 354
+    },
+    "OOS6_BNBUSDT_5m.csv": {
+      "anomaly_count": 0,
+      "candidate_sha256": "a1c753b0dbe1c868245e4c6a1b1f1c1fafbc79358208dfa2b48008cdb5fc8cf4",
+      "end_ms_exclusive": 1609459200000,
+      "endpoint": "https://api.binance.com/api/v3/klines",
+      "first_ms": 1515643200000,
+      "last_ms": 1609416000000,
+      "market": "OOS6",
+      "rows": 15924,
+      "sha256": "826552bb4d505254a32c2123705fb78412f19815f29a6776855b070dac1a5b55",
+      "source_4h": "crypto_v8_audit/oos18_BNBUSDT_4h.csv",
+      "source_sha256": "f1d991a18c1628ae19cc68d8dda791c1b4353aad547b0a51fcf20258a9948176",
+      "start_ms": 1514764800000,
+      "symbol": "BNBUSDT",
+      "windows": 332
+    },
+    "OOS6_BTCUSDT_5m.csv": {
+      "anomaly_count": 0,
+      "candidate_sha256": "898f90564fc7595c540ecbc6c58d612853955e6ea8fd75f89fb2a1e96f1a4ba6",
+      "end_ms_exclusive": 1609459200000,
+      "endpoint": "https://api.binance.com/api/v3/klines",
+      "first_ms": 1514908800000,
+      "last_ms": 1609300800000,
+      "market": "OOS6",
+      "rows": 16644,
+      "sha256": "f96ed5489d8931d063c31b73776146aff7254699c7196d93747b1c0f831e8cb7",
+      "source_4h": "crypto_v8_audit/oos18_BTCUSDT_4h.csv",
+      "source_sha256": "24899db15fe4da16dc5370c796e20de9fa29547becf84b3f5b318813e391f483",
+      "start_ms": 1514764800000,
+      "symbol": "BTCUSDT",
+      "windows": 347
+    },
+    "OOS6_ETHUSDT_5m.csv": {
+      "anomaly_count": 0,
+      "candidate_sha256": "b1eff1828daec27afc13bd91615fe8365c91c0a410cd0d822405008b2ffabe16",
+      "end_ms_exclusive": 1609459200000,
+      "endpoint": "https://api.binance.com/api/v3/klines",
+      "first_ms": 1514779200000,
+      "last_ms": 1608753600000,
+      "market": "OOS6",
+      "rows": 17328,
+      "sha256": "6674507e609b155f046374991abf570e93297fa76148b662a68cc0d1403cafa3",
+      "source_4h": "crypto_v8_audit/oos18_ETHUSDT_4h.csv",
+      "source_sha256": "7db78ca2d71dc987472c1b055297f58580e2f34023ec67df72663eafd3273e92",
+      "start_ms": 1514764800000,
+      "symbol": "ETHUSDT",
+      "windows": 361
+    },
+    "OOS6_LINKUSDT_5m.csv": {
+      "anomaly_count": 5,
+      "candidate_sha256": "b37fe79fe904fd3691c8022c06254e6725bcd5f6244d70be77d83a59cfe00945",
+      "end_ms_exclusive": 1609459200000,
+      "endpoint": "https://api.binance.com/api/v3/klines",
+      "first_ms": 1547784000000,
+      "last_ms": 1608753600000,
+      "market": "OOS6",
+      "rows": 11808,
+      "sha256": "1330ef3c2921ffcdd57d0ce18a3e956e87c36d6dfae8e6804c18c560cd37abcf",
+      "source_4h": "crypto_v8_audit/oos18_LINKUSDT_4h.csv",
+      "source_sha256": "1b619d042336905ea2101d800d79be5a1f71717ef31c653e4d3e2af4082213f7",
+      "start_ms": 1514764800000,
+      "symbol": "LINKUSDT",
+      "windows": 246
+    },
+    "OOS6_XRPUSDT_5m.csv": {
+      "anomaly_count": 0,
+      "candidate_sha256": "5e0b3b41ed3ae3fd30ca98607560bc490586db3217408ab24608371d4c5a646a",
+      "end_ms_exclusive": 1609459200000,
+      "endpoint": "https://api.binance.com/api/v3/klines",
+      "first_ms": 1526414400000,
+      "last_ms": 1609257600000,
+      "market": "OOS6",
+      "rows": 16608,
+      "sha256": "16873efbfcee4b31a5dc3a526469158e85887d8460ce66903a971e2ffbfb24d6",
+      "source_4h": "crypto_v8_audit/oos18_XRPUSDT_4h.csv",
+      "source_sha256": "aa8b7de1ef214ae075b0890ffca44578d4e4e590641dba4760fffdc0d19d7139",
+      "start_ms": 1514764800000,
+      "symbol": "XRPUSDT",
+      "windows": 346
+    }
+  },
+  "partial_5m_quarantined": [
+    {
+      "bar_4h_ms": 1542182400000,
+      "first_5m_ms": 1542186000000,
+      "last_5m_ms": 1542196500000,
+      "market": "OOS6",
+      "reason": "exchange_maintenance_partial_5m_bar",
+      "returned_rows": 36,
+      "symbol": "BTCUSDT"
+    },
+    {
+      "bar_4h_ms": 1542182400000,
+      "first_5m_ms": 1542186000000,
+      "last_5m_ms": 1542196500000,
+      "market": "OOS6",
+      "reason": "exchange_maintenance_partial_5m_bar",
+      "returned_rows": 36,
+      "symbol": "BNBUSDT"
+    }
+  ],
+  "pivot_lengths": [
+    4,
+    5,
+    6
+  ],
+  "reconcile_anomalies": [
+    {
+      "anomaly_quarantined": true,
+      "bar_4h_ms": 1730145600000,
+      "fields": {
+        "low": {
+          "abs_diff": 91.3,
+          "aggregate_5m": 69389.0,
+          "ref_4h": 69480.3,
+          "rel_diff": 0.0013140415340751263
+        },
+        "open": {
+          "abs_diff": 44.2,
+          "aggregate_5m": 69605.8,
+          "ref_4h": 69650.0,
+          "rel_diff": 0.0006346015793251975
+        },
+        "volume": {
+          "abs_diff": 7296.901,
+          "aggregate_5m": 38839.086,
+          "ref_4h": 31542.185,
+          "rel_diff": 0.23133784168725152
+        }
+      },
+      "market": "CORE6",
+      "symbol": "BTCUSDT"
+    },
+    {
+      "anomaly_quarantined": true,
+      "bar_4h_ms": 1613980800000,
+      "fields": {
+        "volume": {
+          "abs_diff": 5.902,
+          "aggregate_5m": 799141.161,
+          "ref_4h": 799135.259,
+          "rel_diff": 7.3854831626194085e-06
+        }
+      },
+      "market": "CORE6",
+      "symbol": "ETHUSDT"
+    },
+    {
+      "anomaly_quarantined": true,
+      "bar_4h_ms": 1730145600000,
+      "fields": {
+        "low": {
+          "abs_diff": 0.59,
+          "aggregate_5m": 175.63,
+          "ref_4h": 176.22,
+          "rel_diff": 0.003348087617750539
+        },
+        "open": {
+          "abs_diff": 0.21,
+          "aggregate_5m": 176.35,
+          "ref_4h": 176.56,
+          "rel_diff": 0.0011893973719981875
+        },
+        "volume": {
+          "abs_diff": 374659.0,
+          "aggregate_5m": 3068935.0,
+          "ref_4h": 2694276.0,
+          "rel_diff": 0.1390573942684417
+        }
+      },
+      "market": "CORE6",
+      "symbol": "SOLUSDT"
+    },
+    {
+      "anomaly_quarantined": true,
+      "bar_4h_ms": 1547985600000,
+      "fields": {
+        "open": {
+          "abs_diff": 0.0061,
+          "aggregate_5m": 0.4712,
+          "ref_4h": 0.4773,
+          "rel_diff": 0.012780222082547664
+        }
+      },
+      "market": "OOS6",
+      "symbol": "LINKUSDT"
+    },
+    {
+      "anomaly_quarantined": true,
+      "bar_4h_ms": 1550419200000,
+      "fields": {
+        "open": {
+          "abs_diff": 0.0007,
+          "aggregate_5m": 0.4401,
+          "ref_4h": 0.4394,
+          "rel_diff": 0.0015930814747382794
+        }
+      },
+      "market": "OOS6",
+      "symbol": "LINKUSDT"
+    },
+    {
+      "anomaly_quarantined": true,
+      "bar_4h_ms": 1551297600000,
+      "fields": {
+        "open": {
+          "abs_diff": 0.0002,
+          "aggregate_5m": 0.4326,
+          "ref_4h": 0.4328,
+          "rel_diff": 0.0004621072088724584
+        }
+      },
+      "market": "OOS6",
+      "symbol": "LINKUSDT"
+    },
+    {
+      "anomaly_quarantined": true,
+      "bar_4h_ms": 1551787200000,
+      "fields": {
+        "open": {
+          "abs_diff": 0.0005,
+          "aggregate_5m": 0.4164,
+          "ref_4h": 0.4159,
+          "rel_diff": 0.0012022120702091848
+        }
+      },
+      "market": "OOS6",
+      "symbol": "LINKUSDT"
+    },
+    {
+      "anomaly_quarantined": true,
+      "bar_4h_ms": 1553169600000,
+      "fields": {
+        "open": {
+          "abs_diff": 0.0011,
+          "aggregate_5m": 0.4786,
+          "ref_4h": 0.4797,
+          "rel_diff": 0.002293099854075464
+        }
+      },
+      "market": "OOS6",
+      "symbol": "LINKUSDT"
+    }
+  ],
+  "rows": 319704,
+  "schema": "rt19_sfp_5m_windows_v1",
+  "short_bar_quarantined": [
+    {
+      "bar_4h_ms": 1542153600000,
+      "close_time": 1542160799999,
+      "market": "OOS6",
+      "open_time": 1542153600000,
+      "reason": "exchange_maintenance_short_4h_bar",
+      "span_ms": 7200000,
+      "symbol": "ETHUSDT"
+    },
+    {
+      "bar_4h_ms": 1530662400000,
+      "close_time": 1530663746472,
+      "market": "OOS6",
+      "open_time": 1530662400000,
+      "reason": "exchange_maintenance_short_4h_bar",
+      "span_ms": 1346473,
+      "symbol": "BNBUSDT"
+    },
+    {
+      "bar_4h_ms": 1557878400000,
+      "close_time": 1557889199999,
+      "market": "OOS6",
+      "open_time": 1557878400000,
+      "reason": "exchange_maintenance_short_4h_bar",
+      "span_ms": 10800000,
+      "symbol": "BNBUSDT"
+    },
+    {
+      "bar_4h_ms": 1557878400000,
+      "close_time": 1557889199999,
+      "market": "OOS6",
+      "open_time": 1557878400000,
+      "reason": "exchange_maintenance_short_4h_bar",
+      "span_ms": 10800000,
+      "symbol": "ADAUSDT"
+    },
+    {
+      "bar_4h_ms": 1608552000000,
+      "close_time": 1608558441633,
+      "market": "OOS6",
+      "open_time": 1608552000000,
+      "reason": "exchange_maintenance_short_4h_bar",
+      "span_ms": 6441634,
+      "symbol": "ADAUSDT"
+    },
+    {
+      "bar_4h_ms": 1557878400000,
+      "close_time": 1557889199999,
+      "market": "OOS6",
+      "open_time": 1557878400000,
+      "reason": "exchange_maintenance_short_4h_bar",
+      "span_ms": 10800000,
+      "symbol": "XRPUSDT"
+    }
+  ],
+  "windows": 6661
+}
