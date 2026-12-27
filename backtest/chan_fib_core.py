@@ -320,13 +320,13 @@ class ChanFibEngine:
         return None
 
     def interval_valid(self, start_f: Fractal, end_f: Fractal, direction: int) -> bool:
+        """v2.1 反向成笔只看合并柱间距、分型和价差方向。"""
         if end_f.m_idx - start_f.m_idx < self.min_bi_delta:
             return False
-        low, high = (start_f, end_f) if direction == UP else (end_f, start_f)
-        if low.kind != "BOTTOM" or high.kind != "TOP" or high.price <= low.price:
-            return False
-        return all(self._merged[j].low >= low.price and self._merged[j].high <= high.price
-                   for j in range(start_f.m_idx + 1, end_f.m_idx))
+        if direction == UP:
+            return start_f.kind == "BOTTOM" and end_f.kind == "TOP" and end_f.price > start_f.price
+        return (direction == DOWN and start_f.kind == "TOP" and end_f.kind == "BOTTOM"
+                and end_f.price < start_f.price)
 
     def _advance_bi(self, f: Fractal) -> Stroke | None:
         active = self._active
@@ -338,7 +338,8 @@ class ChanFibEngine:
             if _more_extreme(f, end):
                 if active is None:
                     self._anchor = f
-                elif self.interval_valid(active.start, f, active.direction):
+                else:
+                    # 短间距反向尖刺不阻断同向延伸，保留已发布的旧在途笔。
                     self._active = ActiveBi(active.start, f, active.direction, f.confirm_idx)
             return None
 

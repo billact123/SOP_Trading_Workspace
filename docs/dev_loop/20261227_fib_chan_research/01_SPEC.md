@@ -55,21 +55,20 @@
   - `BOTTOM`：`M[k-1].low < M[k-2].low and M[k-1].low < M[k].low and M[k-1].high < M[k-2].high and M[k-1].high < M[k].high` → 发射不可变 `Fractal(kind="BOTTOM", price=M[k-1].low, extreme_idx=M[k-1].low_idx, m_idx=k-1, confirm_idx=bar.idx)`。
 - 一经发射永不删改；分型生效时刻严格为 `confirm_idx = bar.idx`。
 
-### 2.4 步骤 3：严格因果笔（唯一状态转移表）
-- 定义区间合法性检查 `interval_valid(start_f, end_f, direction)`，**明确在合并柱序列 `M` 上检查**严格开区间 `j ∈ (start_f.m_idx, end_f.m_idx)`：
-  - 间距满足 `end_f.m_idx - start_f.m_idx >= min_bi_delta`（新笔 `3`，老笔 `4`）；
-  - `UP`（`BOTTOM → TOP`）：`end_f.price > start_f.price` 且对所有 `j` 有 `M[j].high <= end_f.price` 且 `M[j].low >= start_f.price`；
-  - `DOWN`（`TOP → BOTTOM`）：`end_f.price < start_f.price` 且对所有 `j` 有 `M[j].low >= end_f.price` 且 `M[j].high <= start_f.price`。
-- **完整状态转移表**：
+### 2.4 步骤 3：严格因果笔（无死锁唯一状态转移表，v2.1 修订闭合老法师 R1 `P1-01`）
+- **数学依据（合并柱严格非包含定理 + 无死锁证明）**：包含处理后的相邻合并柱必严格同升或严格同降。因此，只要对同向更极端分型执行**无条件单调极值延伸**，并对反向分型执行**严格合并柱间距 + 方向有效性**校验，即可在严格零前瞻与历史快照不可变的前提下，彻底消除「双边越界永久死锁（Mode 1）」与「短间距尖刺后区间停滞（Mode 2）」。
+- **完整无死锁状态转移表**：
   1. **无锚点无在途笔**：收到首个确认分型 `F` → 置 `anchor = F`。
   2. **仅有 `anchor`、无在途笔**：
-     - 收到同向分型 `F`：若严格更极端（`TOP: F.price > anchor.price`；`BOTTOM: F.price < anchor.price`），替换 `anchor = F`；否则忽略。
-     - 收到反向分型 `F`：若 `interval_valid(anchor, F, dir)` 为真 → 建立首个**在途笔** `ActiveBi(start=anchor, end=F, direction=dir, confirm_idx=bar.idx)`；否则**忽略 `F`**（保留 `anchor`，绝不死锁）。
+     - 收到同向分型 `F`：若严格更极端（`TOP: F.price > anchor.price`；`BOTTOM: F.price < anchor.price`），**无条件替换** `anchor = F`；否则忽略。
+     - 收到反向分型 `F`：若间距满足 `F.m_idx - anchor.m_idx >= min_bi_delta`（新笔 `3`，老笔 `4`）且方向严格有效（`UP: F.price > anchor.price`；`DOWN: F.price < anchor.price`）→ 建立首个**在途笔** `ActiveBi(start=anchor, end=F, direction=dir, confirm_idx=F.confirm_idx)`；否则忽略 `F`（保留 `anchor`）。
   3. **存在在途笔 `ActiveBi(start, end, dir)`**：
-     - 收到与 `end` 同向的分型 `F`：若 `F` 严格更极端（`UP: F.price > end.price`；`DOWN: F.price < end.price`）**且**延伸后 `interval_valid(start, F, dir)` 仍为真 → 生成新的不可变 `ActiveBi(start=start, end=F, direction=dir, confirm_idx=bar.idx)`（不修改任何历史已发布的快照对象！）；否则忽略。
-     - 收到与 `end` 反向的分型 `F`：检查 `interval_valid(end, F, -dir)`：
-       - 若为真：将 `[start → end]` **终结冻结**为不可变 `Stroke(stroke_id, direction=dir, start=start, end=end, high=max(start.price, end.price), low=min(start.price, end.price), extreme_start_idx=start.extreme_idx, extreme_end_idx=end.extreme_idx, confirm_idx=end.confirm_idx, finalize_idx=bar.idx, macd_area=...)`，追加至 `finalized_strokes`；同时以 `[end → F]` 启动新在途笔 `ActiveBi`；
-       - 若为假（间距不足或中间合并柱越界）：**忽略 `F`**，维持原在途笔继续等待后续合法分型（无永久失效死锁）。
+     - 收到与 `end` 同向的分型 `F`：若 `F` 严格更极端（`UP: F.price > end.price`；`DOWN: F.price < end.price`）→ **无条件延伸**为新的不可变 `ActiveBi(start=start, end=F, direction=dir, confirm_idx=F.confirm_idx)`（不再因之前被忽略的短间距反向毛刺击穿 `start` 而拒绝延伸；已发布的历史快照对象永不修改）；否则忽略。
+     - 收到与 `end` 反向的分型 `F`：若间距满足 `F.m_idx - end.m_idx >= min_bi_delta` 且方向严格有效（`UP→DOWN: F.price < end.price`；`DOWN→UP: F.price > end.price`）：
+       - 将 `[start → end]` **终结冻结**为不可变 `Stroke(stroke_id, direction=dir, start=start, end=end, high=max(start.price, end.price), low=min(start.price, end.price), extreme_start_idx=start.extreme_idx, extreme_end_idx=end.extreme_idx, confirm_idx=end.confirm_idx, finalize_idx=F.confirm_idx, macd_area=...)`（`macd_area` 仍按原始柱闭区间 `[start.extreme_idx, end.extreme_idx]` 计算），追加至 `finalized_strokes`；
+       - 同时以 `[end → F]` 启动新在途笔 `ActiveBi(start=end, end=F, direction=-dir, confirm_idx=F.confirm_idx)`；
+       - 否则（间距不足或方向无效）忽略 `F`，维持原在途笔等待后续合法分型。
+- **全样本活性与停滞诊断硬要求**：在 `results_fib_chan_phase1_cert.json` 与终审报告 `docs/fib_chan_phase1_cert_20261227.md` 中必须单列「状态机活性与停滞诊断」表，统计 `Q4_NEW34`、`PIT_TOP30_27Y`、`CORE6`、`OOS6` 在新笔（`3`）与老笔（`4`）下的总标的数、终结笔中位/最小数、最长无新笔停滞跨度与死锁标的数量，确保全样本 **`0` 死锁**。
 
 ### 2.5 步骤 4：因果中枢 `[ZD, ZG]` 与离开/再进入唯一规则
 - 仅在 `finalized_strokes` 新增一笔 `S_k` 时更新中枢状态：

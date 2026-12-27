@@ -115,7 +115,8 @@ def test_us_physical_cut_including_macro_pit(study, cut):
     assert all(max(u.by_date) <= cut for u in data.values())
     for sym in ("QQQUSDT", "SPYUSDT", "VIX"):
         assert data[sym].bars == [b for b in study.data[sym].bars if b["date"] <= cut]
-    for model in f.EXPERIMENTS:
+    old = replace(f.CENTERS[f.TILT], min_bi_delta=4)
+    for model in (*f.EXPERIMENTS, old):
         if not model.us or model.side == "both":
             continue
         m = f.paired(model, f.BASE_A1)
@@ -141,10 +142,46 @@ def test_crypto_physical_cut_including_btc_and_funding(study, cut):
             x for x in zip(*study.bundle["funding_main"][sym]) if x[0] <= limit]
     for k, v in b["btc_atrp_main"].items():
         assert v == study.bundle["btc_atrp_main"][k] or math.isnan(v) and math.isnan(study.bundle["btc_atrp_main"][k])
-    for m in f.EXPERIMENTS:
+    old = replace(f.CENTERS[f.V6], min_bi_delta=4)
+    for m in (*f.EXPERIMENTS, old):
         if m.side == "cr_only":
             full, part = (f.crypto_run(x, m, trace=True) for x in (study.bundle, b))
             prefix(full, part, limit, True)
+
+
+def test_v21_all_symbol_liveness(study):
+    rows = f.liveness(study)
+    assert len(rows) == 8
+    for pool, total in ((f.Q4, 34), (f.PIT, 99), (f.CORE, 6), (f.OOS, 6)):
+        for gap in (3, 4):
+            row = rows[f"{pool}/{gap}"]
+            details = row["details"]
+            assert len(details) == row["symbols"] == total
+            assert row["deadlocks"] == 0
+            assert 0 < row["min_strokes"] <= row["median_strokes"]
+            assert row["max_stall"] == max(r["max_stall"] for r in details.values())
+            for r in details.values():
+                assert r["missed_transitions"] == 0 and not r["deadlocked"]
+                assert r["last_finalize"] is not None and r["strokes"] >= row["min_strokes"]
+                assert r["trailing_stall"] <= r["max_stall"] < r["bars"]
+    assert rows["CORE6/3"]["details"]["BTCUSDT"]["strokes"] == 1300
+    assert rows["CORE6/4"]["details"]["BTCUSDT"]["strokes"] == 1001
+
+
+def test_liveness_detects_blocked_extension_and_reversal():
+    engine = c.ChanFibEngine()
+    frames = []
+    for i, x in enumerate([1, 0, 2, 3, 6, -1, 7, 5, 4, 2, 3, 4, 5]):
+        snap = engine.update(c.BarInput(i, i, x, x, x, x))
+        frames.append(f.Frame(snap, None, None))
+    healthy = f.stroke_activity(frames, 3)
+    assert not healthy["deadlocked"] and healthy["max_stall"] == 10
+    assert healthy["trailing_stall"] == 2
+    # 模拟旧实现拒绝第 7 柱的同向延伸，或拒绝第 10 柱的合法反转。
+    for i in (7, 10):
+        stuck = replace(frames[i].snap, active_bi=frames[i-1].snap.active_bi, finalized_stroke=None)
+        bad = f.stroke_activity(frames[:i] + [f.Frame(stuck, None, None)], 3)
+        assert bad["deadlocked"] and bad["missed_transitions"] == 1
 
 
 def test_frozen_grid_and_controls():
@@ -183,7 +220,9 @@ def test_center_end_to_end_without_stress(study):
     assert inputs["unchanged"]["crypto"] == 0.
     assert set(inputs["friction"]) == set(d.US_STRESS)
     assert len(inputs["neighbors"]) == 2
-    assert trial["attack"]["status"] == "证据不足"
+    # v2.1 改变了实际干预覆盖率，不沿用死锁版本的样本结论。
+    enough = min(inputs["counts"][k] for k in (f.Q4, f.PIT)) >= 20
+    assert trial["attack"]["status"] == ("待压测" if enough else "证据不足")
     assert not trial["defense"]["go"]
     assert all(r["interventions"] == 0 for k, r in trial["legs"].items() if k in (f.CORE, f.OOS))
 

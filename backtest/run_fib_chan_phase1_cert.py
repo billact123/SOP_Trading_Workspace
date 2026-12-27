@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from itertools import product
 from pathlib import Path
+from statistics import median
 
 if __package__:
     from . import chan_fib_core as chan, run_growth_frontier_cert as g
@@ -1027,8 +1028,69 @@ def projection(m, us):
     return replace(m, side="cr_only", a1=False) if m.crypto and m not in BASELINES else BASE
 
 
+def stroke_activity(frames, gap):
+    """逐次核对 v2.1 必须推进的事件，长时间没有合法分型本身不算死锁。"""
+    previous = None
+    count = stalled = longest = missed = covered = 0
+    last = None
+    for frame in frames:
+        snap = frame.snap
+        f = snap.fractal
+        if f is not None:
+            active = previous.active_bi if previous else None
+            end = active.end if active else previous.anchor if previous else None
+            if end is None:
+                missed += snap.anchor != f
+            else:
+                same = f.kind == end.kind
+                better = f.price > end.price if f.kind == "TOP" else f.price < end.price
+                if better and (same or f.m_idx - end.m_idx >= gap):
+                    if same and not active:
+                        advanced = snap.anchor == f
+                    else:
+                        advanced = snap.active_bi is not None and snap.active_bi.end == f
+                        if active and not same:
+                            advanced = advanced and snap.finalized_stroke is not None
+                    missed += not advanced
+        if snap.finalized_stroke is None:
+            stalled += 1
+            longest = max(longest, stalled)
+        else:
+            count += 1
+            stalled = 0
+            last = snap.bar.timestamp
+        covered += snap.zhongshu is not None
+        previous = snap
+    return dict(bars=len(frames), strokes=count, last_finalize=last, max_stall=longest,
+                trailing_stall=stalled, missed_transitions=missed, zone_bars=covered,
+                deadlocked=missed > 0)
+
+
+def liveness(study):
+    """覆盖结构引擎实际接收的全部原始柱，包括建账前预热和末尾未终结段。"""
+    pools = ref.make_us_pools(study.data)
+    groups = {k: {u.symbol: u for u in pools[k]} for k in (Q4, PIT)}
+    groups.update({CORE: study.bundle["coins_main"][40], OOS: study.bundle["coins_oos"][40]})
+    rows = {}
+    for gap in (4, 3):
+        model = replace(BASE, min_bi_delta=gap)
+        for pool, assets in groups.items():
+            details = {sym: stroke_activity(structures(asset, model), gap)
+                       for sym, asset in assets.items()}
+            counts = [r["strokes"] for r in details.values()]
+            dead = sum(r["deadlocked"] for r in details.values())
+            require(not dead and counts and min(counts) > 0, f"{pool} 间距 {gap} 成笔活性异常")
+            rows[f"{pool}/{gap}"] = dict(symbols=len(details), median_strokes=median(counts),
+                                         min_strokes=min(counts), deadlocks=dead,
+                                         max_stall=max(r["max_stall"] for r in details.values()),
+                                         details=details)
+    return rows
+
+
 def harvest(study):
     """按市场复用完全相同的输入。每个起跑日、费用和原始风控开关分别建账。"""
+    activity = liveness(study)
+    print("成笔活性检查通过，四池新老笔均无死锁", flush=True)
     official = {k: study.leg(k, BASE_A1) for k in WINDOWS}
     ranking = {k: [[x["sym"], x["d"], x["eng"], x["start"], x["end"], x["net"], x["equity"]]
                    for x in r["_journal"].lives if x["source"] == NATIVE]
@@ -1105,7 +1167,7 @@ def harvest(study):
             print("已完成回放", i, flush=True)
     return dict(baselines=bases, trials=rows, native=ranking,
                 maturity={k: maturity(r) for k, r in official.items()},
-                sampling=SAMPLING, calendar=CALENDAR, fingerprints=study.hashes)
+                sampling=SAMPLING, calendar=CALENDAR, fingerprints=study.hashes, liveness=activity)
 
 
 def validate_row(r, bounds, kind):
@@ -1131,8 +1193,9 @@ def validate_row(r, bounds, kind):
 
 def validate_inputs(data):
     require(set(data) == {"baselines", "trials", "native", "maturity", "sampling", "calendar",
-                          "fingerprints"}, "证据字段错误")
+                          "fingerprints", "liveness"}, "证据字段错误")
     require(data["fingerprints"] == fingerprints(us_files() + crypto_files()), "原始数据指纹已变")
+    require(canonical(data["liveness"]) == canonical(liveness(Study())), "成笔活性重算不符")
     require(data["calendar"] == CALENDAR and data["sampling"] == SAMPLING, "抽样参数错误")
     require(set(data["baselines"]) == {b.code for b in BASELINES}, "双基线缺失")
     require(set(data["native"]) == set(data["maturity"]) == set(WINDOWS), "原生交易数据缺失")

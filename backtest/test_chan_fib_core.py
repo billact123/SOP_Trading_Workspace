@@ -1,7 +1,10 @@
-"""阶段一病理序列。全部使用合成柱，不读取现网数据。"""
+"""阶段一病理序列与本地 BTC 四小时历史回归。"""
 
+import csv
 from dataclasses import FrozenInstanceError, fields, is_dataclass, replace
+from datetime import datetime, timezone
 from math import inf, isnan, nan, nextafter
+from pathlib import Path
 
 import pytest
 
@@ -91,10 +94,11 @@ def test_spacing_counts_merged_bars(minimum, gap, valid):
 
 @pytest.mark.parametrize("sign", [1, -1])
 def test_only_strictly_more_extreme_replaces_anchor(sign):
-    e, s = replay([2, 1, 3, 1, 2, 0, 2, 4, 6, 5], sign=sign)
+    # 间距 4 才能让第二个顶（距首锚 3）仍属短间距，单独验证首锚替换。
+    e, s = replay([2, 1, 3, 1, 2, 0, 2, 4, 5, 6, 5], sign=sign, min_bi_delta=4)
     assert s[4].anchor is s[2].anchor
     assert s[6].anchor == e.fractals[4]
-    assert s[-1].active_bi == c.ActiveBi(s[6].anchor, e.fractals[-1], sign, 9)
+    assert s[-1].active_bi == c.ActiveBi(s[6].anchor, e.fractals[-1], sign, 10)
 
 
 @pytest.mark.parametrize("sign", [1, -1])
@@ -115,15 +119,68 @@ def test_bi_extend_ignore_short_reverse_then_finalize(sign):
 
 
 @pytest.mark.parametrize("sign", [1, -1])
-def test_invalid_merged_intermediate_blocks_reversal_and_extension(sign):
-    # 反向终点 4 之前已出现 2。后来 1 越过 2，重新满足成笔条件。
-    e, s = replay([1, 0, 2, 3, 6, 2, 5, 4, 5, 1, 2], sign=sign)
-    assert s[8].active_bi is s[5].active_bi
-    assert not e.interval_valid(s[5].fractal, s[8].fractal, -sign)
-    assert s[10].finalized_stroke is not None
-    # 短反向分型越过起点，之后即使同向创新高也不能延伸。
-    _, s = replay([1, 0, 2, 3, 6, -1, 7, 4], sign=sign)
-    assert s[-1].active_bi is s[5].active_bi
+@pytest.mark.parametrize("gap", [3, 4])
+def test_mode1_double_breach_extends_then_reverses(sign, gap):
+    e, s = replay([1, 0, 1, 2, 3, 6, -1, 7, 5, 4, 3, 2, 4], sign=sign, min_bi_delta=gap)
+    old = s[6].active_bi
+    assert s[7].active_bi is old and s[7].fractal.price == -sign
+    assert old.start.price == 0 and old.end.price == 6 * sign
+    assert s[8].active_bi == c.ActiveBi(old.start, s[8].fractal, sign, 8)
+    stroke, = e.finalized_strokes
+    assert stroke is s[12].finalized_stroke
+    assert (stroke.end.price, stroke.confirm_idx, stroke.finalize_idx) == (7 * sign, 8, 12)
+    assert s[12].active_bi == c.ActiveBi(stroke.end, s[12].fractal, -sign, 12)
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+@pytest.mark.parametrize("gap", [3, 4])
+def test_mode2_short_spike_does_not_block_inside_reversal(sign, gap):
+    # 短间距尖刺 2 被忽略，后续底 4 仍在区间内，恰好满足间距即反转。
+    prices = [1, 0, 1, 2, 3, 6, 2, 5] + ([4.5] if gap == 4 else []) + [4, 5]
+    e, s = replay(prices, sign=sign, min_bi_delta=gap)
+    assert s[7].active_bi is s[6].active_bi
+    start, end = s[6].fractal, s[-1].fractal
+    assert end.m_idx - start.m_idx == gap and e.interval_valid(start, end, -sign)
+    for bad in (start.price, start.price + sign):
+        assert not e.interval_valid(start, replace(end, price=bad), -sign)
+    assert s[-1].finalized_stroke.end is start
+    assert s[-1].active_bi == c.ActiveBi(start, end, -sign, len(prices) - 1)
+
+
+@pytest.mark.parametrize("gap,count,zones", [(3, 1300, 97), (4, 1001, 77)])
+def test_btc_4h_all_prefixes_remain_live(gap, count, zones):
+    path = Path(__file__).parent / "data/v6_longterm/crypto_BTCUSDT_4h.csv"
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        bars = [c.BarInput(i, int(row["close_time"]),
+                           *(float(row[k]) for k in ("open", "high", "low", "close")))
+                for i, row in enumerate(csv.DictReader(stream))]
+    full = c.ChanFibEngine(gap)
+    history = [full.update(b) for b in bars]
+    assert len(history) == 12973
+    if gap == 3:
+        assert history[141].active_bi.start.price == 31405
+        assert history[141].active_bi.end.price == 33125.75
+        assert history[143].fractal.price == 30914.2
+        assert history[143].active_bi is history[141].active_bi
+        assert history[144].merged_bar.high == 33730
+        assert history[146].active_bi.end.price == 33863.09
+        assert history[152].finalized_stroke.end.price == 34880
+        assert history[152].active_bi.direction == c.DOWN
+    # 另一实例逐根喂入，每次在读取下一根前核对当前前缀的新快照。
+    prefix = c.ChanFibEngine(gap)
+    years, zone_years = set(), set()
+    for b, published in zip(bars, history):
+        current = prefix.update(b)
+        assert current == published
+        day = datetime.fromtimestamp(b.timestamp / 1000, timezone.utc).date()
+        if current.finalized_stroke:
+            years.add(day.year)
+        if current.zhongshu and current.zhongshu.birth_idx == b.idx:
+            zone_years.add(day.year)
+    assert day.isoformat() == "2026-12-03"
+    assert years == zone_years == set(range(2021, 2027))
+    assert prefix.finalized_strokes == full.finalized_strokes
+    assert len(full.finalized_strokes) == count and history[-1].zhongshu.zs_id == zones
 
 
 def test_interval_ignores_raw_wick_removed_by_merge():
@@ -199,7 +256,9 @@ def test_same_bar_breach_cancels_new_departure(sign):
 @pytest.mark.parametrize("sign", [1, -1])
 def test_fractal_refresh_without_new_bi(sign):
     _, s = replay(wave(0, 10, 4, 8, 5, 20, 12)[:-1] + [24, 13, 23, 14], sign=sign)
-    assert s[20].active_bi is s[23].active_bi
+    assert s[20].active_bi is s[21].active_bi
+    assert s[23].finalized_stroke.end is s[20].active_bi.end
+    assert s[23].active_bi.end.price == 23 * sign
     dep, = s[20].departures
     assert s[21].departures == (replace(dep, extreme_price=24 * sign, extreme_idx=20),)
     assert s[21].departures == s[23].departures

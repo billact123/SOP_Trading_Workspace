@@ -668,3 +668,291 @@ reject('修改票数',doc)
 - 年化与回撤变化以百分点计，胜率、平局率、熔断概率变化和赢家损伤在 JSON 中存小数。压测严格比较路径终值，试验市场反算风险上限与原生乘法顺序产生的浮点尾差可改变平局计数，极小差异不应解读成经济优势。详见报告第五节。
 - `--verify` 读取当前数据指纹，核验完整注册表和证据，再从未舍入输入重算增量、主基线前 5% 排序及窗口合计损伤、票数、共享路径和整套裁决。候选窗口净损益来自生成阶段的原生逐柱流水。复核不从 CSV 重新撮合或重新构造窗口内逐笔损益。全量重放使用生成命令，报告为本次输出的单独归档。
 - 禁改目录、P1 源码及洁净室基准保持原样，未执行推送、打标签、合并、远程部署或实盘操作。
+
+## 第四阶段定向返工 · 第 2 轮 · P1-01
+
+本轮按 §2.4 v2.1 修复成笔永久死锁。R1 旧数据仅用于前后对照，研究裁决以本轮重跑为准。未修改 P2-01、P2-02、P3-01，未改交易规则、生产文件或禁改目录，未推送、合并、打标签或部署。
+
+### 修改清单
+
+- `backtest/chan_fib_core.py` 同向严格更极端即替换首锚或延伸在途笔。反向只检查合并柱间距和严格方向，移除区间极值约束，保留确认时刻和不可变快照。
+- `backtest/test_chan_fib_core.py` 覆盖间距 3、4 的多空镜像双边越界与短尖刺后区间反转，修订旧规则关联断言，新增 BTCUSDT 4 小时全前缀回归。
+- `backtest/run_fib_chan_phase1_cert.py` 在 `inputs.liveness` 记录逐标的、逐池活性及停滞。生成和 `--verify` 都从原始行情重算并校验。
+- `backtest/test_fib_chan_phase1_cert.py` 检查八组活性、模拟被阻断的延伸及反转、补测老笔五截点，并让结构止损样本断言按实际干预笔数校验既有门槛。
+- `backtest/results_fib_chan_phase1_cert.json` 全量重放并重算压测、票数与裁决。
+- `docs/fib_chan_phase1_cert_20261227.md` 更新结果表和结论，新增状态机活性与停滞诊断。
+- `docs/dev_loop/20261227_fib_chan_research/02_HANDOFF.md` 追加本轮交接。
+
+### 销项依据
+
+BTCUSDT 4 小时行情的 2021-01-23 至 25 日触发段已恢复延伸和反转。至 2026-12-03，新笔终结笔数由 11 增至 1,300，老笔由 20 增至 1,001，末次中枢编号分别为 97 和 77。两个间距各检查 12,973 个前缀，逐个快照严格相等。2021 至 2026 年每年均有终结笔和新生中枢。美股两截点、加密三截点物理截断后，结构、信号、订单、持仓及净值前缀严格一致，最大净值差为 0.0。
+
+四池新老笔八组均为零死锁。按新笔、老笔顺序，Q4_NEW34（34 个标的）最长停滞 84、86 日柱，PIT_TOP30_27Y（99 个）为 84、95 日柱，CORE6（6 个）为 57、60 根 4 小时柱，OOS6（6 个）为 49、71 根 4 小时柱。各组终结笔最小值与中位数见[终审报告](../../fib_chan_phase1_cert_20261227.md#状态机活性与停滞诊断)。
+
+两套基线复现误差均为 0.0。242 个模型配对、24 个中心、每池 5,000 条路径重跑并独立复核通过。按 Q4、PIT、CORE6 顺序，结构止损干预数从 3、15、9 变为 31、51、125，背驰追踪从 0、5、0 变为 81、118、161。10 个正式实验从 4 个未通过、6 个证据不足变为 10 个均未通过。双市场结构止损两池短窗年化分别提高 3.677、2.730 个百分点，但 Q4 回撤扩大 1.179 个百分点，PIT 压测胜率仅 77.78%。两个三买探索组均转为仅对照。P1-01 本轮实现及自测完成，未产生可签发候选。
+
+### 遗留假设与边界
+
+- 规格未指定以等待多少柱判死锁。本轮以漏掉任一 v2.1 必须转移的事件即报错，另要求每个标的至少产生一笔终结笔。最长停滞按原始柱连续计数，含预热及首尾。各池独立统计，重叠标的不合并。活性结论仅覆盖冻结样本。
+- BTC 前缀检查用单独的增量实例，每次只喂到本前缀末端，随即与全量历史逐字段比较。五个物理截点沿用原新笔实验，老笔补测美股中枢降权与加密 V6。
+- 仍沿用原有撮合、干预统计和门禁口径。独立核验重算活性、收益增量、压测及裁决，未重新撮合所有订单。其他 R1 问题留待单独处理。
+
+### 实测命令与输出
+
+在工作树根目录复用主仓解释器。首次运行核心测试，首锚替换及脱离极值刷新两组多空用例还依赖旧区间限制。修订样本间距和合法反转预期后重跑。首次失败摘要如下。
+
+```text
+FAILED backtest/test_chan_fib_core.py::test_only_strictly_more_extreme_replaces_anchor[1]
+FAILED backtest/test_chan_fib_core.py::test_only_strictly_more_extreme_replaces_anchor[-1]
+FAILED backtest/test_chan_fib_core.py::test_fractal_refresh_without_new_bi[1]
+FAILED backtest/test_chan_fib_core.py::test_fractal_refresh_without_new_bi[-1]
+======================== 4 failed, 78 passed in 0.67s =========================
+```
+
+另执行 `& $py -m pytest backtest/test_fib_chan_phase1_cert.py -k liveness_detects -q`，结果为 `1 passed, 63 deselected in 0.18s`。以下为四条验收命令及最终实测输出。
+
+```powershell
+$py = "..\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe"
+& $py -m pytest backtest/test_chan_fib_core.py -v
+& $py backtest/run_fib_chan_phase1_cert.py
+& $py -m pytest backtest/test_fib_chan_phase1_cert.py -v
+& $py backtest/run_fib_chan_phase1_cert.py --verify
+```
+
+<details>
+<summary>第 1 条命令的完整输出，退出码 0</summary>
+
+```text
+============================= test session starts =============================
+platform win32 -- Python 3.12.15, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\billl\.gemini\antigravity\scratch\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Users\billl\.gemini\antigravity\scratch\wt_fib_chan_research
+collecting ... collected 82 items
+
+backtest/test_chan_fib_core.py::test_empty_single_flat_and_equal PASSED  [  1%]
+backtest/test_chan_fib_core.py::test_up_nested_inside_outside_and_ties PASSED [  2%]
+backtest/test_chan_fib_core.py::test_down_nested_inside_outside_and_ties PASSED [  3%]
+backtest/test_chan_fib_core.py::test_confirm_after_merged_extreme_and_right_engulfing[1-TOP] PASSED [  4%]
+backtest/test_chan_fib_core.py::test_confirm_after_merged_extreme_and_right_engulfing[-1-BOTTOM] PASSED [  6%]
+backtest/test_chan_fib_core.py::test_spacing_counts_merged_bars[3-2-False] PASSED [  7%]
+backtest/test_chan_fib_core.py::test_spacing_counts_merged_bars[3-3-True] PASSED [  8%]
+backtest/test_chan_fib_core.py::test_spacing_counts_merged_bars[3-4-True] PASSED [  9%]
+backtest/test_chan_fib_core.py::test_spacing_counts_merged_bars[4-3-False] PASSED [ 10%]
+backtest/test_chan_fib_core.py::test_spacing_counts_merged_bars[4-4-True] PASSED [ 12%]
+backtest/test_chan_fib_core.py::test_only_strictly_more_extreme_replaces_anchor[1] PASSED [ 13%]
+backtest/test_chan_fib_core.py::test_only_strictly_more_extreme_replaces_anchor[-1] PASSED [ 14%]
+backtest/test_chan_fib_core.py::test_bi_extend_ignore_short_reverse_then_finalize[1] PASSED [ 15%]
+backtest/test_chan_fib_core.py::test_bi_extend_ignore_short_reverse_then_finalize[-1] PASSED [ 17%]
+backtest/test_chan_fib_core.py::test_mode1_double_breach_extends_then_reverses[3-1] PASSED [ 18%]
+backtest/test_chan_fib_core.py::test_mode1_double_breach_extends_then_reverses[3--1] PASSED [ 19%]
+backtest/test_chan_fib_core.py::test_mode1_double_breach_extends_then_reverses[4-1] PASSED [ 20%]
+backtest/test_chan_fib_core.py::test_mode1_double_breach_extends_then_reverses[4--1] PASSED [ 21%]
+backtest/test_chan_fib_core.py::test_mode2_short_spike_does_not_block_inside_reversal[3-1] PASSED [ 23%]
+backtest/test_chan_fib_core.py::test_mode2_short_spike_does_not_block_inside_reversal[3--1] PASSED [ 24%]
+backtest/test_chan_fib_core.py::test_mode2_short_spike_does_not_block_inside_reversal[4-1] PASSED [ 25%]
+backtest/test_chan_fib_core.py::test_mode2_short_spike_does_not_block_inside_reversal[4--1] PASSED [ 26%]
+backtest/test_chan_fib_core.py::test_btc_4h_all_prefixes_remain_live[3-1300-97] PASSED [ 28%]
+backtest/test_chan_fib_core.py::test_btc_4h_all_prefixes_remain_live[4-1001-77] PASSED [ 29%]
+backtest/test_chan_fib_core.py::test_interval_ignores_raw_wick_removed_by_merge PASSED [ 30%]
+backtest/test_chan_fib_core.py::test_zero_width_does_not_create_zone_then_sliding_window_birth PASSED [ 31%]
+backtest/test_chan_fib_core.py::test_zone_touch_and_continuous_extension[1] PASSED [ 32%]
+backtest/test_chan_fib_core.py::test_zone_touch_and_continuous_extension[-1] PASSED [ 34%]
+backtest/test_chan_fib_core.py::test_reentry_discards_candidates_and_old_departure PASSED [ 35%]
+backtest/test_chan_fib_core.py::test_disjoint_replacement_only_after_three_outside_strokes[1] PASSED [ 36%]
+backtest/test_chan_fib_core.py::test_disjoint_replacement_only_after_three_outside_strokes[-1] PASSED [ 37%]
+backtest/test_chan_fib_core.py::test_outside_zero_width_rolls_forward_and_restarts_both_directions PASSED [ 39%]
+backtest/test_chan_fib_core.py::test_same_bar_breach_cancels_new_departure[1] PASSED [ 40%]
+backtest/test_chan_fib_core.py::test_same_bar_breach_cancels_new_departure[-1] PASSED [ 41%]
+backtest/test_chan_fib_core.py::test_fractal_refresh_without_new_bi[1] PASSED [ 42%]
+backtest/test_chan_fib_core.py::test_fractal_refresh_without_new_bi[-1] PASSED [ 43%]
+backtest/test_chan_fib_core.py::test_departure_activation_refresh_consumption_and_breach[1] PASSED [ 45%]
+backtest/test_chan_fib_core.py::test_departure_activation_refresh_consumption_and_breach[-1] PASSED [ 46%]
+backtest/test_chan_fib_core.py::test_unfinished_bi_pullback_then_higher_fractal_refresh[1] PASSED [ 47%]
+backtest/test_chan_fib_core.py::test_unfinished_bi_pullback_then_higher_fractal_refresh[-1] PASSED [ 48%]
+backtest/test_chan_fib_core.py::test_fib_ratio_edges_timing_zero_denominator_and_strict_boundary[1] PASSED [ 50%]
+backtest/test_chan_fib_core.py::test_fib_ratio_edges_timing_zero_denominator_and_strict_boundary[-1] PASSED [ 51%]
+backtest/test_chan_fib_core.py::test_tolerance_requires_atr_and_strict_close[1] PASSED [ 52%]
+backtest/test_chan_fib_core.py::test_tolerance_requires_atr_and_strict_close[-1] PASSED [ 53%]
+backtest/test_chan_fib_core.py::test_tiny_zone_scale_floor_and_missing_atr[1] PASSED [ 54%]
+backtest/test_chan_fib_core.py::test_tiny_zone_scale_floor_and_missing_atr[-1] PASSED [ 56%]
+backtest/test_chan_fib_core.py::test_macd_sma_seed_signal_warmup_and_zero_area PASSED [ 57%]
+backtest/test_chan_fib_core.py::test_macd_custom_periods_seed_nonconstant_and_sparse_indices PASSED [ 58%]
+backtest/test_chan_fib_core.py::test_area_threshold_strict_innovation_and_unavailable[1] PASSED [ 59%]
+backtest/test_chan_fib_core.py::test_area_threshold_strict_innovation_and_unavailable[-1] PASSED [ 60%]
+backtest/test_chan_fib_core.py::test_default_macd_entry_fallback_and_raw_inclusive_area[1] PASSED [ 62%]
+backtest/test_chan_fib_core.py::test_default_macd_entry_fallback_and_raw_inclusive_area[-1] PASSED [ 63%]
+backtest/test_chan_fib_core.py::test_extension_rechecks_divergence_and_one_shot_guard[1] PASSED [ 64%]
+backtest/test_chan_fib_core.py::test_extension_rechecks_divergence_and_one_shot_guard[-1] PASSED [ 65%]
+backtest/test_chan_fib_core.py::test_all_prefixes_extreme_future_and_immutable_publication PASSED [ 67%]
+backtest/test_chan_fib_core.py::test_invalid_price_even_on_first_bar[nan-open] PASSED [ 68%]
+backtest/test_chan_fib_core.py::test_invalid_price_even_on_first_bar[nan-high] PASSED [ 69%]
+backtest/test_chan_fib_core.py::test_invalid_price_even_on_first_bar[nan-low] PASSED [ 70%]
+backtest/test_chan_fib_core.py::test_invalid_price_even_on_first_bar[nan-close] PASSED [ 71%]
+backtest/test_chan_fib_core.py::test_invalid_price_even_on_first_bar[inf-open] PASSED [ 73%]
+backtest/test_chan_fib_core.py::test_invalid_price_even_on_first_bar[inf-high] PASSED [ 74%]
+backtest/test_chan_fib_core.py::test_invalid_price_even_on_first_bar[inf-low] PASSED [ 75%]
+backtest/test_chan_fib_core.py::test_invalid_price_even_on_first_bar[inf-close] PASSED [ 76%]
+backtest/test_chan_fib_core.py::test_invalid_price_even_on_first_bar[-inf-open] PASSED [ 78%]
+backtest/test_chan_fib_core.py::test_invalid_price_even_on_first_bar[-inf-high] PASSED [ 79%]
+backtest/test_chan_fib_core.py::test_invalid_price_even_on_first_bar[-inf-low] PASSED [ 80%]
+backtest/test_chan_fib_core.py::test_invalid_price_even_on_first_bar[-inf-close] PASSED [ 81%]
+backtest/test_chan_fib_core.py::test_invalid_price_even_on_first_bar[None-open] PASSED [ 82%]
+backtest/test_chan_fib_core.py::test_invalid_price_even_on_first_bar[None-high] PASSED [ 84%]
+backtest/test_chan_fib_core.py::test_invalid_price_even_on_first_bar[None-low] PASSED [ 85%]
+backtest/test_chan_fib_core.py::test_invalid_price_even_on_first_bar[None-close] PASSED [ 86%]
+backtest/test_chan_fib_core.py::test_bad_bar_does_not_advance_state[change0] PASSED [ 87%]
+backtest/test_chan_fib_core.py::test_bad_bar_does_not_advance_state[change1] PASSED [ 89%]
+backtest/test_chan_fib_core.py::test_bad_bar_does_not_advance_state[change2] PASSED [ 90%]
+backtest/test_chan_fib_core.py::test_bad_bar_does_not_advance_state[change3] PASSED [ 91%]
+backtest/test_chan_fib_core.py::test_bad_bar_does_not_advance_state[change4] PASSED [ 92%]
+backtest/test_chan_fib_core.py::test_bad_bar_does_not_advance_state[change5] PASSED [ 93%]
+backtest/test_chan_fib_core.py::test_bad_bar_does_not_advance_state[change6] PASSED [ 95%]
+backtest/test_chan_fib_core.py::test_bad_bar_does_not_advance_state[change7] PASSED [ 96%]
+backtest/test_chan_fib_core.py::test_bad_bar_does_not_advance_state[change8] PASSED [ 97%]
+backtest/test_chan_fib_core.py::test_bad_bar_does_not_advance_state[change9] PASSED [ 98%]
+backtest/test_chan_fib_core.py::test_string_timestamp_strict_order_and_gaps_without_synthetic_bars PASSED [100%]
+
+============================= 82 passed in 0.57s ==============================
+```
+
+</details>
+
+<details>
+<summary>第 2 条命令的完整输出，退出码 0</summary>
+
+```text
+成笔活性检查通过，四池新老笔均无死锁
+BASE 六单腿与四联合复现误差 0.0
+BASE_A1 六单腿与四联合复现误差 0.0
+已完成回放 20
+已完成回放 40
+已完成回放 60
+已完成回放 80
+已完成回放 100
+已完成回放 120
+已完成回放 140
+已完成回放 160
+已完成回放 180
+已完成回放 200
+已完成回放 220
+已完成回放 240
+回放完成，开始共享索引耦合压测
+全量生成完成
+模型配对 242 中心 24 每池路径 5000 输入指纹 125
+BASE_A1/D_V6_FIB_TILT/cr_only No-Go
+BASE_A1/A_ZS_TILT/us_only No-Go
+BASE_A1/A_ZS_TILT/cr_only No-Go
+BASE_A1/A_ZS_TILT/both No-Go
+BASE_A1/A_ZS_SL/us_only No-Go
+BASE_A1/A_ZS_SL/cr_only No-Go
+BASE_A1/A_ZS_SL/both No-Go
+BASE_A1/C_TRAIL_GUARD/us_only No-Go
+BASE_A1/C_TRAIL_GUARD/cr_only No-Go
+BASE_A1/C_TRAIL_GUARD/both No-Go
+BASE_A1/B_FIB_3BUY/us_only 仅对照
+BASE_A1/B_FIB_3BUY/cr_only 仅对照
+```
+
+</details>
+
+<details>
+<summary>第 3 条命令的完整输出，退出码 0</summary>
+
+```text
+============================= test session starts =============================
+platform win32 -- Python 3.12.15, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\billl\.gemini\antigravity\scratch\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Users\billl\.gemini\antigravity\scratch\wt_fib_chan_research
+collecting ... collected 64 items
+
+backtest/test_fib_chan_phase1_cert.py::test_us_reference[Q4_NEW34-BASE] PASSED [  1%]
+backtest/test_fib_chan_phase1_cert.py::test_us_reference[Q4_NEW34-BASE_A1] PASSED [  3%]
+backtest/test_fib_chan_phase1_cert.py::test_us_reference[CRASHED_50-BASE] PASSED [  4%]
+backtest/test_fib_chan_phase1_cert.py::test_us_reference[CRASHED_50-BASE_A1] PASSED [  6%]
+backtest/test_fib_chan_phase1_cert.py::test_us_reference[LEGACY_27Y-BASE] PASSED [  7%]
+backtest/test_fib_chan_phase1_cert.py::test_us_reference[LEGACY_27Y-BASE_A1] PASSED [  9%]
+backtest/test_fib_chan_phase1_cert.py::test_us_reference[PIT_TOP30_27Y-BASE] PASSED [ 10%]
+backtest/test_fib_chan_phase1_cert.py::test_us_reference[PIT_TOP30_27Y-BASE_A1] PASSED [ 12%]
+backtest/test_fib_chan_phase1_cert.py::test_crypto_reference[main-BASE] PASSED [ 14%]
+backtest/test_fib_chan_phase1_cert.py::test_crypto_reference[main-BASE_A1] PASSED [ 15%]
+backtest/test_fib_chan_phase1_cert.py::test_crypto_reference[oos-BASE] PASSED [ 17%]
+backtest/test_fib_chan_phase1_cert.py::test_crypto_reference[oos-BASE_A1] PASSED [ 18%]
+backtest/test_fib_chan_phase1_cert.py::test_joint_independent_reference[Q4_59-BASE] PASSED [ 20%]
+backtest/test_fib_chan_phase1_cert.py::test_joint_independent_reference[Q4_59-BASE_A1] PASSED [ 21%]
+backtest/test_fib_chan_phase1_cert.py::test_joint_independent_reference[PIT_59-BASE] PASSED [ 23%]
+backtest/test_fib_chan_phase1_cert.py::test_joint_independent_reference[PIT_59-BASE_A1] PASSED [ 25%]
+backtest/test_fib_chan_phase1_cert.py::test_joint_independent_reference[Q4_89-BASE] PASSED [ 26%]
+backtest/test_fib_chan_phase1_cert.py::test_joint_independent_reference[Q4_89-BASE_A1] PASSED [ 28%]
+backtest/test_fib_chan_phase1_cert.py::test_joint_independent_reference[PIT_89-BASE] PASSED [ 29%]
+backtest/test_fib_chan_phase1_cert.py::test_joint_independent_reference[PIT_89-BASE_A1] PASSED [ 31%]
+backtest/test_fib_chan_phase1_cert.py::test_us_physical_cut_including_macro_pit[2012-12-31] PASSED [ 32%]
+backtest/test_fib_chan_phase1_cert.py::test_us_physical_cut_including_macro_pit[2022-06-30] PASSED [ 34%]
+backtest/test_fib_chan_phase1_cert.py::test_crypto_physical_cut_including_btc_and_funding[2023-06-30 23:59] PASSED [ 35%]
+backtest/test_fib_chan_phase1_cert.py::test_crypto_physical_cut_including_btc_and_funding[2024-12-31 23:59] PASSED [ 37%]
+backtest/test_fib_chan_phase1_cert.py::test_crypto_physical_cut_including_btc_and_funding[2024-06-15 12:00] PASSED [ 39%]
+backtest/test_fib_chan_phase1_cert.py::test_v21_all_symbol_liveness PASSED [ 40%]
+backtest/test_fib_chan_phase1_cert.py::test_liveness_detects_blocked_extension_and_reversal PASSED [ 42%]
+backtest/test_fib_chan_phase1_cert.py::test_frozen_grid_and_controls PASSED [ 43%]
+backtest/test_fib_chan_phase1_cert.py::test_input_files_and_missing_file PASSED [ 45%]
+backtest/test_fib_chan_phase1_cert.py::test_raw_calendar PASSED          [ 46%]
+backtest/test_fib_chan_phase1_cert.py::test_center_end_to_end_without_stress PASSED [ 48%]
+backtest/test_fib_chan_phase1_cert.py::test_risk_order_and_caps[1.0-A-0.0175] PASSED [ 50%]
+backtest/test_fib_chan_phase1_cert.py::test_risk_order_and_caps[1.0-DC-0.0143] PASSED [ 51%]
+backtest/test_fib_chan_phase1_cert.py::test_risk_order_and_caps[1.0-V6-0.0143] PASSED [ 53%]
+backtest/test_fib_chan_phase1_cert.py::test_risk_order_and_caps[0.65-A-0.0175] PASSED [ 54%]
+backtest/test_fib_chan_phase1_cert.py::test_risk_order_and_caps[0.65-DC-0.0143] PASSED [ 56%]
+backtest/test_fib_chan_phase1_cert.py::test_risk_order_and_caps[0.65-V6-0.0143] PASSED [ 57%]
+backtest/test_fib_chan_phase1_cert.py::test_risk_order_and_caps[0.35-A-0.0175] PASSED [ 59%]
+backtest/test_fib_chan_phase1_cert.py::test_risk_order_and_caps[0.35-DC-0.0143] PASSED [ 60%]
+backtest/test_fib_chan_phase1_cert.py::test_risk_order_and_caps[0.35-V6-0.0143] PASSED [ 62%]
+backtest/test_fib_chan_phase1_cert.py::test_real_fills_never_exceed_cap[Q4_NEW34] PASSED [ 64%]
+backtest/test_fib_chan_phase1_cert.py::test_real_fills_never_exceed_cap[PIT_TOP30_27Y] PASSED [ 65%]
+backtest/test_fib_chan_phase1_cert.py::test_real_fills_never_exceed_cap[CORE6] PASSED [ 67%]
+backtest/test_fib_chan_phase1_cert.py::test_gap_rejection_stop_buffer_and_fixed_qty[1] PASSED [ 68%]
+backtest/test_fib_chan_phase1_cert.py::test_gap_rejection_stop_buffer_and_fixed_qty[-1] PASSED [ 70%]
+backtest/test_fib_chan_phase1_cert.py::test_three_buy_native_priority_and_no_pyramiding[1] PASSED [ 71%]
+backtest/test_fib_chan_phase1_cert.py::test_three_buy_native_priority_and_no_pyramiding[-1] PASSED [ 73%]
+backtest/test_fib_chan_phase1_cert.py::test_winner_protection_excludes_displaced_native PASSED [ 75%]
+backtest/test_fib_chan_phase1_cert.py::test_legacy_v6_dc_isolation_and_tilt_boundaries[1] PASSED [ 76%]
+backtest/test_fib_chan_phase1_cert.py::test_legacy_v6_dc_isolation_and_tilt_boundaries[-1] PASSED [ 78%]
+backtest/test_fib_chan_phase1_cert.py::test_stop_precedes_tp_on_crypto_entry[1] PASSED [ 79%]
+backtest/test_fib_chan_phase1_cert.py::test_stop_precedes_tp_on_crypto_entry[-1] PASSED [ 81%]
+backtest/test_fib_chan_phase1_cert.py::test_guard_single_lifecycle_us_entry_exclusion_and_a1 PASSED [ 82%]
+backtest/test_fib_chan_phase1_cert.py::test_sample_gate_19_20[us_only] PASSED [ 84%]
+backtest/test_fib_chan_phase1_cert.py::test_sample_gate_19_20[cr_only] PASSED [ 85%]
+backtest/test_fib_chan_phase1_cert.py::test_sample_gate_19_20[both] PASSED [ 87%]
+backtest/test_fib_chan_phase1_cert.py::test_unrounded_redlines_plateau_and_no_signature[False] PASSED [ 89%]
+backtest/test_fib_chan_phase1_cert.py::test_unrounded_redlines_plateau_and_no_signature[True] PASSED [ 90%]
+backtest/test_fib_chan_phase1_cert.py::test_corrupt_json_rejected PASSED [ 92%]
+backtest/test_fib_chan_phase1_cert.py::test_phase3_registry_disjoint_and_complete PASSED [ 93%]
+backtest/test_fib_chan_phase1_cert.py::test_phase3_seven_gates_require_stress_and_neighbor_votes[False] PASSED [ 95%]
+backtest/test_fib_chan_phase1_cert.py::test_phase3_seven_gates_require_stress_and_neighbor_votes[True] PASSED [ 96%]
+backtest/test_fib_chan_phase1_cert.py::test_phase3_recomputes_top_k_from_native_ranking PASSED [ 98%]
+backtest/test_fib_chan_phase1_cert.py::test_phase3_rejects_duplicate_keys_nonfinite_and_tampered_decisions PASSED [100%]
+
+======================= 64 passed in 125.47s (0:02:05) ========================
+```
+
+</details>
+
+<details>
+<summary>第 4 条命令的完整输出，退出码 0</summary>
+
+```text
+独立复核通过
+模型配对 242 中心 24 每池路径 5000 输入指纹 125
+BASE_A1/D_V6_FIB_TILT/cr_only No-Go
+BASE_A1/A_ZS_TILT/us_only No-Go
+BASE_A1/A_ZS_TILT/cr_only No-Go
+BASE_A1/A_ZS_TILT/both No-Go
+BASE_A1/A_ZS_SL/us_only No-Go
+BASE_A1/A_ZS_SL/cr_only No-Go
+BASE_A1/A_ZS_SL/both No-Go
+BASE_A1/C_TRAIL_GUARD/us_only No-Go
+BASE_A1/C_TRAIL_GUARD/cr_only No-Go
+BASE_A1/C_TRAIL_GUARD/both No-Go
+BASE_A1/B_FIB_3BUY/us_only 仅对照
+BASE_A1/B_FIB_3BUY/cr_only 仅对照
+```
+
+</details>
