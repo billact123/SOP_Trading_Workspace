@@ -1,14 +1,22 @@
 """双锚点 VWAP 互补回放。只读复用原生信号、清算和账本，按开盘撮合、收盘排队。"""
 from __future__ import annotations
 
+import hashlib
 import math
-from dataclasses import dataclass
+import struct
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
+from itertools import product
 from types import SimpleNamespace
+
+import numpy as np
 
 if __package__:
     from . import chan_complement_engine as legacy, vwap_complement_indicators as ind
+    from . import chan_complement_gates as gates
 else:
+    import chan_complement_gates as gates
     import chan_complement_engine as legacy
     import vwap_complement_indicators as ind
 
@@ -91,10 +99,39 @@ class Frame:
     poc: tuple | None
 
 
-def prepare(asset, params):
+def data_fingerprint(market, bars):
+    """按时间顺序纳入原始 OHLCV，不能仅凭标的、长度或最后日期命中缓存。"""
+    digest = hashlib.sha256()
+    pack = struct.Struct("<qq5d").pack
+    if market == "US":
+        for b in bars:
+            digest.update(b["date"].encode("ascii"))
+            digest.update(pack(b["year"], b["month"], b["open"], b["high"], b["low"],
+                               b["close"], b["volume"]))
+    else:
+        for b in bars:
+            digest.update(pack(b.open_ms, b.close_ms, b.open, b.high, b.low, b.close, b.volume))
+    return digest.digest()
+
+
+class IndicatorCache:
+    """仅在调用方指定的批次内共享。锚点与 POC 各自按有效参数在 Indicators 内缓存。"""
+
+    def __init__(self):
+        self._series = {}
+
+    def series(self, market, symbol, bars):
+        key = market, data_fingerprint(market, bars), symbol
+        if key not in self._series:
+            self._series[key] = ind.Indicators(market, symbol, bars)
+        return self._series[key]
+
+
+def prepare(asset, params, cache=None):
     us = params.market == "US"
-    series = ind.Indicators(params.market, asset.symbol if us else asset.sym,
-                            asset.bars if us else asset.b4h)
+    factory = cache.series if cache is not None else ind.Indicators
+    series = factory(params.market, asset.symbol if us else asset.sym,
+                     asset.bars if us else asset.b4h)
     anchors = series.anchors(params.period or "SWING", params.swing_len)
     return Frame(anchors, series.poc(params.poc_len, params.poc_bins) if params.mode == "POC" else None)
 
@@ -197,7 +234,7 @@ def _model(params, baseline, market):
 
 
 def us_run_vwap(data, pool=Q4, params=None, *, baseline=BASE_A1, start=None,
-                end=prev.US_END, cfg=None, trace=False):
+                end=prev.US_END, cfg=None, trace=False, cache=None):
     """保留原生账户的运算顺序。互补买单只能消费核心调仓后剩余现金。"""
     m = _model(params, baseline, "US")
     native_model = d.A1_US_150 if baseline.a1 else d.BASE
@@ -211,11 +248,12 @@ def us_run_vwap(data, pool=Q4, params=None, *, baseline=BASE_A1, start=None,
     calendar = list(qqq.by_date)
     dates = [ds for ds in calendar if start <= ds <= end]
     active, eqs, idle, log = {}, [], [], Journal(trace, cfg)
+    log.cash_rounding = []
     cash = peak = 10000.
     core, latched = 0., False
     allowed = year = None
-    frames = {s: prepare(u, params) for s, u in by.items()} if params else {}
-    reproduce = params is None
+    frames = {s: prepare(u, params, cache) for s, u in by.items()} if params else {}
+    rounding = 0.
     sectors = cr.CUSTOM_8_SECTOR_MAP
     fee, slip = cfg.fee_side, cfg.slip_side
 
@@ -236,11 +274,12 @@ def us_run_vwap(data, pool=Q4, params=None, *, baseline=BASE_A1, start=None,
         return total, native, comp
 
     def sell_core(q, *, financing=False):
-        nonlocal core, cash
+        nonlocal core, cash, rounding
         # 两种卖出路径分别保持洁净室的乘法顺序。
         sold = q * (op * (1. - slip)) if financing else q * op * (1. - slip)
         log.core_orders.append((ds, -q, sold, sold * fee))
-        cash += sold - sold * fee
+        cash = (cash + rounding) + (sold - sold * fee)
+        rounding = 0.
         core -= q
         if core < 1e-8:
             core = 0.
@@ -248,19 +287,28 @@ def us_run_vwap(data, pool=Q4, params=None, *, baseline=BASE_A1, start=None,
     def available_cash():
         return cash / (1. + fee) if reproduce else legacy.affordable(cash, fee)
 
+    def debit_native(amount):
+        # 洁净室按 cash/(1+fee) 满额买入，再分项扣费。仅将机器舍入尾差
+        # 单列并原样带入估值与下一次结算，既不增加购买力也不抹去净值差。
+        nonlocal cash, rounding
+        balance = (cash + rounding) - (amount + amount * fee)
+        require(balance >= -2 * math.ulp(cash), "原生买入超过现金")
+        cash, rounding = max(0., balance), min(0., balance)
+
     for di, ds in enumerate(dates):
+        reproduce = not log.last_comp
         qi = qqq.by_date[ds]
         qb = qqq.bars[qi]
         op = qb["open"]
         prior = regimes[calendar[qi-1]] if qi else 2
-        frac = shares[calendar[qi-1]] if qi and (di or params) else 1.
+        frac = shares[calendar[qi-1]] if qi and di else 1.
         if cfg.pit_mode == "PIT_TOP30_DV_ANNUAL" and year != qb["year"]:
             year = qb["year"]
             allowed = d.pit_top30(symbols, ds)
-        # 仅基线保留洁净室的提前清仓顺序。试验侧的核心清仓也在原生撮合后执行。
-        if reproduce and (frac <= 0 or latched) and core > 0:
+        # 深熊与熔断用清仓后的权益降档，正常半配仍在原生撮合后处理。
+        if (frac <= 0 or latched) and core > 0:
             sell_core(core)
-        equity, sat, comp_mv = valuation(cash + core * op, "open")
+        equity, sat, comp_mv = valuation(cash + rounding + core * op, "open")
         risk_mult = core_cap = 1.
         if cfg.dd_throttle and not latched:
             dd = (peak - equity) / peak
@@ -294,10 +342,11 @@ def us_run_vwap(data, pool=Q4, params=None, *, baseline=BASE_A1, start=None,
             if target < 50:
                 log.rejected.append((ds, o, prev.reject(o, ent)))
                 continue
-            capacity = (cash + core * (op * (1 - slip)) * (1 - fee)) / (1 + fee)
+            capacity = (cash + rounding + core * (op * (1 - slip)) * (1 - fee)) / (1 + fee)
             need = target + target * fee
-            if cash < need and core > 0:
-                sell_core(min(core, (need - cash) / (op * (1 - slip) * (1 - fee))), financing=True)
+            if cash + rounding < need and core > 0:
+                sell_core(min(core, (need - (cash + rounding)) / (op * (1 - slip) * (1 - fee))),
+                          financing=True)
             amount = min(target, available_cash())
             if comp_mv and target > capacity:
                 planned = min(target, capacity + comp_mv / (1 + fee))
@@ -306,14 +355,14 @@ def us_run_vwap(data, pool=Q4, params=None, *, baseline=BASE_A1, start=None,
             if amount < 50:
                 log.rejected.append((ds, o, "below_min_notional"))
                 continue
-            cash -= amount + amount * fee
+            debit_native(amount)
             enter(active, log, o, ent, amount, risk, equity, ds, i, amount * fee,
                   clipped, risk_mult)
             sat += amount
             native_syms.append(sym)
 
         # 核心调仓先于互补买入；卖侧只看未扣减互补仓的原始目标。
-        eq2, sats, comp_mv = valuation(cash + core * op, "open")
+        eq2, sats, comp_mv = valuation(cash + rounding + core * op, "open")
         share = 0. if latched else min(frac, core_cap)
         diff = legacy.core_delta(eq2, sats, comp_mv, core * op, share)
         if diff > 0:
@@ -322,7 +371,7 @@ def us_run_vwap(data, pool=Q4, params=None, *, baseline=BASE_A1, start=None,
                 qty = buy / (op * (1. + slip))
                 log.core_orders.append((ds, qty, buy, buy * fee))
                 core += qty
-                cash -= buy + buy * fee
+                debit_native(buy)
         elif diff < 0:
             sell_core(core if share <= 0 else min(core, -diff / op))
 
@@ -350,7 +399,7 @@ def us_run_vwap(data, pool=Q4, params=None, *, baseline=BASE_A1, start=None,
                 log.rejected.append((ds, o, reason))
                 continue
             risk = eq * params.r_comp * risk_mult
-            room = min(available_cash(), max(0., eq - native_mv - core * op - comp_mv))
+            room = min(legacy.affordable(cash, fee), max(0., eq - native_mv - core * op - comp_mv))
             amount = prev.size(o, ent, risk, room, 50., equity=eq, throttle=risk_mult)
             if not amount:
                 log.rejected.append((ds, o, prev.reject(o, ent)))
@@ -382,12 +431,13 @@ def us_run_vwap(data, pool=Q4, params=None, *, baseline=BASE_A1, start=None,
                 hit = ("SL_GAP" if b["open"] <= x.cur_sl else "SL_HIT", min(b["open"], x.cur_sl))
             if hit:
                 tag, price = hit
-                cash += d.settle(p, x, price, ds, tag, cfg, log)
+                cash = (cash + rounding) + d.settle(p, x, price, ds, tag, cfg, log)
+                rounding = 0.
                 log.exits[-1].update(p.origin, exit_reason=tag)
                 del active[sym]
 
         _, sats, comp_mv = valuation(0., "close")
-        eq = cash + core * qb["close"] + sats + comp_mv
+        eq = cash + rounding + core * qb["close"] + sats + comp_mv
         peak = max(peak, eq)
         latched |= cfg.breaker_dd > 0 and (peak - eq) / peak >= cfg.breaker_dd
         log.slot_bars += len(active)
@@ -405,8 +455,17 @@ def us_run_vwap(data, pool=Q4, params=None, *, baseline=BASE_A1, start=None,
             queue_us(log, active, symbols, allowed, frames, params, di, ds,
                      regimes[ds], prior, spy.get(ds, math.nan))
         log.snapshot(ds, active, cash, peak, latched, core, allowed)
-    return legacy.finish(m, cfg, dates, eqs, latched, log, active, frames,
-                         _idle_frac=idle, _regimes=regimes)
+        if trace:
+            log.cash_rounding.append(rounding)
+    require(len(dates) == len(eqs) > 0, "回放日历为空或错位")
+    for order in log.orders:
+        if order["source"] == US_COMP:
+            require(max(order["actual_risk_pct"], order["risk"] / order["equity"])
+                    <= .0175 * order["throttle"], "互补单笔风险越界")
+    resized = sum(actual > 0 for *_, actual in log.conflicts)
+    return prev.prior.result(m, cfg, dates, eqs, latched, log, active, frames,
+                             comp_blocked_native_count=len(log.conflicts) - resized,
+                             comp_resized_native_count=resized, _idle_frac=idle, _regimes=regimes)
 
 
 def queue_crypto(log, active, coins, frames, m, cfg, btc, t):
@@ -501,7 +560,7 @@ def match_crypto(log, active, coins, t, cash, risk_mult, m, cfg):
 
 
 def crypto_run_vwap(bundle, params=None, *, baseline=BASE_A1, oos=False, cfg=None,
-                    start=None, end=None, trace=False):
+                    start=None, end=None, trace=False, cache=None):
     m = _model(params, baseline, "CR")
     cfg = cfg or d.crypto_cfg(oos)
     key = "oos" if oos else "main"
@@ -510,7 +569,7 @@ def crypto_run_vwap(bundle, params=None, *, baseline=BASE_A1, oos=False, cfg=Non
     rates = {} if oos else bundle["funding_main"]
     start = d.ms(start or ("2018-01-01" if oos else "2021-01-01"))
     end = d.ms(end or ("2021-01-01" if oos else "2027-01-01"))
-    frames = {sym: prepare(cd, params) for sym, cd in coins.items()} if params else {}
+    frames = {sym: prepare(cd, params, cache) for sym, cd in coins.items()} if params else {}
     times = sorted({b.open_ms for cd in coins.values() for b in cd.b4h if start <= b.open_ms < end})
     cash = peak = 10000.
     active, daily, free, curve = {}, {}, {}, []
@@ -615,3 +674,356 @@ def rerun_unaffected(base_leg, raw, pool, *, baseline=BASE_A1, **options):
         trial = crypto_run_vwap(raw, baseline=baseline, oos=pool == OOS, **options)
     check_unaffected(base_leg, trial)
     return trial
+
+
+# 阶段 2B。主邻域只改变锚定参数、触发参数、初始止损和单笔风险。
+def vwap_grid(code):
+    p = VWAP_CENTERS[code]
+    us = p.market == "US"
+    if p.anchor == "CALENDAR":
+        axis, values = "period", ("MONTH", "QUARTER") if us else ("WEEK", "MONTH")
+    else:
+        axis, values = "swing_len", (15, 20, 30) if us else (20, 30, 42)
+    trigger, levels = ("k", (1.5, 2., 2.5)) if p.mode == "BAND" else ("poc_len", (30, 40, 60))
+    for a, b, sl, risk in product(values, levels, (1.5, 2.), (.005, .0075)):
+        yield replace(p, **{axis: a, trigger: b}, sl_atr=sl, r_comp=risk)
+
+
+def vwap_neighbors(params):
+    require(params == VWAP_CENTERS.get(params.code), "邻域必须以正式中心为锚")
+    return tuple(p for p in vwap_grid(params.code) if p != params)
+
+
+def vwap_ablations(code):
+    p = VWAP_CENTERS[code]
+    us = p.market == "US"
+    yield replace(p, min_warmup_bars=10 if us else 5)
+    for n in ((10, 20) if us else (12, 36)):
+        yield replace(p, max_hold_bars=n)
+    yield replace(p, cap_comp=1 if us else 2)
+    if us:
+        yield replace(p, scope="BEAR_ONLY")
+    if p.mode == "POC":
+        for bins in (16, 32):
+            yield replace(p, poc_bins=bins)
+
+
+def vwap_calendar_duals():
+    return tuple(replace(p, period="MONTH" if p.market == "US" else "WEEK")
+                 for p in VWAP_CENTERS.values() if p.anchor == "CALENDAR")
+
+
+def combo_neighbors(combo):
+    require(combo.us and combo.cr, "组合缺少一侧中心")
+    return (tuple(replace(combo, us=p) for p in vwap_neighbors(combo.us))
+            + tuple(replace(combo, cr=p) for p in vwap_neighbors(combo.cr)))
+
+
+def judge_vwap(params, *, joints, legs, unchanged, blind, friction, winners, counts,
+               neighbors, paths, baseline=BASE_A1):
+    """接收未舍入差值。邻点可用映射或键值对序列，后者保留重复键供检查。"""
+    require(baseline == BASE_A1, "仅 BASE_A1 可签发")
+    if isinstance(params, VwapCombo):
+        expected = combo_neighbors(params)
+        us, crypto = params.us, params.cr
+        code = "US_CR_COMBO"
+    else:
+        expected = vwap_neighbors(params)
+        us = params if params.market == "US" else None
+        crypto = params if params.market == "CR" else None
+        code = params.code
+    m = SimpleNamespace(a=us, b=crypto, c=None)
+    pairs = list(neighbors.items() if isinstance(neighbors, Mapping) else neighbors)
+    require(len(pairs) == len(expected) and {p for p, _ in pairs} == set(expected),
+            "邻点缺失、重复或混入非主网格参数")
+    require(all(gates.finite(row.get(k)) for _, row in pairs for k in gates.SHORT),
+            "邻点双短窗证据缺失或非法")
+    votes = sum(all(row[k] > 0 for k in gates.SHORT) for _, row in pairs)
+    needed = math.ceil(2 * len(expected) / 3)
+    stress = (d.US_STRESS if us else ()) + (d.CR_STRESS if crypto else ())
+    checks = {
+        "1": gates.joint_gate(joints),
+        "2": gates.long_gate(m, legs, unchanged, blind, {}),
+        "3": all(gates.valid_delta(friction.get(k, {})) and friction[k]["calmar"] > 0
+                 and gates.finite(friction[k].get("trips")) and friction[k]["trips"] <= 0
+                 for k in stress),
+        "4": all(gates.finite(winners.get(k)) and winners[k] <= .05 for k in legacy.WINDOWS),
+        "5": gates.sample_gate(m, counts) and votes >= needed,
+        "6": all(gates.path_gate(paths.get(k, {})) for k in gates.SHORT),
+    }
+    return dict(code=code, gates=checks, passed=all(checks.values()), votes=votes, needed=needed,
+                neighbor_count=len(expected), calmar={k: joints.get(k, {}).get("calmar") for k in gates.JOINT})
+
+
+def select_vwap_combo(verdicts):
+    if isinstance(verdicts, str):
+        verdicts = gates.strict_json(verdicts)
+    selected = {}
+    for code, row in verdicts.items():
+        require(code in VWAP_CENTERS and row.get("code", code) == code, "非正式中心或裁决错配")
+        if row["passed"] is not True or not all(row["gates"].get(str(i)) is True for i in range(1, 7)):
+            continue
+        x = row["calmar"]
+        require(all(gates.finite(x.get(k)) for k in gates.JOINT), "组合排名缺失")
+        rank = (-.5 * (x["Q4_59"] + x["PIT_59"]), -math.fsum(x[k] for k in gates.JOINT) / 4,
+                -x["PIT_59"], code)
+        market = VWAP_CENTERS[code].market
+        if market not in selected or rank < selected[market]:
+            selected[market] = rank
+    if len(selected) < 2:
+        return {"skipped_reason": "fewer_than_2_markets_passed"}
+    return VwapCombo(*(VWAP_CENTERS[selected[k][-1]] for k in ("US", "CR")))
+
+
+def _crypto_diagnostics(base, trial, flow):
+    """同信号配对原生仓，未成交比例乘该仓基准损益。未匹配单独计数。"""
+    pnl = {}
+    for _, sym, start, source, _, value in base["_journal"].flows:
+        if source == NATIVE:
+            pnl[sym, start] = pnl.get((sym, start), 0.) + value
+    fills = {prev.life_key(o)[:-1]: o for o in base["_journal"].orders if o["source"] == NATIVE}
+    costs = []
+    log = trial["_journal"]
+    for _, o, _, planned, actual in log.conflicts:
+        match = fills.get(prev.signal_key(o, None)[:-1])
+        if match:
+            costs.append(pnl[o.sym, match["entry_time"]] * (1. - actual / planned if planned else 1.))
+    result = dict(blocked=trial["comp_blocked_native_count"], resized=trial["comp_resized_native_count"],
+                  unmatched=len(log.conflicts) - len(costs), estimated_cost=math.fsum(costs),
+                  net=flow["net"], correlation=flow["correlation"])
+    if trial["_dates"][0].startswith("2021"):
+        n = sum(day.startswith("2021") for day in trial["_dates"])
+        result["year_2021"] = dict(
+            base=gates.metrics([10000., *base["_eq"][:n]]),
+            trial=gates.metrics([10000., *trial["_eq"][:n]]),
+            net=math.fsum(row.get((CR_COMP, "ADX_LT_25"), 0.) for day, row in flow["rows"].items()
+                          if day.startswith("2021")),
+            fills=sum(o["source"] == CR_COMP and o["entry_time"] < d.ms("2022-01-01")
+                      for o in log.orders))
+    return result
+
+
+def gate_deltas(base, trial, params):
+    """配对单腿的原始指标差、未受影响侧校验、成交流水与盲区。"""
+    us = params.us if isinstance(params, VwapCombo) else params.market == "US"
+    crypto = params.cr if isinstance(params, VwapCombo) else params.market == "CR"
+    legs, unchanged, blind, winners = {}, {}, {}, {}
+    counts = {"a": {}, "b": {}}
+    for pool in legacy.WINDOWS:
+        a, b = base[pool], trial[pool]
+        require(a["code"] == BASE_A1.code, "单腿不是主基准")
+        is_us = pool in ref.US_POOLS
+        if not (us if is_us else crypto):
+            unchanged[pool] = check_unaffected(a, b)
+        else:
+            flow = gates.daily_flows(b)
+            blind[pool] = flow["net"]
+            if not is_us:
+                blind.setdefault("diagnostics", {})[pool] = _crypto_diagnostics(a, b, flow)
+            if pool == CORE:
+                blind["correlation"] = flow["correlation"]
+            counts["a" if is_us else "b"][pool] = sum(
+                o["source"] == (US_COMP if is_us else CR_COMP) for o in b["_journal"].orders)
+        legs[pool] = gates.difference(a, b)
+        winners[pool] = prev.winner_check(a, b)["loss"]
+    return dict(legs=legs, unchanged=unchanged, blind=blind, counts=counts, winners=winners)
+
+
+def vwap_account(data, bundle, key, params=None, *, baseline=BASE_A1, raw=False, cache=None):
+    """四个联合窗各自独立起跑。raw 仅用于关闭降档和熔断后的耦合抽样。"""
+    require(key in legacy.JOINT_WINDOWS, "未知联合窗")
+    label, term = key.split("_")
+    pool, start = legacy.g.POOLS[label], legacy.g.TERMS[term]
+    if isinstance(params, VwapCombo):
+        us, crypto = params.us, params.cr
+    else:
+        us = params if params and params.market == "US" else None
+        crypto = params if params and params.market == "CR" else None
+    u = us_run_vwap(data, pool, us, start=start, end=prev.CR_END, baseline=baseline,
+                    cfg=d.us_cfg(pool == PIT, raw), cache=cache)
+    c = crypto_run_vwap(bundle, crypto, cfg=d.crypto_cfg(raw=raw), baseline=baseline, cache=cache)
+    if term == "89":
+        oos = crypto_run_vwap(bundle, crypto, oos=True, cfg=d.crypto_cfg(True, raw),
+                              baseline=baseline, cache=cache)
+        c = d.splice(oos, c)
+    joint = legacy.g.joint(u, c, start)
+    require((joint["start"], joint["end"]) == legacy.JOINT_WINDOWS[key], "联合日历错位")
+    return dict(us=u, crypto=c, joint=joint)
+
+
+def coupled_paths(base, trial):
+    """两池分别传入关闭降档和熔断的短窗原始账户。"""
+    return {k: gates.coupled_calmar(base[k], trial[k]) for k in gates.SHORT}
+
+
+US_CUTS = ("2012-12-31", "2022-06-30")
+OOS_CUT = "2019-12-31 23:59"
+CORE_CUTS = ("2023-06-30 23:59", "2024-06-15 12:00", "2024-12-31 23:59")
+
+
+def _crypto_cut_input(cut):
+    """只读目标池的原始文件，先剔除未收盘柱与越界费率，再构造日线和指标。"""
+    require(cut in (*CORE_CUTS, OOS_CUT), "未知加密截点")
+    limit = d.ms(cut) + (59999 if cut.endswith("23:59") else -1)
+    if cut == OOS_CUT:
+        key, symbols, root, prefix = "oos", cr.OOS6, cr.DATA_CRYPTO_AUDIT, "oos18"
+    else:
+        key, symbols, root, prefix = "main", cr.CORE6, cr.DATA_CRYPTO_4H, "crypto"
+    raw = {}
+    for sym in symbols:
+        bars = cr.load_crypto_4h_csv(root / f"{prefix}_{sym}_4h.csv")
+        raw[sym] = [b for b in bars if b.close_ms <= limit]
+        require(raw[sym], f"{sym} 截点无行情")
+    daily = {s: prev.prior.completed_days(bars, limit) for s, bars in raw.items()}
+    btc = daily["BTCUSDT"]
+    rs = prev.prior.relative63(btc)
+    coins = {s: prev.prior.CoinData(s, bars, daily[s], rs) for s, bars in raw.items()}
+    atr = cr.cr_atr_4h(btc, 14)
+    keys = sorted({b.utc_key for b in raw["BTCUSDT"]})
+    atrp = {key: atr[i-1] / btc[i-1].close if i else math.nan for i, key in enumerate(keys)}
+    rates = {}
+    if key == "main":
+        for sym in symbols:
+            rates[sym] = cr.load_funding_csv(cr.DATA_CRYPTO_AUDIT / f"funding_{sym}.csv", limit)
+    return limit, {"coins_" + key: {40: coins}, "btc_atrp_" + key: atrp, "funding_main": rates}
+
+
+def _numeric_prefix(full, part, label):
+    # NaN 仅与同一位置的 NaN 匹配，有限值不使用公差。
+    require(np.array_equal(np.asarray(full[:len(part)]), np.asarray(part), equal_nan=True),
+            f"{label} 截断不一致")
+
+
+def _check_features(full, part, market, caches):
+    """每一侧独立递推，只在比较时截取全量输出。"""
+    for sym, asset in part.items():
+        original = full[sym]
+        a, b = ((u.bars if market == "US" else u.b4h) for u in (original, asset))
+        require(a is not b and a[:len(b)] == b, f"{sym} 原始行情错位")
+        x, y = (cache.series(market, sym, bars) for cache, bars in zip(caches, (a, b)))
+        require(x is not y, "复用全量指标")
+        for feature in ("liquidity", "money"):
+            left, right = getattr(x, feature), getattr(y, feature)
+            for field in right._fields:
+                values = getattr(right, field)
+                if isinstance(values, tuple):
+                    require(len(values) == len(b), "特征长度错位")
+                    _numeric_prefix(getattr(left, field), values, f"{sym} {field}")
+        require(x.narrow.nr7[:len(b)] == y.narrow.nr7 and
+                x.narrow.nr7_in_3[:len(b)] == y.narrow.nr7_in_3, f"{sym} NR7 截断不一致")
+        _numeric_prefix(original.atr14, asset.atr14, f"{sym} ATR")
+        if market == "CR":
+            _numeric_prefix(original.day_adx14, asset.day_adx14, f"{sym} ADX")
+            _numeric_prefix(original.rs63, asset.rs63, f"{sym} RS63")
+
+
+def _check_breadth(full, part):
+    a, b = ind.Breadth(full), ind.Breadth(part)
+    result = {}
+    for pool in (PIT, Q4):
+        x, y = a.history(pool), b.history(pool)
+        require(x is not y and x[:len(y)] == y and len(y) == len(part["QQQUSDT"].bars),
+                f"{pool} 广度不一致")
+        for day in y:
+            require(a.at_entry(day.date, pool) == b.at_entry(day.date, pool), "广度双滞后错位")
+        result[pool] = len(y)
+    return result
+
+
+def _check_replay(full, part, limit, crypto):
+    axis, nav = ("_times", "_4h_eq") if crypto else ("_dates", "_eq")
+    times = [t for t in full[axis] if t <= limit]
+    n = len(times)
+    require(0 < n < len(full[axis]) and times == part[axis] and full[nav][:n] == part[nav],
+            "截断日历或净值不一致")
+    if crypto:
+        # 午间截断的最后一天按最后实际收盘估值，不与当日午夜净值比较。
+        daily = {datetime.fromtimestamp(t/1000, timezone.utc).date().isoformat(): eq
+                 for t, eq in zip(times, full[nav][:n], strict=True)}
+        require(list(daily) == part["_dates"] and list(daily.values()) == part["_eq"],
+                "加密日净值不一致")
+    else:
+        require(full["_idle_frac"][:n] == part["_idle_frac"], "闲置现金不一致")
+    a, b = full["_journal"], part["_journal"]
+    if not crypto:
+        require(a.cash_rounding[:n] == b.cash_rounding, "原生结算尾差错位")
+    require(len(b.states) == n and a.states[:n] == b.states, "持仓、队列、冷却或止盈快照不一致")
+    pending, native, comp, remaining = a.states[n-1][-4:]
+    require((tuple(b.pending), b.last_native, b.last_comp) == (pending, native, comp),
+            "期末队列或冷却不一致")
+    actual = tuple((s, p.origin["max_hold_bars"] - p.hold_bars, p.tranches[0].tp)
+                   for s, p in part["_active"].items() if p.source != NATIVE)
+    require(actual == remaining, "剩余持有期或冻结目标不一致")
+    for name in ("flows", "changes", "extra_changes", "conflicts", "open_audit", "core_orders", "rejected"):
+        require([x for x in getattr(a, name) if x[0] <= limit] == getattr(b, name),
+                f"{name} 流水不一致")
+    for name, field in (("orders", "time"), ("exits", "time"), ("lives", "end")):
+        require([x for x in getattr(a, name) if x[field] <= limit] == getattr(b, name),
+                f"{name} 流水不一致")
+    require([o for o in a.signals if o.confirmed_at <= limit] == b.signals, "信号不一致")
+    require({x for x in a.interventions if x[1] <= limit} == b.interventions, "成交标记不一致")
+    for sym, frame in part["_frames"].items():
+        orig = full["_frames"][sym]
+        require(frame.anchors is not orig.anchors and frame.anchors == orig.anchors[:len(frame.anchors)],
+                f"{sym} 锚点不一致")
+        if orig.poc is not None:
+            require(frame.poc is not orig.poc and len(frame.poc) == len(frame.anchors), "POC 未独立重建")
+            _numeric_prefix(orig.poc, frame.poc, f"{sym} POC")
+    return dict(bars=n, max_error=0., pending=len(b.pending), open_count=len(part["_active"]),
+                flows=len(b.flows), symbols=len(part["_frames"]), last=times[-1])
+
+
+def check_us_cut(cut, *, full_data=None):
+    require(cut in US_CUTS, "未知美股截点")
+    full = load_us() if full_data is None else full_data
+    part = load_us(cut)
+    require(max(part["QQQUSDT"].by_date) == cut and
+            all(max(u.by_date) <= cut for u in part.values()), "美股行情越界")
+    caches = IndicatorCache(), IndicatorCache()
+    _check_features(full, part, "US", caches)
+    breadth = _check_breadth(full, part)
+    rows = {}
+    for code, p in VWAP_CENTERS.items():
+        if p.market == "US":
+            a, b = (us_run_vwap(data, PIT, p, trace=True, cache=cache)
+                    for data, cache in zip((full, part), caches))
+            rows[code] = dict(_check_replay(a, b, cut, False), breadth=breadth)
+            del a, b
+    return rows
+
+
+def check_crypto_cut(cut, *, full_bundle=None):
+    full = load_crypto() if full_bundle is None else full_bundle
+    limit, part = _crypto_cut_input(cut)
+    oos = cut == OOS_CUT
+    key = "coins_oos" if oos else "coins_main"
+    left, right = full[key][40], part[key][40]
+    require(set(left) == set(right), "加密标的缺失")
+    funding_last = {}
+    for sym, cd in right.items():
+        require(cd.b4h == [b for b in left[sym].b4h if b.close_ms <= limit], "加密收盘柱错位")
+        if not oos:
+            rates = part["funding_main"][sym]
+            expected = [(t, r) for t, r in zip(*full["funding_main"][sym], strict=True) if t <= limit]
+            require(expected and list(zip(*rates, strict=True)) == expected, "资金费截断错位")
+            funding_last[sym] = rates[0][-1]
+    caches = IndicatorCache(), IndicatorCache()
+    _check_features(left, right, "CR", caches)
+    rows = {}
+    for code, p in VWAP_CENTERS.items():
+        if p.market == "CR":
+            a, b = (crypto_run_vwap(data, p, oos=oos, trace=True, cache=cache)
+                    for data, cache in zip((full, part), caches))
+            rows[code] = dict(_check_replay(a, b, limit, True), limit=limit,
+                              funding_last=funding_last, skipped_reason="us_only_breadth")
+            del a, b
+    return rows
+
+
+def verify_truncations():
+    data, bundle = load_us(), load_crypto()
+    rows = {cut: check_us_cut(cut, full_data=data) for cut in US_CUTS}
+    for cut in (OOS_CUT, *CORE_CUTS):
+        rows[cut] = check_crypto_cut(cut, full_bundle=bundle)
+    require(len(rows) == 6 and all(len(group) == 4 for group in rows.values()), "截断组数错误")
+    return rows

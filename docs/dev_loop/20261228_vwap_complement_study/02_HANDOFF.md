@@ -153,3 +153,54 @@ collecting ... collected 76 items
 - 两侧互补冷却均从实际成交索引开始，在下一次信号排队时检查。美股用 QQQ 交易日索引差至少 3，加密用本标的实际 4H 柱索引差至少 4。通过后仍需下一交易日或准点次柱才能成交。拒单不写冷却。样本末尾保留待撮合订单，不构造未来行情。
 - `rerun_unaffected(base_leg, raw, pool, baseline=..., **options)` 从原始输入重跑，调用方应传入同一基线、时间窗口和配置。`check_unaffected(base_leg, trial_leg)` 检查账户、净值、账本、平仓记录及持仓容器的独立性，并严格检查日历、有限值与逐日零误差。校验失败抛出 `ValueError`。
 - 开工前已有未跟踪文件 `codex_design_review_session.json` 和 `codex_session.json`，均在任务目录，未纳入本轮变更。未修改冻结模块、生产配置或阶段 1 指标文件，未推送、打标签或部署。
+
+---
+
+## 阶段 2B 第 1 轮交接单
+
+开工提交为 `75235ef`，分支为 `feat/vwap-complement-study`。本轮依据冻结版规格第 2.5、2.6、4、5.2 节及 `03_AUDIT_P2_R1.md` 实施，仅改动以下三个文件。
+
+| 文件 | 本轮工作 |
+| --- | --- |
+| `backtest/vwap_complement_engine.py` | 闭合 P2-01，新增参数矩阵、隔离缓存、联合窗账户、六门禁、跨市场组合及独立截断校验 |
+| `backtest/test_vwap_complement.py` | 更新核心清仓顺序测试，增加 19 项测试，含参数化用例 |
+| `docs/dev_loop/20261228_vwap_complement_study/02_HANDOFF.md` | 追加本轮执行记录、接口和假设 |
+
+### 验收结果
+
+工作目录为 `D:\WORKING\wt_vwap_complement`。以下命令退出码为 0，保留实际输出摘录。
+
+```powershell
+..\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe -m pytest backtest/test_vwap_complement.py -v
+```
+
+```text
+collecting ... collected 95 items
+backtest/test_vwap_complement.py::test_verify_truncations_all_six_dates PASSED [ 81%]
+backtest/test_vwap_complement.py::test_actual_paired_gates_and_independence PASSED [ 98%]
+backtest/test_vwap_complement.py::test_actual_coupled_short_windows PASSED [100%]
+======================= 95 passed in 109.53s (0:01:49) ========================
+```
+
+| 项目 | 实测及判定 |
+| --- | --- |
+| 美股四池零互补成交 | `Q4_NEW34`、`CRASHED_50`、`LEGACY_27Y`、`PIT_TOP30_27Y` 均为 0 次干预，逐日最大误差均为 `0.0` |
+| 主矩阵 | 8 个中心加 232 个主邻点，共 240 个唯一点。44 个消融点与主网格无交集，其中美股 24、加密 20。4 个日历副周期点均属于主邻点 |
+| 投票与组合 | 日历 23 取 16，波段 35 取 24。组合 46 取 31、58 取 39、70 取 47，全部覆盖差一票、刚达线、缺摩擦情景、双侧样本及盲区检查。缺邻点、重复、消融混入及 `BASE` 签发被拦截 |
+| 真实门禁输入 | 按真实单腿计算盯市、样本、原生赢家损失和独立侧误差，注入 `1e-9` 偏差被拦截。`Q4_59`、`PIT_59` 各用 2159 个交易日历样本，关闭降档及熔断，共用固定抽样规则，各跑 5000 次，种子 20261213、块长 30、期限 1825 |
+| 美股截断 | `PIT_TOP30_27Y` 的 2012-12-31、2022-06-30 各 4 个中心，8 组最大误差均为 `0.0`，含 PIT 和 Q4 广度及双滞后口径 |
+| 加密截断 | `OOS6` 的 2019-12-31 23:59 及 `CORE6` 的 2023-06-30 23:59、2024-06-15 12:00、2024-12-31 23:59 各 4 个中心，16 组最大误差均为 `0.0`。时间均为 UTC，日末加 59999 毫秒，午间减 1 毫秒，排除新开柱与整点资金费 |
+
+### 发现与处理
+
+- P2-01 现按 `if (frac <= 0 or latched) and core > 0` 无条件提前卖出核心，之后计算降档权益。正常半配仍在原生撮合与互补买入之间执行。本条替代上轮关于核心清仓顺序的描述。
+- 仅改清仓条件后，用 `min_warmup_bars=100000` 禁用互补成交，四个美股池仍有尾差。按上表池序，最大绝对误差依次为 `1.4551915228366852e-10`、`7.275957614183426e-11`、`8.149072527885437e-10`、`3.4924596548080444e-10`。诊断显示原生满额分项扣费与预先下调买入金额的运算顺序不同。现首日核心比例及首次互补成交前的原生计算沿用基线，首次互补成交后继续使用试验侧的保守额度。原生满额扣费如有负舍入尾差，仅允许不超过现金值的两个浮点最小间距，单列至 `cash_rounding` 并带回估值与下一次结算，不产生可花现金。互补订单始终按含手续费的可负担金额及风险硬上限计算。复测使用逐位相等判据，没有放宽净值公差。
+- 首次截断定向测试命令为 `..\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe -m pytest backtest/test_vwap_complement.py -v -k verify_truncations --tb=short`，输出 `1 failed, 76 deselected in 73.37s`。测试错误地把 2012 截点的 3476 个广度日与 3269 个账户日等同。广度包含 2000 年以前的单股预热，已改用原始 QQQ 日历核对两池广度长度，账户仍按独立起始日核对。定向矩阵与清仓测试输出为 `14 passed, 78 deselected in 0.34s`，最终完整测试见上。
+
+### 接口、假设与阶段边界
+
+- `vwap_grid(code)` 与 `vwap_ablations(code)` 分别生成主网格及单变量消融。`vwap_neighbors(params)` 和 `combo_neighbors(combo)` 仅允许正式中心。`vwap_calendar_duals()` 返回可直接用作主网格键的四个参数对象。
+- 回放通过 `cache=IndicatorCache()` 显式共享同一批次指标。外层按市场、原始时间与 OHLCV 的 SHA-256、标的隔离，内层分别按锚定参数和 POC 窗口、箱数缓存。风险和止损变化不重复构造指标。每次 `check_us_cut` 或 `check_crypto_cut` 内部强制新建全量侧与截断侧两个缓存，截断侧独立读取原始文件。加密按目标池单独加载，以便在 2019 年无需 CORE6 行情。
+- `verify_truncations()` 按截点、中心编号返回 24 组证据。逐项校验账户日历、净值、快照、排队、冷却、剩余持有期、冻结目标、订单及盯市流水、锚点、POC 和四项只读特征。预热缺失必须在相同位置，加密按 `us_only_breadth` 跳过广度。
+- `gate_deltas` 提供六单腿差值、未受影响侧独立性校验、盯市、样本及赢家保护。机会成本按同一原生信号在基线的净损益乘被阻挡比例估算，未配对单列。`vwap_account` 用于联合窗，`coupled_paths` 输入关闭降档和熔断的双短窗账户。`judge_vwap` 接收未舍入证据及邻点键值对，需保留重复输入时传键值对序列。`select_vwap_combo` 按两侧各自的六门禁结果择优，返回 `VwapCombo` 或跳过原因。
+- 本轮测试了矩阵生成、门禁逻辑、组合通过及跳过分支。门槛边界采用可控证据，未对所有参数点执行全量离线认证，也未签发真实中心或组合的交易结论。未实施四合一 FWL 归因、认证脚本、认证产物或终审报告。未访问分钟线目录，未改动冻结文件，未推送、打标签或部署。原有两个未跟踪会话文件保持原状。

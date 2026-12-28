@@ -587,6 +587,9 @@ def test_us_core_liquidation_between_native_and_comp(monkeypatch):
 
     monkeypatch.setattr(e, "enter", observed)
     fake_us(monkeypatch, names=("Z", "X"), native=native, share=[.5, 0., 0., 0., 0.])
+    assert fills == [(src, ["2024-12-31", "2025-01-02"]) for src in (e.NATIVE, e.US_COMP)]
+    fills.clear()
+    fake_us(monkeypatch, names=("Z", "X"), native=native, share=[.7, .5, .5, .5, .5])
     assert fills == [(e.NATIVE, ["2024-12-31"]), (e.US_COMP, ["2024-12-31", "2025-01-02"])]
 
 
@@ -797,3 +800,220 @@ def test_real_core_funding_per_fill_and_oos_weekly(study):
                 times, values = study.bundle["funding_main"][x["sym"]]
                 rate = math.fsum(r for t, r in zip(times, values) if x["start"] < t <= x["time"])
             assert x["funding"] == pytest.approx(x["d"] * x["notional"] * rate, abs=1e-12)
+
+
+# 阶段 2B：从截断原始数据独立回放全部正式中心。
+def test_verify_truncations_all_six_dates(study):
+    rows = e.verify_truncations()
+    assert set(rows) == {"2012-12-31", "2022-06-30", "2019-12-31 23:59", "2023-06-30 23:59",
+                         "2024-06-15 12:00", "2024-12-31 23:59"}
+    assert sum(map(len, rows.values())) == 24
+    for cut, group in rows.items():
+        market = "US" if cut in e.US_CUTS else "CR"
+        assert set(group) == {k for k, p in e.VWAP_CENTERS.items() if p.market == market}
+        for row in group.values():
+            assert row["max_error"] == 0. and row["flows"] > 0 and row["symbols"] > 0
+            if market == "US":
+                assert row["last"] == cut
+                # 单股与广度从上市历史开始预热，账户从 2000 年开始。
+                days = study.data["QQQUSDT"].by_date[cut] + 1
+                assert row["breadth"] == {e.Q4: days, e.PIT: days}
+                assert days > row["bars"]
+            else:
+                assert row["limit"] == e.d.ms(cut) + (-1 if cut.endswith("12:00") else 59999)
+                assert row["last"] + H4 - 1 == row["limit"]
+                assert row["skipped_reason"] == "us_only_breadth"
+                if cut == e.OOS_CUT:
+                    assert not row["funding_last"]
+                else:
+                    assert len(row["funding_last"]) == 6 and max(row["funding_last"].values()) <= row["limit"]
+
+
+def test_grid_ablation_dual_counts_and_single_variable():
+    main, neighbors, ablations = [], [], []
+    for code, center in e.VWAP_CENTERS.items():
+        group = list(e.vwap_grid(code))
+        nearby = e.vwap_neighbors(center)
+        controls = list(e.vwap_ablations(code))
+        main.extend(group)
+        neighbors.extend(nearby)
+        ablations.extend(controls)
+        assert len(group) == (24 if center.anchor == "CALENDAR" else 36)
+        assert group.count(center) == 1 and set(group) == {center, *nearby}
+        assert {p.r_comp for p in group} == {.005, .0075}
+        assert {p.sl_atr for p in group} == {1.5, 2.}
+        if center.anchor == "SWING":
+            assert {p.swing_len for p in group} == ({15, 20, 30} if center.market == "US" else {20, 30, 42})
+        if center.mode == "BAND":
+            assert {p.k for p in group} == {1.5, 2., 2.5}
+        else:
+            assert {p.poc_len for p in group} == {30, 40, 60}
+        assert all(sum(vars(p)[k] != val for k, val in vars(center).items()) == 1 for p in controls)
+    assert len(e.VWAP_CENTERS) == 8 and len(main) == len(set(main)) == 240
+    assert len(neighbors) == len(set(neighbors)) == 232
+    assert len(ablations) == len(set(ablations)) == 44 and set(main).isdisjoint(ablations)
+    assert sum(p.market == "US" for p in ablations) == 24
+    duals = e.vwap_calendar_duals()
+    assert len(set(duals)) == len(duals) == 4 and set(duals) <= set(neighbors)
+    assert all(p.period == ("MONTH" if p.market == "US" else "WEEK") for p in duals)
+
+
+def test_cache_isolation_and_effective_keys():
+    data = [dict(b, date=str(i), open=b["close"]) for i, b in enumerate(sample(100))]
+    asset = NS(symbol="X", bars=data)
+    cache = e.IndicatorCache()
+    p = replace(US, mode="POC")
+    a = e.prepare(asset, p, cache)
+    b = e.prepare(asset, replace(p, sl_atr=2., r_comp=.0075), cache)
+    assert a.poc is b.poc and a.anchors is b.anchors
+    c = e.prepare(asset, replace(p, period="MONTH"), cache)
+    assert c.anchors is not a.anchors and c.poc is a.poc
+    c = e.prepare(asset, replace(p, poc_len=60), cache)
+    assert c.anchors is a.anchors and c.poc is not a.poc
+    assert e.prepare(NS(symbol="Y", bars=data), p, cache).poc is not a.poc
+    assert e.prepare(asset, p, e.IndicatorCache()).poc is not a.poc
+    data[44]["volume"] = 1e8
+    b = e.prepare(asset, p, cache)
+    assert a.poc is not b.poc and a.anchors[44] != b.anchors[44]
+
+
+def gate_inputs(p):
+    def delta():
+        return dict(calmar=.021, sharpe=.01, cagr_pct=-.2, maxdd_pct=.2, trips=0)
+
+    points = e.combo_neighbors(p) if isinstance(p, e.VwapCombo) else e.vwap_neighbors(p)
+    return dict(joints={k: delta() for k in e.gates.JOINT},
+                legs={k: delta() for k in e.legacy.WINDOWS},
+                unchanged=dict.fromkeys(e.legacy.WINDOWS, 0.),
+                blind={e.Q4: 1., e.PIT: 1., e.CORE: 1., "correlation": .349},
+                friction={k: delta() for k in e.d.US_STRESS + e.d.CR_STRESS},
+                winners=dict.fromkeys(e.legacy.WINDOWS, .05),
+                counts={"a": {e.Q4: 20, e.PIT: 20}, "b": {e.CORE: 20}},
+                neighbors=[(x, dict.fromkeys(e.gates.SHORT, .001)) for x in points],
+                paths={k: dict(runs=5000, days=2159, sampling=e.gates.SAMPLING.copy(),
+                               invalid_zero_mdd_count=0, delta_p50_calmar=.001, delta_p99_mdd=0.,
+                               delta_trip=0., p_calmar_win=.65, p_tie=.35) for k in e.gates.SHORT})
+
+
+US_SW = e.VWAP_CENTERS["VWAP_US_SWING_POC"]
+CR_SW = e.VWAP_CENTERS["VWAP_CR_SWING_BAND"]
+
+
+@pytest.mark.parametrize("p,n,threshold", [(US, 23, 16), (CR_SW, 35, 24),
+    (e.VwapCombo(US, CR), 46, 31), (e.VwapCombo(US, CR_SW), 58, 39),
+    (e.VwapCombo(US_SW, CR), 58, 39), (e.VwapCombo(US_SW, CR_SW), 70, 47)])
+def test_vwap_vote_boundary(p, n, threshold):
+    proof = gate_inputs(p)
+    pairs = proof["neighbors"]
+    assert len(pairs) == len(dict(pairs)) == n
+    if isinstance(p, e.VwapCombo):
+        assert all((x.us == p.us) != (x.cr == p.cr) for x, _ in pairs)
+    for _, row in pairs[threshold:]:
+        row["PIT_59"] = 0.
+    result = e.judge_vwap(p, **proof)
+    assert result["passed"] and result["votes"] == result["needed"] == threshold
+    pairs[threshold-1][1]["Q4_59"] = 0.
+    assert not e.judge_vwap(p, **proof)["gates"]["5"]
+
+
+def test_vwap_bad_evidence_and_unaffected():
+    proof = gate_inputs(US)
+    with pytest.raises(ValueError, match="BASE_A1"):
+        e.judge_vwap(US, **proof, baseline=e.BASE)
+    pairs = proof["neighbors"]
+    for bad in (pairs[:-1], pairs+[pairs[0]], pairs[:-1]+[pairs[0]],
+                pairs[:-1]+[(next(e.vwap_ablations(US.code)), pairs[0][1])]):
+        with pytest.raises(ValueError, match="邻点"):
+            e.judge_vwap(US, **{**proof, "neighbors": bad})
+    proof["unchanged"][e.CORE] = 1e-9
+    assert not e.judge_vwap(US, **proof)["gates"]["2"]
+
+
+def test_combo_requires_both_markets_and_all_gate_inputs():
+    p = e.VwapCombo(US, CR)
+    for key in e.d.US_STRESS + e.d.CR_STRESS:
+        proof = gate_inputs(p)
+        del proof["friction"][key]
+        assert not e.judge_vwap(p, **proof)["gates"]["3"]
+    for gate, group, key, field, bad in [
+            ("1", "joints", "PIT_59", "calmar", .02),
+            ("2", "legs", e.OOS, "calmar", None),
+            ("3", "friction", "SL40", "trips", 1),
+            ("5", "counts", "a", e.PIT, 19),
+            ("5", "counts", "b", e.CORE, 19),
+            ("6", "paths", "Q4_59", "p_calmar_win", .64999999),
+            ("6", "paths", "PIT_59", "invalid_zero_mdd_count", 1)]:
+        proof = gate_inputs(p)
+        proof[group][key][field] = bad
+        assert not e.judge_vwap(p, **proof)["gates"][gate]
+    for key in (e.PIT, e.Q4, e.CORE, "correlation"):
+        proof = gate_inputs(p)
+        proof["blind"][key] = .35 if key == "correlation" else 0.
+        assert not e.judge_vwap(p, **proof)["gates"]["2"]
+    proof = gate_inputs(p)
+    proof["winners"][e.OOS] = .050000001
+    assert not e.judge_vwap(p, **proof)["gates"]["4"]
+
+
+def test_combo_selection_lexical_and_numeric_ties():
+    skipped = {"skipped_reason": "fewer_than_2_markets_passed"}
+    results = {p.code: e.judge_vwap(p, **gate_inputs(p)) for p in (US_SW, US)}
+    assert e.select_vwap_combo(results) == skipped
+    results[CR.code] = e.judge_vwap(CR, **gate_inputs(CR))
+    results[CR.code]["gates"]["6"] = False
+    assert e.select_vwap_combo(results) == skipped
+    results[CR.code]["gates"]["6"] = True
+    assert e.select_vwap_combo(results) == e.VwapCombo(US, CR)
+    results[US_SW.code]["calmar"]["PIT_89"] = .1
+    assert e.select_vwap_combo(results).us == US_SW
+    results[US.code]["calmar"]["PIT_59"] = .04
+    assert e.select_vwap_combo(results).us == US
+
+
+@pytest.mark.parametrize("pool", e.ref.US_POOLS)
+def test_us_no_comp_fills_exact(study, pool):
+    base = e.us_run_vwap(study.data, pool)
+    trial = e.us_run_vwap(study.data, pool, replace(US, min_warmup_bars=100000))
+    assert trial["interventions"] == 0 and e.check_unaffected(base, trial) == 0.
+
+
+def test_combo_strict_json_and_pit_tiebreak():
+    with pytest.raises(ValueError, match="重复键"):
+        e.select_vwap_combo('{"x":1,"x":2}')
+    with pytest.raises(ValueError, match="非有限数"):
+        e.select_vwap_combo('{"x":NaN}')
+    results = {p.code: e.judge_vwap(p, **gate_inputs(p)) for p in (US, US_SW, CR)}
+    results[US.code]["calmar"].update(Q4_59=.05, PIT_59=.03)
+    results[US_SW.code]["calmar"].update(Q4_59=.03, PIT_59=.05)
+    assert e.select_vwap_combo(results) == e.VwapCombo(US_SW, CR)
+
+
+def test_actual_paired_gates_and_independence(study):
+    base, trial = {}, {}
+    for pool in e.ref.US_POOLS:
+        base[pool] = e.us_run_vwap(study.data, pool)
+        trial[pool] = e.rerun_unaffected(base[pool], study.data, pool)
+    for pool in (e.CORE, e.OOS):
+        base[pool] = e.crypto_run_vwap(study.bundle, oos=pool == e.OOS)
+        trial[pool] = e.crypto_run_vwap(study.bundle, CR, oos=pool == e.OOS)
+    proof = e.gate_deltas(base, trial, CR)
+    assert proof["unchanged"] == dict.fromkeys(e.ref.US_POOLS, 0.)
+    assert proof["counts"]["b"][e.CORE] > 0
+    assert proof["blind"]["diagnostics"][e.CORE]["year_2021"]["fills"] >= 0
+    assert set(proof["winners"]) == set(e.legacy.WINDOWS)
+    trial[e.PIT]["_eq"][10] += 1e-9
+    with pytest.raises(ValueError, match="净值偏差"):
+        e.gate_deltas(base, trial, CR)
+
+
+def test_actual_coupled_short_windows(study):
+    def replay(params):
+        return {k: e.vwap_account(study.data, study.bundle, k, params, raw=True)
+                for k in e.gates.SHORT}
+
+    base, trial = replay(None), replay(CR)
+    paths = e.coupled_paths(base, trial)
+    for k in e.gates.SHORT:
+        assert e.check_unaffected(base[k]["us"], trial[k]["us"]) == 0.
+        assert paths[k]["days"] == 2159 and paths[k]["runs"] == 5000
+        assert paths[k]["sampling"] == dict(runs=5000, seed=20261213, block=30, horizon=1825)
