@@ -388,3 +388,123 @@ git ls-files --others --exclude-standard
 ```
 
 六条命令均退出 0。两次空白检查无错误。相对 `origin/feat/rt19-sfp-complement` 的工作区与已提交差异均仅见本课题新增文件。工作区本轮修改四个回测文件和本交接单，新增终审报告。原有未跟踪的 `codex_design_review_session.json`、`codex_session.json` 保留原状。未修改冻结文件或生产配置，未推送、打标签、部署或下单。
+
+## 第四阶段 · 老法师全局审查 R1 定向返工（第 2 轮）
+
+依据 `03_GLOBAL_REVIEW_ELDER.md` 和 `01_SPEC.md` v2.1，在 `c007aa0` 上处理四项意见。
+
+### 逐项销项
+
+- **P1-01**　`.gitattributes` 仅追加 `backtest/results_vwap_complement_cert.json text eol=lf`，保留原四行。`source_sha256` 仅归一化 CRLF 为 LF，用于 14 份源码和 125 份原始输入。全量计算前后重算指纹并校验加载清单。`verify` 保留严格解析与原始字节比较，重放前另比对输入指纹。没有改动冻结模块中的原始字节哈希函数。
+- **P2-01**　`match_crypto` 在首次互补实成交前按基准路径计算原生预算、数量并传递权益。挂单和拒单不切换路径。首笔互补单、此后所有单及被裁剪的原生单均严格复核风险比例。名义额、杠杆、撮合优先级和门禁阈值不变。
+- **P3-01**　报告第 34 行明确原生美股吊灯距离为 `3.5 × min(当前 ATR14, 1.5 × 入场 ATR14)`，先限制波幅再乘系数。
+- **P3-02**　报告第 656 行限定开盘跳空资金费截止口径仅适用于 VWAP 互补仓的开盘价退出。原生加密仓沿用洁净室收盘时间标签。
+
+### 首次生成异常与处理
+
+首版修复尝试生成时退出码为 1，末行 `ValueError: 单笔风险越界`。冻结的 `legacy.finish` 对含互补参数的整个账本按成交量反算风险比例，包含尚未发生互补交易的原生单。实测洁净室路径在核心池与样本外池分别最多出现 2 和 1 个浮点末位的反算差。
+
+本轮将本引擎加密侧检查移到逐笔成交处。基准路径未被裁剪的原生单直接核对风险金额不超过权益乘降档后上限、名义额不超过预算按止损距离折算的金额，避免反算舍入。其余单继续逐笔核对实际和预算风险比例。未引入容差，未截改账本。五个变化的核心池单腿摘要中 `max_risk_cap_usage` 从 `1.0` 变为 `1.0000000000000002`，如实保留基准反算尾数。
+
+### 回归与证据复核
+
+将加密日历偏离带预热设为 `100000`，独立运行无参数基准与零互补成交试验，比较逐日和四小时数组并分别拼接两个短窗，实测输出如下。
+
+```
+CORE6 days 2163 fills 0 max_error 0.0 4h_equal True
+Q4_59 delta_calmar 0.0
+PIT_59 delta_calmar 0.0
+OOS6 days 1096 fills 0 max_error 0.0 4h_equal True
+```
+
+真实 Git 测试为每个配置创建临时索引，使用当前属性、实际输入与认证文件，经 `git checkout-index` 检出。`core.autocrlf=true` 和 `false` 分别得到 CRLF 与 LF 输入，两次均 125/125 指纹一致、认证 JSON 保持 LF。向临时行情文件追加空格，以及给认证文件注入 CRLF 或 UTF-8 BOM，均由正式验签入口拒绝。单测只替换耗时的整份重放函数，以下两次命令行验签都未替换计算入口。另一次 LF 验签在临时 Git 目录检出最小依赖，复用主仓虚拟环境的绝对路径，不先生成或改写待验文件。
+
+重新生成认证文件，退出码 `0`。
+
+```powershell
+..\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe backtest/run_vwap_complement_cert.py
+```
+
+```
+BASE_A1 六单腿与四联合窗逐日最大误差 0.0
+BASE 六单腿与四联合窗逐日最大误差 0.0
+物理截断 24 组误差 0.0
+生成完成 results_vwap_complement_cert.json 2765945 bytes
+```
+
+当前工作树独立全量重放，退出码 `0`。
+
+```powershell
+..\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe backtest/run_vwap_complement_cert.py --verify
+```
+
+```
+独立全量重放校验通过 vwap_complement_v1
+```
+
+新研究全套测试，退出码 `0`。
+
+```powershell
+..\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe -m pytest backtest/test_vwap_complement.py -v
+```
+
+```
+collecting ... collected 118 items
+backtest/test_vwap_complement.py::test_crypto_no_comp_fills_exact[CORE6] PASSED [ 78%]
+backtest/test_vwap_complement.py::test_crypto_no_comp_fills_exact[OOS6] PASSED [ 79%]
+backtest/test_vwap_complement.py::test_vwap_git_checkout_fingerprints[true] PASSED [ 88%]
+backtest/test_vwap_complement.py::test_vwap_git_checkout_fingerprints[false] PASSED [ 89%]
+======================= 118 passed in 209.92s (0:03:29) =======================
+```
+
+五套历史兼容回归，退出码 `0`。
+
+```powershell
+..\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe -m pytest backtest/test_chan_fib_core.py backtest/test_pure_chan_signals.py backtest/test_pure_chan_phase2_cert.py backtest/test_chan_complement_phase3.py backtest/test_rt19_sfp_complement.py -v
+```
+
+```
+collecting ... collected 393 items
+======================= 393 passed in 401.72s (0:06:41) =======================
+```
+
+临时 LF 检出目录独立全量重放，退出码 `0`。
+
+```powershell
+D:\WORKING\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe backtest/run_vwap_complement_cert.py --verify
+```
+
+```
+core.autocrlf=false inputs LF 125/125, cert bytes 2765945
+独立全量重放校验通过 vwap_complement_v1
+```
+
+新旧测试合计 511 项通过。双基线 20 项、未受影响侧和 6 截点 24 组物理截断最大误差均为 `0.0`。逐字段对照上轮认证，8 个正式中心在两条基线下的试验记录均完全相同。试验变化集中于 `VWAP_CR_CAL_POC_N04` 至 `N07` 的部分记录。153 个数值变化均保留原正负方向且显示到小数点后六位不变，另有 34 个曲线或账本摘要变化。复算报告 26 表、374 行、2700 个值（含 1136 个双基准增量与消融值），全部符合显示精度。已同步报告中的文件长度、指纹与换行口径。
+
+六门禁结果保持 0/8，主邻点仍为 1/232，`US_CR_COMBO` 因 `fewer_than_2_markets_passed` 跳过，维持 `BASE_A1`。归因与全部截断证据不变。本轮不改变原研究的数据边界及探索性定位。
+
+### 文件清单与磁盘原始字节 SHA-256
+
+本轮另追加本交接单 `docs/dev_loop/20261228_vwap_complement_study/02_HANDOFF.md`，不在正文中自引其摘要。下表记录当前工作树原始字节，源码与输入在认证内另按 LF 规范计算。
+
+| 文件 | 字节数 | SHA-256 |
+| --- | ---: | --- |
+| `.gitattributes` | 288 | `2d4f73e42a7168a4070ed963e2733e2238d9be3c2a79513e7bcbf47510ac6282` |
+| `backtest/run_vwap_complement_cert.py` | 19859 | `cb40b69d90e0a561e178056a92679f35ff01435c442ab82400498c3a3b4c7538` |
+| `backtest/vwap_complement_engine.py` | 60729 | `ae650194f91d8364b205ead47c9454cec58cfd6dafc0257009059ba4cf765147` |
+| `backtest/test_vwap_complement.py` | 60176 | `cab7d64ed0ff549731b53f65c64b7edd8a7f94d33c2e14e9f6932c909d5cc71f` |
+| `backtest/results_vwap_complement_cert.json` | 2765945 | `98e7f9c0f24d28fc08b71981114cda6d08289a0673b75a99ad35fb8078322458` |
+| `docs/vwap_complement_cert_20261228.md` | 68173 | `69ddf41b7cfd45f59410eb85f2aa256981ce893b3cd6e1c4c56727006d80556a` |
+
+### 边界核验
+
+```powershell
+git status --short --untracked-files=all
+git diff --check
+git diff --cached --check
+git diff --name-status origin/feat/rt19-sfp-complement
+git diff --name-status origin/feat/rt19-sfp-complement HEAD
+git ls-files --others --exclude-standard
+```
+
+六条命令均退出 0。空白检查通过，Git 对源码和文档提示工作树换行转换，认证文件为 `i/lf w/lf attr/text eol=lf`。相对研究起点仅属性文件为 v2.1 许可的单行追加，其余差异均为课题新增白名单及任务交接文件。保留原有未跟踪会话 `codex_design_review_session.json`、`codex_elder_session.json` 和 `codex_session.json`。未修改冻结引擎、生产文件或 Git 配置，未推送、打标签或部署。

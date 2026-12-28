@@ -2,6 +2,7 @@
 import hashlib
 import math
 import random
+import subprocess
 from copy import deepcopy
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
@@ -983,6 +984,21 @@ def test_us_no_comp_fills_exact(study, pool):
     assert trial["interventions"] == 0 and e.check_unaffected(base, trial) == 0.
 
 
+@pytest.mark.parametrize("pool", [e.CORE, e.OOS])
+def test_crypto_no_comp_fills_exact(study, pool):
+    base = e.crypto_run_vwap(study.bundle, oos=pool == e.OOS)
+    trial = e.crypto_run_vwap(study.bundle, replace(CR, min_warmup_bars=100000), oos=pool == e.OOS)
+    assert trial["interventions"] == 0 and not trial["_journal"].last_comp
+    assert e.check_unaffected(base, trial) == 0.0
+    if pool == e.CORE:
+        for key in e.gates.SHORT:
+            stock = cert.stock_window(study.data, key, e.BASE_A1)
+            start = cert.g.TERMS["59"]
+            a = cert.g.joint(stock, base, start)
+            b = cert.g.joint(stock, trial, start)
+            assert e.gates.difference(a, b)["calmar"] == 0.0
+
+
 def test_combo_strict_json_and_pit_tiebreak():
     with pytest.raises(ValueError, match="重复键"):
         e.select_vwap_combo('{"x":1,"x":2}')
@@ -1168,10 +1184,56 @@ def test_report_data_boundaries_and_frozen_comparisons(study):
         assert tuple(pools[k]["blocked"] for k in (e.CORE, e.OOS)) == blocked
 
 
+@pytest.mark.parametrize("autocrlf", ["true", "false"])
+def test_vwap_git_checkout_fingerprints(tmp_path, monkeypatch, autocrlf):
+    # 临时索引只放本课题的输入、认证文件和实际属性规则，不改工作树。
+    root = e.cr.ROOT_DIR
+    result = cert.RESULT.relative_to(root)
+    raw = cert.RESULT.read_bytes()
+    saved = cert.h.strict_json(raw.decode("utf-8"))
+    inputs = saved["config"]["inputs"]
+    assert len(inputs) == 125
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    def git(*args):
+        subprocess.run(["git", "-c", "core.autocrlf=" + autocrlf, *args], cwd=repo,
+                       check=True, capture_output=True)
+
+    git("init", "-q")
+    for rel in [".gitattributes", result, *inputs]:
+        target = repo / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((root / rel).read_bytes().replace(b"\r\n", b"\n"))
+    git("add", "-f", ".")
+    git("checkout-index", "--all", "--prefix=checkout/")
+    tree = repo / "checkout"
+    checked = tree / result
+    assert checked.read_bytes() == raw == cert.serialize(saved)
+    for key in ("DATA_US_27Y", "DATA_CRYPTO_4H", "DATA_CRYPTO_AUDIT"):
+        monkeypatch.setattr(e.cr, key, tree / getattr(e.cr, key).relative_to(root))
+    monkeypatch.setattr(e.cr, "ROOT_DIR", tree)
+    for rel in inputs:
+        assert (b"\r\n" in (tree / rel).read_bytes()) == (autocrlf == "true")
+    assert cert.input_fingerprints() == inputs
+    # 仅省略成功路径的长耗时回放，保留正式输入指纹核对和严格字节比较。
+    monkeypatch.setattr(cert, "document", lambda: saved)
+    cert.verify(checked)
+    for bad in (raw.replace(b"\n", b"\r\n"), b"\xef\xbb\xbf" + raw):
+        checked.write_bytes(bad)
+        with pytest.raises(ValueError):
+            cert.verify(checked)
+    checked.write_bytes(raw)
+    path = cert.p.prior.crypto_files()[0]
+    path.write_bytes(path.read_bytes() + b" ")
+    with pytest.raises(ValueError, match="原始输入指纹不一致"):
+        cert.verify(checked)
+
+
 @pytest.fixture(scope="module")
 def cert_fixture():
     # 只替换耗时的全量计算入口，保留正式 JSON 解析、硬计数与完整逐字节比较。
-    cfg = cert.configuration({str(i): "a"*64 for i in range(125)})
+    cfg = cert.configuration(cert.input_fingerprints())
     doc = dict(schema=cert.SCHEMA, config=cfg, baselines={}, trials={}, combo={},
                verdicts={k: {"passed": False} for k in cert.CENTERS},
                truncations={cut: {str(i): {"max_error": 0.} for i in range(4)} for cut in cfg["cutoffs"]},
@@ -1207,7 +1269,8 @@ def test_verify_rejects_tampering(tmp_path, monkeypatch, cert_fixture, field):
     elif field == "duplicate_point":
         rows[US.code+"_N01"] = rows[US.code+"_N00"]
     elif field == "fingerprint":
-        altered["config"]["inputs"]["0"] = "b"*64
+        inputs = altered["config"]["inputs"]
+        inputs[next(iter(inputs))] = "b"*64
     elif field == "rehashed":
         rows[US.code]["legs"][e.PIT] = {"curve_sha256": cert.prior.digest([1., 2.])}
     elif field == "baseline":

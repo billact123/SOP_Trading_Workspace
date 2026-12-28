@@ -530,13 +530,15 @@ def match_crypto(log, active, coins, t, cash, risk_mult, m, cfg):
             eff = (cfg.risk_pct * risk_mult * cfg.same_dir_scales[min(count, 2)]
                    * (cfg.dc_risk_mult if o.eng == "DC" else 1.)
                    * (cfg.short_risk_mult if o.d < 0 else 1.) * o.scale)
-        risk, clipped = prev.budget(o, cash, eff, risk_mult, cash * eff, reproduce=not m.b)
+        # 首次互补成交前，原生单保持基准浮点路径。互补单始终执行风险封顶。
+        reproduce = not log.last_comp and not comp
+        risk, clipped = prev.budget(o, cash, eff, risk_mult, cash * eff, reproduce=reproduce)
 
         def sized(room):
             if room <= 50:
                 return 0.
             return prev.size(o, ent, risk, min(cash * .714, room), 20.,
-                             equity=cash if m.b or clipped else None, throttle=risk_mult)
+                             equity=None if reproduce and not clipped else cash, throttle=risk_mult)
 
         full = len(peers) >= 3 or (not comp and count >= cfg.max_same_dir)
         amount = 0. if full else sized(avail)
@@ -550,6 +552,13 @@ def match_crypto(log, active, coins, t, cash, risk_mult, m, cfg):
             continue
         enter(active, log, o, ent, amount, risk, cash, t, i, amount * cfg.fee_side,
               clipped, risk_mult, m.b if comp else None)
+        cap = .0143 * risk_mult
+        if reproduce and not clipped:
+            # 基准单按原始预算和止损距离核对，避免从数量反算比例引入舍入差。
+            require(risk <= cash * cap and amount <= risk / (o.d * (ent - o.sl)) * ent,
+                    "加密原生风险越界")
+        else:
+            require(max(log.orders[-1]["actual_risk_pct"], risk / cash) <= cap, "加密单笔风险越界")
         if comp:
             log.last_comp[o.sym] = i
         used = sum(p.notional for p in active.values())
@@ -646,9 +655,14 @@ def crypto_run_vwap(bundle, params=None, *, baseline=BASE_A1, oos=False, cfg=Non
         if not latched:
             queue_crypto(log, active, coins, frames, m, cfg, btc, t)
         log.snapshot(t, active, cash, peak, latched)
-    return legacy.finish(m, cfg, list(daily), list(daily.values()), latched, log, active, frames,
-                         _free_frac=list(free.values()), _4h_eq=curve, _times=times,
-                         leverage_basis=legacy.LEVERAGE_BASIS)
+    # 风险已在逐单成交时按是否处于基准路径检查。
+    require(daily, "回放日历为空")
+    resized = sum(actual > 0 for *_, actual in log.conflicts)
+    return prev.prior.result(m, cfg, list(daily), list(daily.values()), latched, log, active, frames,
+                             comp_blocked_native_count=len(log.conflicts) - resized,
+                             comp_resized_native_count=resized,
+                             _free_frac=list(free.values()), _4h_eq=curve, _times=times,
+                             leverage_basis=legacy.LEVERAGE_BASIS)
 
 
 def check_unaffected(base_leg, trial_leg):

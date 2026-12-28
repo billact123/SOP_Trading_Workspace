@@ -40,12 +40,20 @@ def points(baseline):
                 yield f"{code}_A{i:02}", point, "ablation"
 
 
+def source_sha256(path):
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
+def input_fingerprints():
+    paths = p.prior.us_files() + p.prior.crypto_files()
+    return {path.relative_to(e.cr.ROOT_DIR).as_posix(): source_sha256(path) for path in paths}
+
+
 def configuration(hashes):
     modules = (e, e.ind, e.legacy, h, prior, p, p.prior, p.chan, d, g, e.cr, e.ref)
     files = [Path(__file__), Path(__file__).with_name("pure_chan_signals.py"),
              *(Path(m.__file__) for m in modules)]
-    sources = {f.name: hashlib.sha256(f.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
-               for f in files}
+    sources = {f.name: source_sha256(f) for f in files}
     idx = d.block_indices(2159, **h.SAMPLING)
     return dict(sources=sources, inputs=hashes, windows=e.legacy.WINDOWS,
                 joint_windows=e.legacy.JOINT_WINDOWS, official="BASE_A1", paired="BASE",
@@ -336,9 +344,9 @@ def validate(doc):
 
 
 def document():
+    cfg = configuration(input_fingerprints())
     study = p.Study()
-    cfg = configuration(study.hashes)
-    require(len(study.hashes) == 125, "原始输入不完整")
+    require(len(study.hashes) == 125 and study.hashes.keys() == cfg["inputs"].keys(), "原始输入不完整")
     baselines, states, pieces = {}, {}, {}
     # 每个工作进程只计算指定中心的变化侧，主进程独立检验基线和截断。
     with ProcessPoolExecutor(max_workers=5) as workers:
@@ -369,7 +377,7 @@ def document():
     combo = combination(states["BASE_A1"], verdicts, pieces, ids)
     centers = {k: pieces["BASE_A1", k]["legs"] for k in CENTERS}
     attr = e.attribution(study, states["BASE_A1"]["legs"], centers)
-    require(configuration(p.prior.fingerprints(p.prior.us_files() + p.prior.crypto_files())) == cfg,
+    require(configuration(input_fingerprints()) == cfg,
             "回放期间源码或输入变化")
     cfg.update(data_boundaries=data_boundaries(study), historical_comparisons=historical_comparisons())
     doc = normalize(dict(schema=SCHEMA, config=cfg, baselines=baselines, trials=trials,
@@ -387,6 +395,7 @@ def verify(path=RESULT):
     saved = h.strict_json(raw.decode("utf-8"))
     validate(saved)
     require(raw == serialize(saved), "证据编码或规范化格式不一致")
+    require(saved["config"]["inputs"] == input_fingerprints(), "原始输入指纹不一致")
     require(raw == serialize(document()), "独立全量重放与暂存证据不一致")
 
 
