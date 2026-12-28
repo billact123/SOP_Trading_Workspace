@@ -1,6 +1,7 @@
-"""第一阶段：离线指标数值、因果性和动态股票池。"""
+"""离线指标、动态股票池及 VWAP 互补账户回放。"""
 import math
 import random
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from statistics import fmean, pstdev
 from types import SimpleNamespace as NS
@@ -8,8 +9,10 @@ from types import SimpleNamespace as NS
 import pytest
 
 if __package__:
+    from . import vwap_complement_engine as e
     from . import vwap_complement_indicators as v
 else:
+    import vwap_complement_engine as e
     import vwap_complement_indicators as v
 
 
@@ -372,3 +375,425 @@ def test_crypto_breadth_not_applicable():
     skipped = v.Breadth(None, market="CR")
     assert skipped.skipped_reason == "us_only_breadth"
     assert skipped.history() == () and skipped.at_entry(None) == (None, None)
+
+
+# 阶段 2A：独立原始数据与洁净室参考账户。
+US = e.VWAP_CENTERS["VWAP_US_CAL_BAND"]
+CR = e.VWAP_CENTERS["VWAP_CR_CAL_BAND"]
+H4 = e.d.H4
+
+
+@pytest.fixture(scope="module")
+def study():
+    return e.prev.Study()
+
+
+@pytest.fixture(scope="module")
+def crypto_reference():
+    raw = e.ref.load_crypto_bundle()
+    return {pool: e.cr.run_clean_crypto(
+        raw["coins_" + key], raw["btc_atrp_" + key],
+        {} if oos else raw["funding_main"],
+        e.d.ms("2018-01-01" if oos else "2021-01-01"),
+        e.d.ms("2021-01-01" if oos else "2027-01-01"), e.d.crypto_cfg(oos))
+        for key, pool, oos in (("main", e.CORE, False), ("oos", e.OOS, True))}
+
+
+@pytest.mark.parametrize("baseline", [e.BASE_A1, e.BASE], ids=lambda x: x.code)
+@pytest.mark.parametrize("pool", [*e.ref.US_POOLS, e.CORE, e.OOS])
+def test_vwap_exact_daily_baselines(study, crypto_reference, baseline, pool):
+    if pool in e.ref.US_POOLS:
+        expected = study.reference_us(pool, baseline)
+        actual = e.us_run_vwap(study.data, pool, baseline=baseline)
+    else:
+        expected = crypto_reference[pool]
+        actual = e.crypto_run_vwap(study.bundle, baseline=baseline, oos=pool == e.OOS)
+    e.prev.check_exact(actual, expected)
+    assert actual["_dates"] == expected["_dates"]
+    assert max(abs(a-b) for a, b in zip(actual["_eq"], expected["_eq"], strict=True)) == 0.
+    assert actual["code"] == baseline.code and not actual["interventions"]
+
+
+@pytest.mark.parametrize("pool", [e.Q4, e.CORE])
+def test_unaffected_replay_identity_and_injected_error(study, pool):
+    raw = study.data if pool == e.Q4 else study.bundle
+    base = e.us_run_vwap(raw) if pool == e.Q4 else e.crypto_run_vwap(raw)
+    trial = e.rerun_unaffected(base, raw, pool)
+    assert e.check_unaffected(base, trial) == 0.
+    assert base is not trial and base["_eq"] is not trial["_eq"]
+    with pytest.raises(ValueError, match="账户复用"):
+        e.check_unaffected(base, base)
+    for key in ("_eq", "_journal", "_trade_log", "_active"):
+        with pytest.raises(ValueError, match=key):
+            e.check_unaffected(base, {**trial, key: base[key]})
+    trial["_eq"][20] += 1e-9
+    with pytest.raises(ValueError, match="净值偏差"):
+        e.check_unaffected(base, trial)
+
+
+@pytest.mark.parametrize("code", sorted(e.VWAP_CENTERS))
+def test_real_center_execution(study, code):
+    p = e.VWAP_CENTERS[code]
+    us_market = p.market == "US"
+    assert len(e.VWAP_CENTERS) == 8 and p.code == code
+    assert (p.k, p.sl_atr, p.poc_len, p.poc_bins) == (2., 1.5, 40, 24)
+    assert (p.max_hold_bars, p.min_warmup_bars, p.cap_comp, p.r_comp) == (
+        (15, 5, 2, .005) if us_market else (24, 10, 1, .0075))
+    if p.anchor == "SWING":
+        assert p.swing_len == (20 if us_market else 30)
+    else:
+        assert p.period == ("QUARTER" if us_market else "MONTH")
+    if us_market:
+        leg = e.us_run_vwap(study.data, e.Q4, p, trace=True)
+    else:
+        leg = e.crypto_run_vwap(study.bundle, p, trace=True)
+    log = leg["_journal"]
+    comp = [o for o in log.orders if o["source"] != e.NATIVE]
+    assert comp and all(o["branch"] == code and o["max_hold_bars"] == p.max_hold_bars for o in comp)
+    for o in comp:
+        assert (o["source"], o["eng"]) == ((e.US_COMP, "A") if us_market else (e.CR_COMP, "VWAP"))
+        assert o["actual_risk_pct"] <= (.0175 if us_market else .0143) * o["throttle"]
+        if us_market:
+            assert o["d"] == 1 and o["sym"] != "QQQUSDT"
+            assert study.data[o["sym"]].cat not in ("etf_pos", "etf_inv")
+    if us_market:
+        assert all(cash >= 0 and min(native, comp_mv, core) >= 0
+                   for _, cash, native, comp_mv, core in log.open_audit)
+    else:
+        assert all(amount <= .714*eq and used <= 3*eq and n <= 3 and k <= 1
+                   for _, eq, amount, used, n, k in log.open_audit)
+        assert leg["_times"][-1] == e.d.ms("2026-12-03")
+
+
+def anchor(target=104., sigma=2., bars=10):
+    return v.Anchor(0, 0, 0, 0, bars, 100., target, sigma)
+
+
+def test_signal_warmup_dispersion_stock_pool_space_and_poc():
+    asset = NS(symbol="X", cat="stock", bars=[dict(date="D")]*201, close=[100.]*201,
+               atr14=[2.5]*201)
+    frame = e.Frame([anchor(104., 1.)]*200 + [anchor()], None)
+
+    def signal(p=US, i=200, prior=1):
+        return e.comp_signal(asset, i, frame, p, prior=prior)
+
+    assert signal().sl == 96.25 and signal().tp_price == 104.
+    assert signal(i=199) is signal(prior=2) is signal(replace(US, scope="BEAR_ONLY")) is None
+    asset.symbol = "QQQUSDT"
+    assert signal() is None
+    asset.symbol = "X"
+    for asset.cat in ("etf_inv", "etf_pos"):
+        assert signal() is None
+    asset.cat = "stock"
+    asset.atr14[200] = 2.499
+    assert signal() is None
+    asset.atr14[200] = 2.5
+    for a in (anchor(bars=4), anchor(sigma=.625), anchor(101.249)):
+        frame.anchors[-1] = a
+        assert signal() is None
+    frame.anchors[-1] = anchor(101.25, bars=5)
+    assert signal().d == 1
+    frame = e.Frame([anchor(bars=0)]*200 + [anchor(101.25, bars=5)], [100.]*200 + [99.])
+    poc = replace(US, mode="POC")
+    assert signal(poc).d == 1
+    frame.poc[-2] = math.nan
+    assert signal(poc) is None
+    frame.poc[-2:] = [100., 101.]
+    frame.anchors[-1] = anchor(96.)
+    assert signal(poc) is None  # 美股不能做空
+
+
+@pytest.mark.parametrize("side", [1, -1])
+def test_entry_distance_and_tp_thresholds(side):
+    o = e.Order("X", 0, side, 2., 100.-side*3., (0,), 0., tp_price=100.+side*2.)
+    assert e.entry_rejection(o, 100.+side*1.5) is None
+    assert e.entry_rejection(o, 100.+side*1.501) == "gap_past_vwap_tp"
+    assert e.entry_rejection(o, o.sl) == "gap_through"
+    assert e.entry_rejection(o, o.sl+side*.999) == "sd_too_tight"
+    assert e.entry_rejection(o, o.sl+side) is None
+    far = replace(o, tp_price=100.+side*20.)
+    assert e.entry_rejection(far, o.sl+side*10) is None
+    assert e.entry_rejection(far, o.sl+side*10.001) == "sd_too_wide"
+
+
+def fake_us(monkeypatch, *, params=US, n=5, names=("X",), regimes=None, share=.5,
+            opens=None, lows=None, highs=None, missing=(), pit=False, native=None):
+    dates = ["2024-12-30", "2024-12-31"] + [f"2025-01-{i:02d}" for i in range(2, n)]
+    reg = dict(zip(dates, regimes or [1]*n, strict=True))
+    q = NS(by_date={ds: i for i, ds in enumerate(dates)},
+           bars=[dict(year=int(ds[:4]), open=100., close=100.) for ds in dates])
+    assets = []
+    for sym in names:
+        u = NS(symbol=sym, cat="stock", by_date={}, bars=[None]*200,
+               high=[101.]*(200+n), low=[99.]*(200+n), close=[100.]*(200+n), atr14=[4.]*(200+n))
+        for i, ds in enumerate(dates):
+            if i in missing:
+                continue
+            u.by_date[ds] = len(u.bars)
+            u.bars.append(dict(date=ds, open=(opens or {}).get(i, 100.), close=100.,
+                               high=(highs or {}).get(i, 101.), low=(lows or {}).get(i, 99.)))
+        assets.append(u)
+    pool = e.PIT if pit else e.Q4
+    monkeypatch.setattr(e.ref, "make_us_pools", lambda data: {pool: assets})
+    shares = dict(zip(dates, share, strict=True)) if isinstance(share, list) else dict.fromkeys(dates, share)
+    monkeypatch.setattr(e.cr, "build_clean_us_macro", lambda *args: (reg, shares))
+    monkeypatch.setattr(e.cr, "build_clean_spy_r63", lambda *args: {})
+    monkeypatch.setattr(e.d, "us_signal", native or (lambda *args: None))
+    # 相邻两柱形成一次带内回归，开盘后目标即使变化也不能回写仓位。
+    frame = e.Frame([anchor(104., 1.5)]*201 + [anchor(104., 2.)] + [anchor(110., 2.)]*n, None)
+    monkeypatch.setattr(e, "prepare", lambda *args: frame)
+    data = {"QQQUSDT": q, "VIX": None, "SPYUSDT": None}
+    return e.us_run_vwap(data, pool, params, start=dates[0], trace=True)["_journal"]
+
+
+def test_us_core_cash_priority_slots_and_native(monkeypatch):
+    fully_invested = fake_us(monkeypatch, share=1.)
+    assert not fully_invested.orders and not fully_invested.last_comp
+    assert fully_invested.rejected[0][2] == "below_min_notional"
+    assert all(q > 0 for _, q, *_ in fully_invested.core_orders)
+    log = fake_us(monkeypatch, names=("Z", "X", "Y"), share=.94)
+    assert [o["sym"] for o in log.orders] == ["X"]
+    assert log.orders[0]["amount"] < 600.
+    assert log.rejected[0][2] == "below_min_notional"
+    # 首日满仓后按 94% 正常减仓，互补撮合不得再卖核心。
+    assert [ds for ds, q, *_ in log.core_orders if q < 0] == ["2024-12-31"]
+    assert all(cash >= 0. for _, cash, *_ in log.open_audit)
+    assert log.last_comp == {"X": 2}
+    log = fake_us(monkeypatch, names=("Z", "X", "Y"))
+    assert [o["sym"] for o in log.orders] == ["X", "Y"]
+    assert log.rejected[0][2] == "slots"
+
+    def native(u, i, ds, *args):
+        if u.symbol == "Z" and i == 201:
+            return e.d.Signal("Z", ds, 1, 4., 94., (0,), .2)
+
+    log = fake_us(monkeypatch, names=("X", "Z"), native=native, params=replace(US, cap_comp=1))
+    assert [o["source"] for o in log.orders] == [e.NATIVE, e.US_COMP]
+    assert log.last_native == {"Z": 1} and log.last_comp == {"X": 2}
+    assert all(o["eng"] == "A" for o in log.orders)
+
+
+def test_us_core_liquidation_between_native_and_comp(monkeypatch):
+    fills = []
+    original = e.enter
+
+    def observed(active, log, o, *args):
+        fills.append((o.source, [ds for ds, q, *_ in log.core_orders if q < 0]))
+        return original(active, log, o, *args)
+
+    def native(u, i, ds, *args):
+        if u.symbol == "Z" and i == 201:
+            return e.d.Signal("Z", ds, 1, 4., 94., (0,), .2)
+
+    monkeypatch.setattr(e, "enter", observed)
+    fake_us(monkeypatch, names=("Z", "X"), native=native, share=[.5, 0., 0., 0., 0.])
+    assert fills == [(e.NATIVE, ["2024-12-31"]), (e.US_COMP, ["2024-12-31", "2025-01-02"])]
+
+
+def test_us_next_open_regime_missing_and_annual_change(monkeypatch):
+    calls = []
+
+    def allowed(symbols, ds):
+        calls.append(ds)
+        return {"X"} if ds.startswith("2024") else set()
+
+    monkeypatch.setattr(e.d, "pit_top30", allowed)
+    log = fake_us(monkeypatch, pit=True)
+    assert calls == ["2024-12-30", "2025-01-02"]
+    assert not log.last_comp and log.rejected[0][2] == "pit_removed"
+    log = fake_us(monkeypatch, missing=(2,))
+    assert not log.orders and not log.last_comp and log.rejected[0][2] == "missing_next_bar"
+    log = fake_us(monkeypatch, regimes=[1, 2, 1, 1, 1])
+    assert not log.orders and log.rejected[0][2] == "regime_or_breaker"
+    assert not fake_us(monkeypatch, regimes=[2, 1, 1, 1, 1]).signals
+
+
+def test_us_fixed_exit_priority_and_count_only_available_bars(monkeypatch):
+    log = fake_us(monkeypatch, lows={2: 94.}, highs={2: 106.})
+    assert log.lives[0]["hold_bars"] == 1 and log.exits[0]["tag"] == "SL_HIT"
+    log = fake_us(monkeypatch, opens={3: 105.}, highs={3: 106.}, lows={3: 93.})
+    assert log.exits[0]["tag"] == "SL_HIT" and log.exits[0]["tp_price"] == 104.
+    log = fake_us(monkeypatch, highs={3: 104.})
+    assert log.exits[0]["tag"] == "TP" and log.lives[0]["hold_bars"] == 2
+    log = fake_us(monkeypatch, params=replace(US, max_hold_bars=2), missing=(3,))
+    assert log.exits[0]["tag"] == "TIME_STOP" and log.exits[0]["time"] == "2025-01-04"
+
+
+def always_signal(asset, i, frame, params, *, prior=None, scale=1.):
+    if params.market == "US":
+        if not e.legacy.in_scope(params, prior):
+            return None
+        t = asset.bars[i]["date"]
+        return e.Order(asset.symbol, t, 1, 4., 94., (0,), 0., source=e.US_COMP,
+                       blind=prior, confirmed_at=t, tp_price=104.)
+    b = asset.b4h[i]
+    return e.Order(asset.sym, b.open_ms, 1, 4., 94., (0,), 0., "VWAP", scale,
+                   source=e.CR_COMP, confirmed_at=b.close_ms, blind="ADX_LT_25", tp_price=104.)
+
+
+def test_us_rejection_not_cooled_and_three_days_from_fill(monkeypatch):
+    monkeypatch.setattr(e, "comp_signal", always_signal)
+    log = fake_us(monkeypatch, n=8, params=replace(US, max_hold_bars=1), opens={2: 103.})
+    assert log.rejected[0][2] == "gap_past_vwap_tp"  # 计入买入滑点后不足一倍价格单位
+    assert [o["time"] for o in log.orders] == ["2025-01-03", "2025-01-07"]
+    assert log.last_comp == {"X": 7} and not log.last_native
+
+
+def fake_crypto(monkeypatch, *, start="2024-01-01", n=4, names=("X",), params=CR,
+                adx=None, missing=(), changes=None, rates=None, oos=False, native=None,
+                btc_vol=.04, side=1):
+    first = e.d.ms(start)
+    coins = {}
+    for name in names:
+        bars = []
+        for i in range(n):
+            if i in missing:
+                continue
+            t = first + i * H4
+            dt = datetime.fromtimestamp(t/1000, timezone.utc)
+            b = NS(open_ms=t, close_ms=t+H4-1, utc_key=int(dt.strftime("%Y%m%d")),
+                   is_wknd=dt.weekday() >= 5, open=100., high=101., low=99., close=100.)
+            vars(b).update((changes or {}).get(i, {}))
+            bars.append(b)
+        coins[name] = NS(sym=name, b4h=bars, idx4h={b.open_ms: i for i, b in enumerate(bars)},
+                         day_adx14=adx or [20.]*n, atr14=[4.]*n)
+    key = "oos" if oos else "main"
+    raw = {"coins_"+key: {40: coins}, "btc_atrp_"+key: {b.utc_key: btc_vol for b in bars},
+           "funding_main": {"X": rates} if rates else {}}
+    monkeypatch.setattr(e.d, "crypto_signal", native or (lambda *args: None))
+    target = 100. + side*4.
+    frame = e.Frame([anchor(target, 1.5), anchor(target)] + [anchor(100.+side*12.)]*n, None)
+    monkeypatch.setattr(e, "prepare", lambda *args: frame)
+    return e.crypto_run_vwap(raw, params, start=start, oos=oos, trace=True)["_journal"]
+
+
+@pytest.mark.parametrize("adx", [25., math.nan, math.inf])
+def test_crypto_cross_utc_adx_signal_and_open(monkeypatch, adx):
+    log = fake_crypto(monkeypatch, start="2024-01-01 16:00", adx=[20., 20., adx, 20.])
+    assert log.rejected[0][2] == "adx_or_weekend" and not log.last_comp
+    log = fake_crypto(monkeypatch, start="2024-01-01 16:00", adx=[20., adx, 20., 20.])
+    assert not log.signals
+
+
+def test_crypto_weekend_missing_and_four_fill_bars(monkeypatch):
+    log = fake_crypto(monkeypatch, start="2024-01-05 16:00")
+    assert not log.orders and log.rejected[0][2] == "adx_or_weekend"
+    assert not fake_crypto(monkeypatch, start="2024-01-06").signals
+    log = fake_crypto(monkeypatch, missing=(2,))
+    assert log.rejected[0][2] == "missing_next_bar" and not log.last_comp
+    monkeypatch.setattr(e, "comp_signal", always_signal)
+    log = fake_crypto(monkeypatch, n=8, params=replace(CR, max_hold_bars=1),
+                      changes={1: dict(open=103.1, high=104.)})
+    assert log.rejected[0][2] == "gap_past_vwap_tp"
+    assert [o["entry_i"] for o in log.orders] == [2, 7]
+    assert log.last_comp == {"X": 7} and not log.last_native
+
+
+@pytest.mark.parametrize("eng", ["DC", "V6"])
+def test_crypto_native_first_and_caps(monkeypatch, eng):
+    def native(cd, i, *args):
+        if cd.sym == "Z" and i == 1:
+            return e.d.Signal(cd.sym, cd.b4h[i].open_ms, 1, 4., 92., (0,), -1., eng)
+
+    for cap in (1, 2):
+        log = fake_crypto(monkeypatch, names=("Y", "X", "Z"), native=native,
+                          params=replace(CR, cap_comp=cap))
+        assert [o.sym for o in log.signals] == ["Z", "X", "Y"]
+        assert [o["sym"] for o in log.orders] == ["Z", "X", "Y"][:cap+1]
+        assert log.orders[0]["eng"] == eng and log.orders[0]["source"] == e.NATIVE
+        assert len(log.last_comp) == cap and log.last_native == {"Z": 1}
+        assert log.open_audit[-1][-2:] == (1+cap, cap)
+
+
+def test_crypto_short_risk_and_stop_first(monkeypatch):
+    log = fake_crypto(monkeypatch, btc_vol=.061, side=-1,
+                      changes={2: dict(high=106., low=96.)})
+    o, = log.orders
+    assert o["d"] == -1 and o["sl"] == 106. and o["tp_price"] == 96.
+    assert o["risk"] == pytest.approx(10000*.0075*.7*.85)
+    assert log.lives[0]["hold_bars"] == 1 and log.exits[0]["tag"] == "SL_HIT"
+
+
+@pytest.mark.parametrize("last, tag, at_open", [
+    (dict(open=93., low=92.), "SL_GAP", True),
+    (dict(open=105., high=106.), "TP", True),
+    (dict(open=105., high=106., low=94.), "SL_HIT", False),
+    (dict(high=104.), "TP", False),
+    (dict(low=94.), "SL_HIT", False),
+    ({}, "TIME_STOP", False),
+])
+def test_crypto_funding_actual_interval_and_exit_clock(monkeypatch, last, tag, at_open):
+    entry = e.d.ms("2024-01-01 08:00")
+    opening, closing = entry + H4, entry + 2*H4 - 1
+    rates = ([entry, entry+7, opening, opening+1, closing, closing+1],
+             [.1, .001, -.0002, .0003, .0004, .2])
+    log = fake_crypto(monkeypatch, params=replace(CR, max_hold_bars=2),
+                      changes={3: last}, rates=rates)
+    x, = log.exits
+    assert (x["tag"], x["time"], x["start"]) == (tag, opening if at_open else closing, entry)
+    assert x["funding"] == pytest.approx(x["notional"] * (.0008 if at_open else .0015))
+    assert x["tp_price"] == 104. and log.lives[0]["hold_bars"] == 2
+    assert sum(row[-1] for row in log.flows) == pytest.approx(x["net"])
+
+
+def test_crypto_oos_synthetic_and_real_core_irregular_funding(study, monkeypatch):
+    log = fake_crypto(monkeypatch, start="2019-01-01", oos=True, n=5,
+                      params=replace(CR, max_hold_bars=3))
+    x, = log.exits
+    assert x["funding"] == pytest.approx(.0001*x["notional"])
+    times, rates = study.bundle["funding_main"]["SOLUSDT"]
+    j = next(i for i in range(1, len(times)) if times[i]-times[i-1] < 6*3600000)
+    amount = e.d.funding((times, rates), times[j-2], times[j], 1, 10000., None)
+    assert amount == 10000.*(rates[j-1]+rates[j])
+
+
+def test_crypto_real_short_bar_schedule_and_attribution(study):
+    cd = study.bundle["coins_oos"][40]["BTCUSDT"]
+    i = next(i for i, b in enumerate(cd.b4h[:-1]) if b.open_ms >= e.d.ms("2018-01-01")
+             and b.close_ms < b.open_ms+H4-1 and cd.b4h[i+1].open_ms == b.open_ms+H4
+             and not b.is_wknd and not cd.b4h[i+1].is_wknd)
+    b, nxt = cd.b4h[i:i+2]
+    # 保留真实开收盘时刻和价格，仅构造必定触发的 POC、锚点与低 ADX。
+    atr = max(abs(nxt.open-b.close)*2, b.close*.02)
+    asset = NS(sym=cd.sym, b4h=cd.b4h, idx4h=cd.idx4h, day_adx14=[20.]*(i+2), atr14=[atr]*(i+2))
+    frame = e.Frame([anchor(b.close+atr, atr)]*(i+1),
+                    [math.nan]*(i-1)+[cd.b4h[i-1].close, b.close-atr])
+    p = replace(CR, mode="POC")
+    o = e.comp_signal(asset, i, frame, p)
+    assert o.time == b.open_ms and o.confirmed_at == b.close_ms
+    assert o.confirmed_at + 1 < nxt.open_ms
+    cfg = e.d.crypto_cfg(True)
+    log = e.Journal(True, cfg)
+    log.pending.append(o)
+    e.match_crypto(log, {}, {cd.sym: asset}, nxt.open_ms, 10000., 1., e._model(p, e.BASE_A1, "CR"), cfg)
+    assert log.orders[0]["time"] == nxt.open_ms
+    assert log.orders[0]["signal_time"] == b.close_ms
+
+
+def test_vwap_params_and_market_isolation():
+    pair = e.VwapCombo(us=US, cr=CR)
+    assert pair.us == US and pair.cr == CR
+    with pytest.raises(ValueError):
+        e.VwapCombo(us=CR)
+    with pytest.raises(ValueError):
+        e.crypto_run_vwap({}, US)
+    with pytest.raises(ValueError):
+        e.us_run_vwap({}, params=CR)
+    for invalid in (dict(r_comp=.02), dict(cap_comp=3), dict(period="WEEK")):
+        with pytest.raises(ValueError):
+            replace(US, **invalid)
+
+
+def test_real_core_funding_per_fill_and_oos_weekly(study):
+    for oos, period in [(False, "MONTH"), (True, "WEEK")]:
+        # 仅对实际仓位复核资金费，独立按原始时间戳进行区间筛选。
+        leg = e.crypto_run_vwap(study.bundle, replace(CR, period=period), oos=oos)
+        exits = [x for x in leg["_journal"].exits if x["source"] == e.CR_COMP]
+        assert exits
+        for x in exits:
+            if oos:
+                rate = (x["time"] // (2*H4) - x["start"] // (2*H4)) * .0001
+            else:
+                times, values = study.bundle["funding_main"][x["sym"]]
+                rate = math.fsum(r for t, r in zip(times, values) if x["start"] < t <= x["time"])
+            assert x["funding"] == pytest.approx(x["d"] * x["notional"] * rate, abs=1e-12)
