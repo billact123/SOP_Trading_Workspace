@@ -204,3 +204,77 @@ backtest/test_vwap_complement.py::test_actual_coupled_short_windows PASSED [100%
 - `verify_truncations()` 按截点、中心编号返回 24 组证据。逐项校验账户日历、净值、快照、排队、冷却、剩余持有期、冻结目标、订单及盯市流水、锚点、POC 和四项只读特征。预热缺失必须在相同位置，加密按 `us_only_breadth` 跳过广度。
 - `gate_deltas` 提供六单腿差值、未受影响侧独立性校验、盯市、样本及赢家保护。机会成本按同一原生信号在基线的净损益乘被阻挡比例估算，未配对单列。`vwap_account` 用于联合窗，`coupled_paths` 输入关闭降档和熔断的双短窗账户。`judge_vwap` 接收未舍入证据及邻点键值对，需保留重复输入时传键值对序列。`select_vwap_combo` 按两侧各自的六门禁结果择优，返回 `VwapCombo` 或跳过原因。
 - 本轮测试了矩阵生成、门禁逻辑、组合通过及跳过分支。门槛边界采用可控证据，未对所有参数点执行全量离线认证，也未签发真实中心或组合的交易结论。未实施四合一 FWL 归因、认证脚本、认证产物或终审报告。未访问分钟线目录，未改动冻结文件，未推送、打标签或部署。原有两个未跟踪会话文件保持原状。
+
+---
+
+## 阶段 2C 第 1 轮交接单
+
+基于 `feat/vwap-complement-study` 的 `a18cda3`，已核对 `03_AUDIT_P3_R1.md`。本轮完成归因与认证，未撰写阶段 3 终审报告。
+
+| 路径 | 本轮改动 |
+| --- | --- |
+| `backtest/vwap_complement_engine.py` | 追加成交样本提取、四项特征分层、双侧置换、FWL 偏回归、HC3、Freedman–Lane、日聚合与分家族 BH 校正 |
+| `backtest/run_vwap_complement_cert.py` | 新增离线生成及独立重放校验入口，按中心并行计算变化侧，未受影响侧独立重跑并检查对象身份与净值 |
+| `backtest/results_vwap_complement_cert.json` | 新增严格 JSON 认证证据，版本 `vwap_complement_v1`，2,743,337 字节 |
+| `backtest/test_vwap_complement.py` | 追加 17 项测试，含解析验算、真实账本归因与防篡改用例 |
+| `docs/dev_loop/20261228_vwap_complement_study/02_HANDOFF.md` | 追加本轮交接及关键数字 |
+
+### 关键裁决
+
+八个中心均未通过六门禁。组合记录为 `{"skipped_reason":"fewer_than_2_markets_passed"}`。表中第 5 门的票数仅统计两个短窗的卡尔玛差值都严格为正的邻点。
+
+| 中心 | ① 联合表现 | ② 长期及盲区 | ③ 摩擦 | ④ 赢家保护 | ⑤ 样本及邻域 | ⑥ 耦合抽样 | 赞成票 / 所需票 / 邻点数 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `VWAP_US_CAL_BAND` | 未过 | 未过 | 未过 | 未过 | 未过 | 未过 | 0 / 16 / 23 |
+| `VWAP_US_SWING_BAND` | 未过 | 未过 | 未过 | 通过 | 未过 | 未过 | 0 / 24 / 35 |
+| `VWAP_US_CAL_POC` | 未过 | 未过 | 未过 | 通过 | 未过 | 未过 | 0 / 16 / 23 |
+| `VWAP_US_SWING_POC` | 未过 | 未过 | 未过 | 未过 | 未过 | 未过 | 0 / 24 / 35 |
+| `VWAP_CR_CAL_BAND` | 未过 | 未过 | 未过 | 未过 | 未过 | 未过 | 0 / 16 / 23 |
+| `VWAP_CR_SWING_BAND` | 未过 | 未过 | 未过 | 未过 | 未过 | 未过 | 1 / 24 / 35 |
+| `VWAP_CR_CAL_POC` | 未过 | 未过 | 未过 | 未过 | 未过 | 未过 | 0 / 16 / 23 |
+| `VWAP_CR_SWING_POC` | 未过 | 未过 | 未过 | 未过 | 未过 | 未过 | 0 / 24 / 35 |
+
+认证文件的 `verdicts` 保存逐项布尔值、未舍入差值和票数，`trials.BASE_A1` 保存各中心的样本、盲区、摩擦、赢家保护与抽样证据。主基准完成 284 个唯一试验，配对基准完成 240 个。四个日历副周期均按完整诊断保存，属于 232 个邻点中的 4 个，另有 228 个普通邻点。44 个消融点仅在主基准回放，不投票。两条基线共 20 项、6 个截点共 24 组最大误差均为 `0.0`。14 份源码、125 份原始输入和采样索引的 SHA-256 保存在 `config`。
+
+### 归因摘要与口径
+
+- 原生 10 组与互补 24 组逐笔核对成交、未平仓、已平仓有效和无效风险分母。特征按信号收盘匹配，美股广度同时取 PIT、Q4 两池的信号日和前一交易日。加密跳过广度。固定参考组见各特征的 `reference`。原生赢家重叠为笔数，固定按同池全部已平仓原生单的 `net / equity` 排名前 5%，互补无此指标。加密分引擎与合并口径有交叠，不能直接加总。
+- 规格未另定 BPI 连续自变量，本轮用等权原始广度百分比，形态用于分层。主检验取 `LV`、`SM_DIFF`、`NR7`、`BPI_PIT_SIGNAL`，附加三柱缩波、其他广度口径、成交量标准分与方向对齐的聪明钱对数比作为对照。日聚合使用信号日，同日收益 R、特征及控制变量分别取均值。`beta_std` 为原始斜率乘特征标准差再除以 R 标准差。退化及小样本用状态字段注明原因。
+- 原生家族有 26 项可检主检验，未经校正有 1 项置换概率低于 0.05，最小校正值为 0.876314。互补家族有 88 项可检主检验，未经校正有 5 项低于 0.05，最小校正值为 0.712657。两组均无校正后达到 0.05 的结果。
+- 原生 `OOS6/V6` 的 LV 偏相关为 0.180196，置换概率 0.041192，按日聚合后为 0.241352。互补 `OOS6/VWAP_CR_SWING_POC` 的 NR7 偏相关为 0.200680，置换概率 0.011198，按日聚合后为 0.009998，但多重检验校正后为 0.712657。上述数值均为探索性归因，未转为交易滤网。PIT 的 99 股母池仍有残余幸存者偏差。
+
+### 实测命令及真实输出
+
+工作目录为 `D:\WORKING\wt_vwap_complement`，以下三条命令均退出 0，按验收清单列出。全量生成与单测部分并行，生成结束后启动独立验证。以下各段保留实际输出摘录。
+
+```powershell
+..\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe -m pytest backtest/test_vwap_complement.py -v
+```
+
+```text
+collecting ... collected 112 items
+======================= 112 passed in 130.92s (0:02:10) =======================
+```
+
+```powershell
+..\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe backtest/run_vwap_complement_cert.py
+```
+
+```text
+BASE_A1 六单腿与四联合窗逐日最大误差 0.0
+BASE 六单腿与四联合窗逐日最大误差 0.0
+物理截断 24 组误差 0.0
+生成完成 results_vwap_complement_cert.json 2743337 bytes
+```
+
+```powershell
+..\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe backtest/run_vwap_complement_cert.py --verify
+```
+
+```text
+独立全量重放校验通过 vwap_complement_v1
+```
+
+生成文件 SHA-256 为 `efffac272659eaa270971fbc201d5034663c2a5d27b809312f933414c6acb2e3`。复核读取原始输入，独立重建证据后逐字节比较。另从结果文件复算八项裁决、组合决定和两族 BH 值，并核对全部归因分母和 14 个源码指纹，均一致。防篡改单测替换耗时的整份重建入口，保留正式解析、结构检查和比较路径，实际命令行验证未替换任何入口。
+
+本工作区 `core.autocrlf=true`。源码指纹采用磁盘原始字节，证据按 UTF-8 和 LF 严格比较，异机检出改变换行符会导致验证失败。本轮未调整 Git 设置，未改动任何冻结文件、分钟线目录、生产配置或原有未跟踪的会话文件，未推送、打标签或部署。

@@ -1027,3 +1027,247 @@ def verify_truncations():
         rows[cut] = check_crypto_cut(cut, full_bundle=bundle)
     require(len(rows) == 6 and all(len(group) == 4 for group in rows.values()), "截断组数错误")
     return rows
+
+
+# 阶段 2C。只消费已完成回放的账本，不向订单或仓位写入特征。
+PERM_RUNS, PERM_SEED = 5000, 20261228
+PRIMARY = ("LV", "SM_DIFF", "NR7", "BPI_PIT_SIGNAL")
+BPI_GROUPS = ("BPI_MID", "BPI_PANIC_TURN", "BPI_TOP_DIV", "BPI_LOW_30", "BPI_HIGH_70")
+STRATA = {
+    "LV": ("LV_NONE", "LV_SAME", "LV_OPPOSITE"),
+    "SM_DIFF": ("SM_NEUTRAL", "SM_ALIGNED", "SM_ADVERSE"),
+    "NR7": ("NON_NR7", "NR7"),
+    "NR7_IN_3": ("NON_NR7_IN_3", "NR7_IN_3"),
+}
+
+
+def _permutations(values):
+    rng = np.random.default_rng(PERM_SEED)
+    for start in range(0, PERM_RUNS, 128):
+        n = min(128, PERM_RUNS - start)
+        yield rng.permuted(np.broadcast_to(values, (n, len(values))), axis=1)
+
+
+def permutation_difference(group, reference):
+    a, b = np.asarray(group, float), np.asarray(reference, float)
+    if not len(a) or not len(b):
+        return dict(status="empty_group", delta_mean_r=None, p_perm=None)
+    delta = float(a.mean() - b.mean())
+    if not np.ptp(a) or not np.ptp(b):
+        return dict(status="zero_variance", delta_mean_r=delta, p_perm=None)
+    hits = 0
+    for sample in _permutations(np.r_[a, b]):
+        diff = sample[:, :len(a)].mean(axis=1) - sample[:, len(a):].mean(axis=1)
+        hits += int(np.count_nonzero(abs(diff) >= abs(delta)))
+    return dict(status="ok", delta_mean_r=delta, p_perm=(1 + hits) / (PERM_RUNS + 1))
+
+
+def fwl(y, controls, feature):
+    """截距与控制变量用 QR 正交化。HC3 的杠杆值取自含特征的完整设计。"""
+    y, x, f = (np.asarray(z, dtype=float) for z in (y, controls, feature))
+    n = len(y)
+    out = dict(n=n, status="insufficient_sample", r_partial=None, beta_raw=None,
+               beta_std=None, t_hc3=None, p_perm_partial=None)
+    if n < 30:
+        return out
+    require(y.shape == f.shape == (n,) and x.ndim == 2 and len(x) == n, "偏回归维度不一致")
+    out["status"] = "degenerate"
+    z = np.column_stack((x, f))
+    if not (np.isfinite(z).all() and np.isfinite(y).all()) or np.any(np.ptp(z, axis=0) == 0):
+        return out
+    scale = z.std(axis=0)
+    z = np.column_stack((np.ones(n), (z - z.mean(axis=0)) / scale))
+    if np.linalg.matrix_rank(z) != z.shape[1]:
+        return out
+    q, _ = np.linalg.qr(z, mode="reduced")
+    h = np.sum(q*q, axis=1)
+    if h.max() >= 1 - 1e-12:
+        return out
+    qx = q[:, :-1]
+    fitted = qx @ (qx.T @ y)
+    ey = y - fitted
+    ef = f - qx @ (qx.T @ f)
+    if min(ey.std(), ef.std()) <= 1e-12:
+        return out
+    ss = ef @ ef
+    beta = (ef @ ey) / ss
+    residual = ey - beta * ef
+    se = np.linalg.norm(ef * residual / (1 - h)) / ss
+    if residual.std() <= 1e-12 or not se > 0:
+        return out
+    unit = ef / np.sqrt(ss)
+    r = (ey @ unit) / np.linalg.norm(ey)
+    hits = 0
+    for perm in _permutations(ey):
+        ys = fitted + perm
+        errors = ys - (ys @ qx) @ qx.T
+        norms = np.linalg.norm(errors, axis=1)
+        if np.any(norms <= 1e-12):
+            return out
+        hits += int(np.count_nonzero(abs((errors @ unit) / norms) >= abs(r)))
+    out.update(status="ok", r_partial=float(r), beta_raw=float(beta),
+               beta_std=float(beta * scale[-1] / y.std()), t_hc3=float(beta/se),
+               p_perm_partial=(1 + hits)/(PERM_RUNS + 1))
+    return out
+
+
+def bh_fdr(p_values):
+    p = np.asarray(p_values, dtype=float)
+    require(np.isfinite(p).all() and np.all((p >= 0) & (p <= 1)), "非法置换概率")
+    order = np.argsort(p)
+    q = np.empty(len(p))
+    scaled = p[order] * len(p) / np.arange(1, len(p) + 1)
+    q[order] = np.minimum(1., np.minimum.accumulate(scaled[::-1])[::-1])
+    return q.tolist()
+
+
+def daily_fwl(days, y, controls, feature):
+    groups = {}
+    for day, r, x, f in zip(days, y, controls, feature, strict=True):
+        groups.setdefault(day, []).append((r, *x, f))
+    if not groups:
+        return fwl([], [], [])
+    values = np.array([np.mean(rows, axis=0) for rows in groups.values()])
+    return fwl(values[:, 0], values[:, 1:-1], values[:, -1])
+
+
+def _feature_report(rows, name, labels, native):
+    """有效分层分母只排除特征缺失，偏回归再排除控制变量缺失。"""
+    valid = [r for r in rows if r["features"][name][0] in labels
+             and math.isfinite(r["features"][name][1])]
+    groups, samples = {}, {}
+    for label in labels:
+        items = [r for r in valid if r["features"][name][0] == label]
+        samples[label] = values = [r["r"] for r in items]
+        groups[label] = dict(n=len(values), mean_r=math.fsum(values)/len(values) if values else None,
+                             status="ok" if values else "empty_group",
+                             top5_native_overlap=sum(r["winner"] for r in items) if native else None)
+    pairs = [(k, labels[0]) for k in labels[1:]]
+    if name == "SM_DIFF":
+        pairs.append(("SM_ALIGNED", "SM_ADVERSE"))
+    contrasts = {a + "_vs_" + b: permutation_difference(samples[a], samples[b]) for a, b in pairs}
+    usable = [r for r in valid if all(map(math.isfinite, r["controls"]))]
+    args = ([r["r"] for r in usable], [r["controls"] for r in usable],
+            [r["features"][name][1] for r in usable])
+    fit = fwl(*args)
+    daily = (daily_fwl([r["date"] for r in usable], *args) if fit["status"] == "ok"
+             else dict(status="not_testable", reason=fit["status"]))
+    return dict(reference=labels[0], closed_valid=len(valid), na_count=len(rows)-len(valid),
+                control_na_count=len(valid)-len(usable), groups=groups, contrasts=contrasts,
+                status="ok" if len(valid) >= 20 else "below_min_closed_20",
+                fwl=fit, daily=daily)
+
+
+class Attribution:
+    def __init__(self, study):
+        self.study = study
+        self.breadth = ind.Breadth(study.data)
+        self.spy = cr.build_clean_spy_r63(study.data["SPYUSDT"])
+        self.series = {}
+        self.diagnostics = {}
+
+    def sample(self, pool, life, winner):
+        us = pool in ref.US_POOLS
+        sym, side, t = life["sym"], life["d"], life["signal_time"]
+        key = "US" if us else ("main" if pool == CORE else "oos")
+        if us:
+            u = self.study.data[sym]
+            bars, i, day = u.bars, u.by_date[t], t
+            c, atr = u.close[i], u.atr14[i]
+            rs = c / u.close[i-63] - 1. - self.spy.get(t, math.nan) if i >= 63 else math.nan
+            ctrl = (rs, atr/c, (c - u.ema50[i])/atr)
+        else:
+            cd = self.study.bundle["coins_" + key][40][sym]
+            bars = cd.b4h
+            i = cd.idx4h[life["entry_time"]] - 1
+            b = bars[i]
+            require(i >= 0 and b.close_ms == t and b.open_ms + d.H4 == life["entry_time"],
+                    "加密归因信号时刻错位")
+            day = datetime.fromtimestamp(t/1000, timezone.utc).date().isoformat()
+            ctrl = (side * cd.rs63[i], cd.atr14[i]/b.close,
+                    self.study.bundle["btc_atrp_" + key].get(b.utc_key, math.nan), cd.day_adx14[i])
+        sid = key + "/" + sym
+        if sid not in self.series:
+            s = ind.Indicators("US" if us else "CR", sym, bars)
+            self.series[sid] = s
+            self.diagnostics[sid] = dict(vol_floored_count=s.liquidity.vol_floored_count,
+                                         zero_range_count=s.narrow.zero_range_count,
+                                         tie_count=s.narrow.tie_count)
+        s = self.series[sid]
+        lv = s.liquidity.feature(i, side)
+        sm = s.money.feature(i, side)
+        features = {"LV": lv, "SM_DIFF": sm[:2]}
+        for name, flag in (("NR7", s.narrow.nr7[i]), ("NR7_IN_3", s.narrow.nr7_in_3[i])):
+            features[name] = ((name if flag else "NON_"+name, float(flag)) if flag is not None
+                              else ("WARMUP_NA", math.nan))
+        if us:
+            for universe, label in ((PIT, "PIT"), (Q4, "Q4")):
+                pair = self.breadth.at_entry(life["entry_time"], universe)
+                require(pair[0] and pair[0].date == t, "广度信号日错位")
+                for suffix, snap in zip(("SIGNAL", "PRIOR"), pair):
+                    features[f"BPI_{label}_{suffix}"] = ((snap.group, snap.raw_bpi) if snap else
+                                                          ("WARMUP_NA", math.nan))
+        return dict(date=day, controls=ctrl, r=life["net"]/life["used"], winner=winner,
+                    features=features, z_vol=s.liquidity.z_vol[i], sm_log_ratio=sm[2])
+
+    def report(self, pool, leg, group):
+        us = pool in ref.US_POOLS
+        native = group in ("A", "V6", "DC", "ALL_NATIVE")
+        source = NATIVE if native else (US_COMP if us else CR_COMP)
+        require(leg["code"] == (BASE_A1.code if native else group), "归因账户错配")
+        log = leg["_journal"]
+        def selected(o):
+            return o["source"] == source and (not native or group == "ALL_NATIVE" or o["eng"] == group)
+
+        all_native = [x for x in log.lives if x["source"] == NATIVE]
+        top = sorted(all_native, key=lambda x: x["net"]/x["equity"], reverse=True)
+        winners = {prev.life_key(x) for x in top[:math.ceil(.05 * len(top))]}
+        closed = [x for x in log.lives if selected(x)]
+        filled = sum(selected(x) for x in log.orders)
+        opened = sum(selected(dict(source=p.source, eng=p.eng)) for p in leg["_active"].values())
+        require(filled == opened + len(closed), "归因成交与平仓数量不符")
+        rows = [self.sample(pool, x, prev.life_key(x) in winners) for x in closed if x["used"] > 0]
+        strata = dict(STRATA)
+        if us:
+            for label in ("PIT", "Q4"):
+                for suffix in ("SIGNAL", "PRIOR"):
+                    strata[f"BPI_{label}_{suffix}"] = BPI_GROUPS
+        reports = {name: _feature_report(rows, name, labels, native) for name, labels in strata.items()}
+        if not us:
+            reports["BPI"] = dict(skipped_reason="us_only_breadth")
+        auxiliary = {}
+        for key in ("z_vol", "sm_log_ratio"):
+            values = [r[key] for r in rows if math.isfinite(r[key])]
+            paired = [r for r in rows if math.isfinite(r[key]) and all(map(math.isfinite, r["controls"]))]
+            args = ([r["r"] for r in paired], [r["controls"] for r in paired], [r[key] for r in paired])
+            fit = fwl(*args)
+            auxiliary[key] = dict(n=len(values), mean=math.fsum(values)/len(values) if values else None,
+                                  status="ok" if values else "warmup_na", fwl=fit,
+                                  daily=daily_fwl([r["date"] for r in paired], *args))
+        return dict(fills=filled, open_count=opened, closed_valid=len(rows),
+                    invalid_used_count=len(closed)-len(rows), features=reports, auxiliary=auxiliary,
+                    status="ok" if len(rows) >= 20 else "below_min_closed_20",
+                    top5_native_overlap=sum(r["winner"] for r in rows) if native else None,
+                    overlap_status="native" if native else "not_native")
+
+
+def attribution(study, baseline, centers):
+    reader = Attribution(study)
+    native, comp = {}, {}
+    for pool, leg in baseline.items():
+        for group in (("A",) if pool in ref.US_POOLS else ("DC", "V6", "ALL_NATIVE")):
+            native[pool + "/" + group] = reader.report(pool, leg, group)
+    for code, p in VWAP_CENTERS.items():
+        for pool in (ref.US_POOLS if p.market == "US" else (CORE, OOS)):
+            comp[pool + "/" + code] = reader.report(pool, centers[code][pool], code)
+    families = {}
+    for key, reports in (("native", native), ("vwap", comp)):
+        primary = [feature["fwl"] for result in reports.values()
+                   for name, feature in result["features"].items() if name in PRIMARY]
+        fits = [fit for fit in primary if fit["status"] == "ok"]
+        for fit in primary:
+            fit.update(q_bh=None, M=len(fits))
+        for fit, q in zip(fits, bh_fdr([x["p_perm_partial"] for x in fits])):
+            fit.update(q_bh=q, M=len(fits))
+        families[key] = dict(M=len(fits), reports=reports)
+    return dict(**families, diagnostics=reader.diagnostics)

@@ -1,17 +1,21 @@
 """离线指标、动态股票池及 VWAP 互补账户回放。"""
 import math
 import random
+from copy import deepcopy
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from statistics import fmean, pstdev
 from types import SimpleNamespace as NS
 
+import numpy as np
 import pytest
 
 if __package__:
+    from . import run_vwap_complement_cert as cert
     from . import vwap_complement_engine as e
     from . import vwap_complement_indicators as v
 else:
+    import run_vwap_complement_cert as cert
     import vwap_complement_engine as e
     import vwap_complement_indicators as v
 
@@ -1017,3 +1021,174 @@ def test_actual_coupled_short_windows(study):
         assert e.check_unaffected(base[k]["us"], trial[k]["us"]) == 0.
         assert paths[k]["days"] == 2159 and paths[k]["runs"] == 5000
         assert paths[k]["sampling"] == dict(runs=5000, seed=20261213, block=30, horizon=1825)
+
+
+# 阶段 2C：用独立的完整回归及显式投影核验偏回归。
+def test_fwl_ols_hc3_and_freedman_lane():
+    rng = np.random.default_rng(77)
+    x = rng.normal(size=(53, 3))
+    f = 2*x[:, 0] + rng.normal(size=53)
+    y = .16*f + x[:, 2] + rng.normal(size=53) * (1 + abs(x[:, 1]))
+    actual = e.fwl(y, x, f)
+    z = np.column_stack((np.ones(len(y)), x, f))
+    inverse = np.linalg.inv(z.T @ z)
+    beta = inverse @ z.T @ y
+    errors = y - z @ beta
+    leverage = np.diag(z @ inverse @ z.T)
+    meat = z.T @ np.diag((errors / (1-leverage))**2) @ z
+    t = beta[-1] / np.sqrt((inverse @ meat @ inverse)[-1, -1])
+    ctrl = z[:, :-1]
+    m = np.eye(len(y)) - ctrl @ np.linalg.pinv(ctrl)
+    ey, ef = m @ y, m @ f
+    r = np.corrcoef(ey, ef)[0, 1]
+    rng = np.random.default_rng(20261228)
+    perm = np.array([rng.permutation(ey) for _ in range(5000)])
+    ep = (y - ey + perm) @ m.T
+    stats = ep @ ef / np.linalg.norm(ep, axis=1) / np.linalg.norm(ef)
+    assert actual["status"] == "ok"
+    assert actual["beta_raw"] == pytest.approx(beta[-1], abs=1e-12)
+    assert actual["beta_std"] == pytest.approx(beta[-1]*f.std()/y.std(), abs=1e-12)
+    assert actual["t_hc3"] == pytest.approx(t, abs=1e-12)
+    assert actual["r_partial"] == pytest.approx(r, abs=1e-12)
+    assert actual["p_perm_partial"] == (1 + np.count_nonzero(abs(stats) >= abs(r))) / 5001
+
+
+def test_fwl_insufficient_singular_high_leverage_and_exact_fit():
+    rng = np.random.default_rng(4)
+    x, f, y = rng.normal(size=(40, 3)), rng.normal(size=40), rng.normal(size=40)
+    assert e.fwl(y[:29], x[:29], f[:29])["status"] == "insufficient_sample"
+    for fit in (e.fwl(y, x, x[:, 1]), e.fwl(y, x, np.ones(40)),
+                e.fwl(y, x, np.eye(40)[0]), e.fwl(x[:, 1] + f, x, f),
+                e.fwl(y, np.column_stack((x, x[:, 0])), f)):
+        assert fit["status"] == "degenerate"
+        for key in ("beta_raw", "beta_std", "r_partial", "t_hc3", "p_perm_partial"):
+            assert fit[key] is None
+
+
+def test_bh_daily_and_univariate_permutations():
+    assert e.bh_fdr([.04, .001, .03, .8, .03]) == pytest.approx([.05, .005, .05, .8, .05])
+    assert e.bh_fdr([]) == []
+    rng = np.random.default_rng(19)
+    x, f, y = rng.normal(size=(80, 3)), rng.normal(size=80), rng.normal(size=80)
+    daily = e.daily_fwl(np.arange(80)//2, y, x, f)
+    expected = e.fwl(y.reshape(40, 2).mean(1), x.reshape(40, 2, 3).mean(1), f.reshape(40, 2).mean(1))
+    assert daily == expected and daily["n"] == 40
+    a, b = [0, 1, 2], [1, 3, 4]
+    diff = e.permutation_difference(a, b)
+    rng = np.random.default_rng(20261228)
+    hits = 0
+    for _ in range(5000):
+        s = rng.permutation(a + b)
+        hits += abs(s[:3].mean() - s[3:].mean()) >= abs(np.mean(a) - np.mean(b))
+    assert diff["p_perm"] == (1 + hits)/5001
+    assert e.permutation_difference([], b)["p_perm"] is None
+    assert e.permutation_difference([1, 1], b)["p_perm"] is None
+
+
+def test_signal_close_attribution_breadth_controls_and_winners(study):
+    reader = e.Attribution(study)
+    us = e.us_run_vwap(study.data)
+    report = reader.report(e.Q4, us, "A")
+    lives = us["_journal"].lives
+    assert report["fills"] == report["closed_valid"] + report["open_count"]
+    assert report["top5_native_overlap"] == math.ceil(.05 * len(lives))
+    features = report["features"]
+    for name, ref in [("LV", "LV_NONE"), ("SM_DIFF", "SM_NEUTRAL"), ("NR7", "NON_NR7"),
+                      ("NR7_IN_3", "NON_NR7_IN_3")]:
+        assert features[name]["reference"] == ref
+        assert features[name]["closed_valid"] + features[name]["na_count"] == len(lives)
+    assert "SM_ALIGNED_vs_SM_ADVERSE" in features["SM_DIFF"]["contrasts"]
+    life = lives[-1]
+    row = reader.sample(e.Q4, life, False)
+    u = study.data[life["sym"]]
+    i = u.by_date[life["signal_time"]]
+    assert row["r"] == life["net"] / life["used"]
+    assert row["controls"][0] == u.close[i]/u.close[i-63] - 1 - reader.spy[life["signal_time"]]
+    for pool, label in [(e.PIT, "PIT"), (e.Q4, "Q4")]:
+        days = reader.breadth.history(pool)
+        j = study.data["QQQUSDT"].by_date[life["signal_time"]]
+        for offset, suffix in enumerate(("SIGNAL", "PRIOR")):
+            key = f"BPI_{label}_{suffix}"
+            assert row["features"][key] == (days[j-offset].group, days[j-offset].raw_bpi)
+            assert features[key]["reference"] == "BPI_MID"
+    crypto = e.crypto_run_vwap(study.bundle, CR)
+    report = reader.report(e.CORE, crypto, CR.code)
+    assert report["features"]["BPI"] == {"skipped_reason": "us_only_breadth"}
+    assert report["top5_native_overlap"] is None
+    life = next(x for x in crypto["_journal"].lives if x["source"] == e.CR_COMP)
+    sample = reader.sample(e.CORE, life, False)
+    cd = study.bundle["coins_main"][40][life["sym"]]
+    idx = cd.idx4h[life["entry_time"]] - 1
+    b = cd.b4h[idx]
+    assert sample["controls"] == (life["d"]*cd.rs63[idx], cd.atr14[idx]/b.close,
+                                  study.bundle["btc_atrp_main"][b.utc_key], cd.day_adx14[idx])
+    with pytest.raises(ValueError, match="信号时刻"):
+        reader.sample(e.CORE, dict(life, signal_time=life["signal_time"]+1), False)
+
+
+def test_warmup_denominator_and_small_strata():
+    rows = [dict(date=str(i), controls=[i], winner=False, r=float(i),
+                 features={"NR7": ("NR7", 1.) if i else ("WARMUP_NA", math.nan)}) for i in range(20)]
+    x = e._feature_report(rows, "NR7", e.STRATA["NR7"], False)
+    assert x["closed_valid"] == 19 and x["na_count"] == 1
+    assert x["status"] == "below_min_closed_20" and x["fwl"]["status"] == "insufficient_sample"
+    assert x["groups"]["NR7"]["mean_r"] == 10.
+
+
+@pytest.fixture(scope="module")
+def cert_fixture():
+    # 只替换耗时的全量计算入口，保留正式 JSON 解析、硬计数与完整逐字节比较。
+    cfg = cert.configuration({str(i): "a"*64 for i in range(125)})
+    doc = dict(schema=cert.SCHEMA, config=cfg, baselines={}, trials={}, combo={},
+               verdicts={k: {"passed": False} for k in cert.CENTERS},
+               truncations={cut: {str(i): {"max_error": 0.} for i in range(4)} for cut in cfg["cutoffs"]},
+               attribution={k: dict(reports={str(i): {} for i in range(n)})
+                            for k, n in (("native", 10), ("vwap", 24))})
+    for base in cert.BASELINES:
+        doc["baselines"][base.code] = dict(max_errors=dict.fromkeys(
+            (*e.legacy.WINDOWS, *e.gates.JOINT), 0.))
+        rows = doc["trials"][base.code] = {}
+        for key, point, role in cert.points(base):
+            full = base == e.BASE_A1 or role != "neighbor"
+            rows[key] = dict(baseline=base.code, params=point, role=role,
+                             legs=dict.fromkeys(e.legacy.WINDOWS, {}),
+                             joints=dict.fromkeys(e.gates.JOINT if full else e.gates.SHORT, {}))
+    return cert.normalize(doc)
+
+
+@pytest.mark.parametrize("field", ["verdict", "section", "neighbor", "duplicate_point",
+                                   "fingerprint", "rehashed", "baseline", "cut"])
+def test_verify_rejects_tampering(tmp_path, monkeypatch, cert_fixture, field):
+    path = tmp_path / "evidence.json"
+    monkeypatch.setattr(cert, "document", lambda: cert_fixture)
+    path.write_bytes(cert.serialize(cert_fixture))
+    cert.verify(path)
+    altered = deepcopy(cert_fixture)
+    rows = altered["trials"]["BASE_A1"]
+    if field == "verdict":
+        altered["verdicts"][US.code]["passed"] = True
+    elif field == "section":
+        del altered["attribution"]
+    elif field == "neighbor":
+        del rows[US.code+"_N00"]
+    elif field == "duplicate_point":
+        rows[US.code+"_N01"] = rows[US.code+"_N00"]
+    elif field == "fingerprint":
+        altered["config"]["inputs"]["0"] = "b"*64
+    elif field == "rehashed":
+        rows[US.code]["legs"][e.PIT] = {"curve_sha256": cert.prior.digest([1., 2.])}
+    elif field == "baseline":
+        altered["baselines"]["BASE"]["max_errors"][e.CORE] = 1e-9
+    else:
+        altered["truncations"][e.OOS_CUT]["0"]["max_error"] = 1e-9
+    path.write_bytes(cert.serialize(altered))
+    with pytest.raises(ValueError):
+        cert.verify(path)
+
+
+@pytest.mark.parametrize("text", ['{"x":0,"x":1}', '{"x":NaN}', '{"x":1e999}', '{"x":Infinity}'])
+def test_verify_strict_json(tmp_path, text):
+    path = tmp_path / "evidence.json"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError):
+        cert.verify(path)
