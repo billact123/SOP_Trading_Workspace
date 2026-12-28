@@ -1,7 +1,7 @@
 # 立项规格书（01_SPEC · 终版冻结 v2）：双锚点 VWAP 机构成本均值回归互补研究与四合一纯 OHLCV 只读特征归因
 
 - **任务编号**：`20261228_vwap_complement_study`
-- **定稿日期**：`2026-12-28`（已全量采纳并闭环程序员 Astra 6.3 High R1 只读设计审核 [01_DESIGN_REVIEW.md](./01_DESIGN_REVIEW.md) 全部 **`3 P0 + 5 P1`** 及 4 项工程优化建议，正式冻结为 `v2`）
+- **定稿日期**：`2026-12-28`（已全量采纳并闭环程序员 R1 全部 **`3 P0 + 5 P1`** 冻结为 `v2`；按老法师全局审查 R1 [03_GLOBAL_REVIEW_ELDER.md](./03_GLOBAL_REVIEW_ELDER.md) `P1-01` 增补 `v2.1`：授权向根目录 `.gitattributes` 追加 1 行 `backtest/results_vwap_complement_cert.json text eol=lf`，严禁改动既有 4 行）
 - **协同模式**：Neon High（立项/架构设计/分阶段与全局验收） ↔ Astra 6.3 High（只读设计审核/分阶段 Worktree 编码与自测） ↔ Astra 6.3 XHigh（第四阶段洁净室独立并行复核）
 - **隔离 Worktree 与分支策略**：
   - 隔离 Worktree：`D:\WORKING\wt_vwap_complement`
@@ -262,6 +262,7 @@
 | `backtest/results_vwap_complement_cert.json` | 新增 | 冻结离线认证产物（`vwap_complement_v1`） |
 | `docs/vwap_complement_cert_20261228.md` | 新增 | 全中文终审研究报告（大白话结论 + 精确表格与口径） |
 | `docs/dev_loop/20261228_vwap_complement_study/02_HANDOFF.md` | 新增 | 各阶段实测交接单 |
+| `.gitattributes` | 追加 1 行（v2.1 授权） | 仅追加 `backtest/results_vwap_complement_cert.json text eol=lf` 锁定跨平台 LF 检出，严禁改动既有 4 行 |
 
 ### 5.2 分阶段实施与验收节点
 - **Stage 1（纯 OHLCV 指标模块 + 第一批单测）**：
