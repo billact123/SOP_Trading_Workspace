@@ -44,7 +44,8 @@ def configuration(hashes):
     modules = (e, e.ind, e.legacy, h, prior, p, p.prior, p.chan, d, g, e.cr, e.ref)
     files = [Path(__file__), Path(__file__).with_name("pure_chan_signals.py"),
              *(Path(m.__file__) for m in modules)]
-    sources = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in files}
+    sources = {f.name: hashlib.sha256(f.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+               for f in files}
     idx = d.block_indices(2159, **h.SAMPLING)
     return dict(sources=sources, inputs=hashes, windows=e.legacy.WINDOWS,
                 joint_windows=e.legacy.JOINT_WINDOWS, official="BASE_A1", paired="BASE",
@@ -69,6 +70,48 @@ def configuration(hashes):
                                  pf=(1.0108, 3, 2., 10, 20), day="signal_date",
                                  controls_us=("RS63", "ATRP", "trend_dist"),
                                  controls_cr=("side_rs63", "ATRP", "btc_atrp", "day_adx14")))
+
+
+def data_boundaries(study):
+    """从已装载的原始柱计数。零量包括预热期，短柱只统计研究期。"""
+    bundle = study.bundle
+    stocks = e.ref.make_us_pools(study.data)[e.PIT]
+    oos = bundle["coins_oos"][40]
+    start = d.ms(e.legacy.WINDOWS[e.OOS][0])
+    short = punctual = 0
+    for coin in oos.values():
+        bars = coin.b4h
+        for i, bar in enumerate(bars):
+            if bar.open_ms >= start and bar.close_ms + 1 < bar.open_ms + d.H4:
+                short += 1
+                punctual += i+1 < len(bars) and bars[i+1].open_ms == bar.open_ms + d.H4
+    times = bundle["funding_main"]["SOLUSDT"][0]
+    return dict(pit_universe=len(stocks),
+                us_zero_volume={s: sum(b["volume"] == 0 for b in u.bars)
+                                for s, u in study.data.items() if s != "VIX"},
+                oos_zero_volume={s: sum(b.volume == 0 for b in u.b4h) for s, u in oos.items()},
+                oos_short=short, oos_punctual=punctual,
+                sol_under_6h=sum(y-x < 21600000 for x, y in zip(times, times[1:])),
+                core_last_ms=max(u.b4h[-1].close_ms for u in bundle["coins_main"][40].values()))
+
+
+def historical_comparisons():
+    """仅摘取已冻结认证的同口径摘要，不参与签发或行情输入集合。"""
+    out = {}
+    for name, key, field in (("chan_complement_phase3", "CHAN_CR_CHOP_ADX", "blind_spots"),
+                             ("rt19_sfp_complement", "center", "diagnostics")):
+        file = RESULT.with_name(f"results_{name}_cert.json")
+        trial = h.strict_json(file.read_text(encoding="utf-8"))["inputs"]["trials"]["BASE_A1"][key]
+        counts = trial["counts"].get("b", trial["counts"])
+        out[file.name] = {}
+        for pool in CR:
+            x = trial[field][pool]
+            cost = x["opportunity"]
+            out[file.name][pool] = dict(fills=counts[pool], net=x["net"], correlation=x["correlation"],
+                                        blocked=cost["comp_blocked_native_count"],
+                                        resized=cost["comp_resized_native_count"],
+                                        unmatched=cost["unmatched"], estimated_cost=cost["estimated_cost"])
+    return out
 
 
 class BatchCache(e.IndicatorCache):
@@ -204,6 +247,11 @@ def trial_row(state, base, params, role, stock, crypto):
                    friction_delta=prior.deltas(state["stress"], friction),
                    raw_pairs_sha256=prior.digest(prior.raw_pairs(accounts)),
                    paths=e.coupled_paths(state["raw"], accounts))
+        if stock:
+            row["us_blind_by_regime"] = {
+                pool: {str(tag): math.fsum(delta for _, _, _, src, label, delta in legs[pool]["_journal"].flows
+                                           if src == e.US_COMP and label == tag) for tag in (-1, 1)}
+                for pool in US}
     return row
 
 
@@ -323,6 +371,7 @@ def document():
     attr = e.attribution(study, states["BASE_A1"]["legs"], centers)
     require(configuration(p.prior.fingerprints(p.prior.us_files() + p.prior.crypto_files())) == cfg,
             "回放期间源码或输入变化")
+    cfg.update(data_boundaries=data_boundaries(study), historical_comparisons=historical_comparisons())
     doc = normalize(dict(schema=SCHEMA, config=cfg, baselines=baselines, trials=trials,
                          verdicts=verdicts, combo=combo, truncations=cuts, attribution=attr))
     validate(doc)

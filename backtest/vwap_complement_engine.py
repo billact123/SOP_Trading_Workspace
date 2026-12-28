@@ -1140,6 +1140,7 @@ def _feature_report(rows, name, labels, native):
         items = [r for r in valid if r["features"][name][0] == label]
         samples[label] = values = [r["r"] for r in items]
         groups[label] = dict(n=len(values), mean_r=math.fsum(values)/len(values) if values else None,
+                             win_rate=sum(v > 0 for v in values) / len(values) if values else None,
                              status="ok" if values else "empty_group",
                              top5_native_overlap=sum(r["winner"] for r in items) if native else None)
     pairs = [(k, labels[0]) for k in labels[1:]]

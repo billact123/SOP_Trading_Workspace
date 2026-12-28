@@ -1,9 +1,11 @@
 """离线指标、动态股票池及 VWAP 互补账户回放。"""
+import hashlib
 import math
 import random
 from copy import deepcopy
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from statistics import fmean, pstdev
 from types import SimpleNamespace as NS
 
@@ -1133,6 +1135,37 @@ def test_warmup_denominator_and_small_strata():
     assert x["closed_valid"] == 19 and x["na_count"] == 1
     assert x["status"] == "below_min_closed_20" and x["fwl"]["status"] == "insufficient_sample"
     assert x["groups"]["NR7"]["mean_r"] == 10.
+    assert x["groups"]["NR7"]["win_rate"] == 1.
+    assert x["groups"]["NON_NR7"]["win_rate"] is None
+    rows[1]["r"], rows[2]["r"] = -1., 0.
+    assert e._feature_report(rows, "NR7", e.STRATA["NR7"], False)["groups"]["NR7"]["win_rate"] == 17/19
+
+
+def test_source_hash_normalizes_crlf_only(monkeypatch):
+    original = Path.read_bytes
+    lf = b"first\nsecond\n"
+    for data in (lf, lf.replace(b"\n", b"\r\n"), b"first\rsecond\n"):
+        monkeypatch.setattr(Path, "read_bytes", lambda f: data if f.name == Path(cert.__file__).name
+                            else original(f))
+        sources = cert.configuration({})["sources"]
+        assert sources[Path(cert.__file__).name] == hashlib.sha256(
+            lf if b"\r\n" in data else data).hexdigest()
+
+
+def test_report_data_boundaries_and_frozen_comparisons(study):
+    bounds = cert.data_boundaries(study)
+    assert bounds["pit_universe"] == 99
+    assert (bounds["oos_short"], bounds["oos_punctual"]) == (80, 38)
+    assert bounds["sol_under_6h"] == 101
+    assert bounds["core_last_ms"] == e.d.ms("2026-12-03 04:00") - 1
+    assert {s: n for s, n in bounds["us_zero_volume"].items() if n} == {
+        "AMDUSDT": 1, "TDOCUSDT": 1, "GILDUSDT": 4}
+    assert {s: n for s, n in bounds["oos_zero_volume"].items() if n} == {
+        "BTCUSDT": 1, "ETHUSDT": 1}
+    history = cert.historical_comparisons()
+    for name, blocked in (("chan_complement_phase3", (37, 28)), ("rt19_sfp_complement", (30, 12))):
+        pools = history[f"results_{name}_cert.json"]
+        assert tuple(pools[k]["blocked"] for k in (e.CORE, e.OOS)) == blocked
 
 
 @pytest.fixture(scope="module")

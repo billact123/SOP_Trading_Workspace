@@ -278,3 +278,113 @@ BASE 六单腿与四联合窗逐日最大误差 0.0
 生成文件 SHA-256 为 `efffac272659eaa270971fbc201d5034663c2a5d27b809312f933414c6acb2e3`。复核读取原始输入，独立重建证据后逐字节比较。另从结果文件复算八项裁决、组合决定和两族 BH 值，并核对全部归因分母和 14 个源码指纹，均一致。防篡改单测替换耗时的整份重建入口，保留正式解析、结构检查和比较路径，实际命令行验证未替换任何入口。
 
 本工作区 `core.autocrlf=true`。源码指纹采用磁盘原始字节，证据按 UTF-8 和 LF 严格比较，异机检出改变换行符会导致验证失败。本轮未调整 Git 设置，未改动任何冻结文件、分钟线目录、生产配置或原有未跟踪的会话文件，未推送、打标签或部署。
+
+## Stage 3 第 1 轮 · 终审研究报告与交付封口（2026-12-28）
+
+承接 `03_AUDIT_P4_R1.md`。本轮基于 `e20b5c6`，闭合两项审计意见，保持回放规则和六门禁判据不变。
+
+- `P2-01` 在计算源码 SHA-256 前仅把 CRLF 换成 LF，测试覆盖 LF、CRLF 和单独的回车字符。原始行情指纹与认证文件的逐字节比较均未放宽。
+- `P2-02` 在 `_feature_report` 的每个分层加入 `win_rate`。分母为当层有效样本，严格正收益计胜，零收益不计胜，空组为 `null`。测试覆盖全胜、负值、零值、预热和空组。
+- 为便于从最终证据逐项核对报告，补录 `us_blind_by_regime`、`config.data_boundaries` 和 `config.historical_comparisons`。前者按美股互补信号状态标签拆分每日盯市流水。后两项记录已装载行情边界和前两期同基准对照。历史对照只读 `results_chan_complement_phase3_cert.json`、`results_rt19_sfp_complement_cert.json`，生成和验证时需保留这两份冻结结果。它们不参与本轮签发，也不列入 125 份原始输入。
+- 按生成、首次验签、成稿、收尾测试与再次验签的顺序交付。报告从已通过首次验签的文件取数。读回核对 26 张表，按试验值与对应基准之差复算 12 个方案 × 10 个账户或窗口 × 双基准 × 4 个指标，共 960 个增量，均在显示精度内一致。另核对 16 组美股分项合计、主邻点票数和分层胜率分母。
+
+### 文件与指纹
+
+以下均为本轮交付时磁盘原始字节。另追加本文件 `docs/dev_loop/20261228_vwap_complement_study/02_HANDOFF.md`，不在正文内自引整份交接单的摘要。
+
+| 文件 | 字节数 | SHA-256 |
+| --- | ---: | --- |
+| `backtest/run_vwap_complement_cert.py` | 19532 | `07fa745ff6616eadf93008ecf78b57b6fc9b265dbc38b9b5fc613a04bd665cbd` |
+| `backtest/test_vwap_complement.py` | 57383 | `e81e415971f299b678a7b7e8452b1ac029b4260b8fb5e72bbb3c20cc54920b16` |
+| `backtest/vwap_complement_engine.py` | 59788 | `e9bd23432a3acdd5b77bd94189c5eca4034a8f905e46f2b0333f03aa706c1955` |
+| `backtest/results_vwap_complement_cert.json` | 2765797 | `9ef1da12b4c7151ed81408e32f74b2c3c867fef9d9f198739b202036bbdab29e` |
+| `docs/vwap_complement_cert_20261228.md` | 67762 | `911215f9778ec7a0b1883e07f8df380d0527073ccc37e9a63a7a0ab0ea5279ac` |
+
+### 实测命令与终端输出摘录
+
+以下为工作树根目录实测。仅摘录关键输出行，省去重复的回放进度与单测明细。
+
+1. 生成认证文件，退出码 `0`。
+
+```powershell
+..\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe backtest/run_vwap_complement_cert.py
+```
+
+```
+BASE_A1 六单腿与四联合窗逐日最大误差 0.0
+BASE 六单腿与四联合窗逐日最大误差 0.0
+物理截断 24 组误差 0.0
+VWAP_US_CAL_BAND {'1': False, '2': False, '3': False, '4': False, '5': False, '6': False}
+VWAP_US_SWING_BAND {'1': False, '2': False, '3': False, '4': True, '5': False, '6': False}
+VWAP_CR_CAL_BAND {'1': False, '2': False, '3': False, '4': False, '5': False, '6': False}
+VWAP_CR_SWING_BAND {'1': False, '2': False, '3': False, '4': False, '5': False, '6': False}
+VWAP_US_CAL_POC {'1': False, '2': False, '3': False, '4': True, '5': False, '6': False}
+VWAP_US_SWING_POC {'1': False, '2': False, '3': False, '4': False, '5': False, '6': False}
+VWAP_CR_CAL_POC {'1': False, '2': False, '3': False, '4': False, '5': False, '6': False}
+VWAP_CR_SWING_POC {'1': False, '2': False, '3': False, '4': False, '5': False, '6': False}
+生成完成 results_vwap_complement_cert.json 2765797 bytes
+```
+
+2. 首次独立全量重放，退出码 `0`。
+
+```powershell
+..\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe backtest/run_vwap_complement_cert.py --verify
+```
+
+```
+独立全量重放校验通过 vwap_complement_v1
+```
+
+3. 报告完成后的新研究测试，退出码 `0`。
+
+```powershell
+..\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe -m pytest backtest/test_vwap_complement.py -v
+```
+
+```
+collecting ... collected 114 items
+backtest/test_vwap_complement.py::test_warmup_denominator_and_small_strata PASSED [ 87%]
+backtest/test_vwap_complement.py::test_source_hash_normalizes_crlf_only PASSED [ 88%]
+backtest/test_vwap_complement.py::test_report_data_boundaries_and_frozen_comparisons PASSED [ 89%]
+======================= 114 passed in 166.64s (0:02:46) =======================
+```
+
+4. 收尾独立全量重放，退出码 `0`。
+
+```powershell
+..\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe backtest/run_vwap_complement_cert.py --verify
+```
+
+```
+独立全量重放校验通过 vwap_complement_v1
+```
+
+5. 规格第 6 节独立历史兼容回归，退出码 `0`。
+
+```powershell
+..\SOP_Trading_Workspace\bot\.venv\Scripts\python.exe -m pytest backtest/test_chan_fib_core.py backtest/test_pure_chan_signals.py backtest/test_pure_chan_phase2_cert.py backtest/test_chan_complement_phase3.py backtest/test_rt19_sfp_complement.py -v
+```
+
+```
+collecting ... collected 393 items
+======================= 393 passed in 393.05s (0:06:33) =======================
+```
+
+### 结果与边界
+
+- 双基线共 20 项、未变侧独立重建和 6 截点 24 组物理截断最大误差均为 `0.0`。八中心 `0/8` 签发。仅 `VWAP_US_SWING_BAND`、`VWAP_US_CAL_POC` 各通过第 4 道，其他六个均为零道。232 个主邻点仅 1 票，44 个单变量消融不参与投票。组合按 `fewer_than_2_markets_passed` 跳过。维持 `BASE_A1`。
+- 原生 10 组与互补 24 组分别有 26 和 88 项可检主检验，最小校正值分别为 0.876314 与 0.712657。固定池恐慌拐头表现对广度取值日期敏感。四合一结果仅供探索，不作实盘滤网。动态池仍受母池残余幸存者偏差影响，柱级回放不能恢复柱内成交顺序。
+- 新研究路径仅使用美股日线、加密四小时线与资金费数据，历史兼容套按规格独立执行。当前 Git 有 LF 转 CRLF 的提示。源码指纹已兼容两类换行，认证文件本身须保持 UTF-8 和 LF，否则逐字节验签会失败。未改 Git 配置。
+
+### 白名单检查
+
+```powershell
+git status --short --untracked-files=all
+git diff --check
+git diff --cached --check
+git diff --name-status origin/feat/rt19-sfp-complement
+git diff --name-status origin/feat/rt19-sfp-complement HEAD
+git ls-files --others --exclude-standard
+```
+
+六条命令均退出 0。两次空白检查无错误。相对 `origin/feat/rt19-sfp-complement` 的工作区与已提交差异均仅见本课题新增文件。工作区本轮修改四个回测文件和本交接单，新增终审报告。原有未跟踪的 `codex_design_review_session.json`、`codex_session.json` 保留原状。未修改冻结文件或生产配置，未推送、打标签、部署或下单。
