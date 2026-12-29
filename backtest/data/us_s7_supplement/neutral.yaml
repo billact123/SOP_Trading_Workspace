@@ -1,0 +1,7 @@
+# 历史回放不使用今天的主题、财报或个股评价。
+review_quarter: 历史客观对照
+max_quarterly_swaps: 5
+max_sector_weight_pct: 35.0
+themes: []
+stock_notes: {}
+extra_us_candidates: []

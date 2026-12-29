@@ -194,7 +194,8 @@ def settle(p, price, date, reason, cfg, trades):
     return proceeds
 
 
-def us_run(data, pool, model, *, start=None, end=ref.US_END, raw=False, **costs):
+def us_run(data, pool, model, *, start=None, end=ref.US_END, raw=False,
+           membership=None, sector_map=None, **costs):
     """独立建账。复用冻结 A 信号，现金、仓位与止损仅属本次回放。"""
     start = start or ref.US_START[pool]
     cfg = legacy.us_cfg(pool == PIT, raw=raw, **costs)
@@ -209,12 +210,12 @@ def us_run(data, pool, model, *, start=None, end=ref.US_END, raw=False, **costs)
     cash = peak = 10000.
     core = 0.
     fee, slip = cfg.fee_side, cfg.slip_side
-    sectors = cr.CUSTOM_8_SECTOR_MAP
+    sectors = cr.CUSTOM_8_SECTOR_MAP if sector_map is None else sector_map
     active, last_signal, members = {}, {}, {}
     pending, entries, trades = [], [], []
     eqs, idle = [], []
     dynamic = pool == PIT and model.code == B3
-    schedule = set(rebalance_dates(qqq, model.freq)) if dynamic else set()
+    schedule = set(rebalance_dates(qqq, model.freq)) if dynamic or membership is not None else set()
     allowed, year = (set() if dynamic else None), None
     fast = {}
     if model.engine in ("B1A", "B1B"):
@@ -250,7 +251,14 @@ def us_run(data, pool, model, *, start=None, end=ref.US_END, raw=False, **costs)
         qb = qqq.bars[qqq.by_date[ds]]
         op = qb["open"]
         share = shares[dates[di-1]] if di else 1.
-        if ds in schedule:
+        if membership is not None:
+            # 只传生效日和上日收盘持仓。回放在旧挂单撮合前重检成分，不强平持仓。
+            if di == 0 or ds in schedule:
+                allowed = set(membership(ds, frozenset(active)))
+                if not allowed <= by.keys() or not active.keys() <= allowed:
+                    raise ValueError(f"选池含未知标的或移除了持仓 {ds}")
+                members[ds] = sorted(allowed)
+        elif ds in schedule:
             scores = pit_scores(symbols, ds, spy, model.w_mom)
             previous = allowed
             allowed = select_members(scores, previous)

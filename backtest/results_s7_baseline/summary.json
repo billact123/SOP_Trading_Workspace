@@ -1,0 +1,3110 @@
+{
+  "as_of": "2026-12-07",
+  "cases": {
+    "conditional_2000": {
+      "cagr_pct": 13.832136758236647,
+      "days": 6773,
+      "dropped": 0,
+      "end": "2026-12-07",
+      "entries": 543,
+      "final_equity": 320078.79294538294,
+      "held_checks": 180,
+      "max_sector": 9,
+      "max_swaps": 5,
+      "maxdd_pct": 31.658682528692538,
+      "maxuw_months": 87.3,
+      "min_ranked": 64,
+      "quarters": 108,
+      "ret_pct": 3152.598857226932,
+      "sha256": {
+        "_dates": "633951da93ae77097ed7a90297db30f9b2b352fac0c27182cc977d72a924ba3b",
+        "_entries": "0f8fd5cb3d9b584a36ec76c45effc16bb6d473cf86bafad35f489a9f3cf55183",
+        "_eq": "8fa5ed17fcafca534bec3ebe824bf32459923e353986b8efd0069a3bc4486c65",
+        "_idle_frac": "943296d4c3ff7482ddd45281880adf1c84964282511d42de5092817aff1092b6",
+        "_members": "32c63fd4ddf9dc5b7108620e40cbd81734dcfff120a5d391f23363e1312f0108",
+        "_trade_log": "bb80e4e334f89b096f18aae466dc81d6b5a59c0552ed8ace0767a3ee56fd0a16",
+        "events": "58bbeca591c0038e178b7b068c4c225efdc671cc0cdde31c0baa67e733d06e74"
+      },
+      "sharpe": 0.79,
+      "start": "2000-01-03",
+      "swaps": 259,
+      "swaps_per_year": 9.636497859146612,
+      "trades": 540,
+      "trips": 0,
+      "turnover_pct": 8.644859813084112,
+      "yearly": {
+        "2000": {
+          "maxdd_pct": 31.66,
+          "ret_pct": -11.95
+        },
+        "2001": {
+          "maxdd_pct": 0.0,
+          "ret_pct": 0.0
+        },
+        "2002": {
+          "maxdd_pct": 0.0,
+          "ret_pct": 0.0
+        },
+        "2003": {
+          "maxdd_pct": 6.28,
+          "ret_pct": 13.61
+        },
+        "2004": {
+          "maxdd_pct": 17.76,
+          "ret_pct": 0.89
+        },
+        "2005": {
+          "maxdd_pct": 10.34,
+          "ret_pct": -2.74
+        },
+        "2006": {
+          "maxdd_pct": 11.05,
+          "ret_pct": 3.54
+        },
+        "2007": {
+          "maxdd_pct": 13.43,
+          "ret_pct": 18.82
+        },
+        "2008": {
+          "maxdd_pct": 17.9,
+          "ret_pct": -17.43
+        },
+        "2009": {
+          "maxdd_pct": 8.42,
+          "ret_pct": 16.97
+        },
+        "2010": {
+          "maxdd_pct": 16.93,
+          "ret_pct": 3.8
+        },
+        "2011": {
+          "maxdd_pct": 21.86,
+          "ret_pct": -15.05
+        },
+        "2012": {
+          "maxdd_pct": 11.94,
+          "ret_pct": 10.1
+        },
+        "2013": {
+          "maxdd_pct": 6.8,
+          "ret_pct": 42.99
+        },
+        "2014": {
+          "maxdd_pct": 11.01,
+          "ret_pct": 16.35
+        },
+        "2015": {
+          "maxdd_pct": 9.64,
+          "ret_pct": 24.4
+        },
+        "2016": {
+          "maxdd_pct": 9.39,
+          "ret_pct": 0.91
+        },
+        "2017": {
+          "maxdd_pct": 11.08,
+          "ret_pct": 49.41
+        },
+        "2018": {
+          "maxdd_pct": 20.39,
+          "ret_pct": -1.85
+        },
+        "2019": {
+          "maxdd_pct": 12.98,
+          "ret_pct": 21.75
+        },
+        "2020": {
+          "maxdd_pct": 23.32,
+          "ret_pct": 153.38
+        },
+        "2021": {
+          "maxdd_pct": 18.29,
+          "ret_pct": 14.91
+        },
+        "2022": {
+          "maxdd_pct": 15.44,
+          "ret_pct": -13.63
+        },
+        "2023": {
+          "maxdd_pct": 9.2,
+          "ret_pct": 35.05
+        },
+        "2024": {
+          "maxdd_pct": 17.74,
+          "ret_pct": 30.35
+        },
+        "2025": {
+          "maxdd_pct": 20.63,
+          "ret_pct": 18.72
+        },
+        "2026": {
+          "maxdd_pct": 23.89,
+          "ret_pct": 46.57
+        }
+      }
+    },
+    "conditional_2017": {
+      "cagr_pct": 31.464263983385976,
+      "days": 2496,
+      "dropped": 0,
+      "end": "2026-12-07",
+      "entries": 267,
+      "final_equity": 150421.52405794198,
+      "held_checks": 78,
+      "max_sector": 9,
+      "max_swaps": 5,
+      "maxdd_pct": 23.89116051125832,
+      "maxuw_months": 19.6,
+      "min_ranked": 84,
+      "quarters": 40,
+      "ret_pct": 1402.3188716544557,
+      "sha256": {
+        "_dates": "9ce2acc664a10854c8f137ebe2f2bbf1a2ec83d4517cd1bf5de1ffed65936702",
+        "_entries": "9c843a80ba11b40895e5c7a52be59c9f7f6fa50fc06076b82752decb7423d295",
+        "_eq": "8ce8d67f74c9e7b45bd3f9e4797a97e326e4a20518f5f169b319735f7a401051",
+        "_idle_frac": "3808419e46986406c2da799a3a5d6e5223610ae7ad000385e16dc3178f77f841",
+        "_members": "1ca2160ef8c21ab4762a9cb22a0fca460dece0e7f45378d1097160d52855efce",
+        "_trade_log": "b8fb85b27435173a7aea96f2924072dcf77149813ae8c07799e0fc5a38460c48",
+        "events": "9891be003722212ee9c12cacfe9481da67588cb19ce0d9dad256dbf313efcd3f"
+      },
+      "sharpe": 1.31,
+      "start": "2017-01-03",
+      "swaps": 122,
+      "swaps_per_year": 12.317307692307692,
+      "trades": 264,
+      "trips": 0,
+      "turnover_pct": 11.172161172161172,
+      "yearly": {
+        "2017": {
+          "maxdd_pct": 14.06,
+          "ret_pct": 46.57
+        },
+        "2018": {
+          "maxdd_pct": 15.26,
+          "ret_pct": 11.39
+        },
+        "2019": {
+          "maxdd_pct": 14.79,
+          "ret_pct": 20.0
+        },
+        "2020": {
+          "maxdd_pct": 22.6,
+          "ret_pct": 152.21
+        },
+        "2021": {
+          "maxdd_pct": 18.29,
+          "ret_pct": 14.91
+        },
+        "2022": {
+          "maxdd_pct": 15.44,
+          "ret_pct": -13.63
+        },
+        "2023": {
+          "maxdd_pct": 9.2,
+          "ret_pct": 35.05
+        },
+        "2024": {
+          "maxdd_pct": 17.74,
+          "ret_pct": 30.35
+        },
+        "2025": {
+          "maxdd_pct": 20.63,
+          "ret_pct": 18.72
+        },
+        "2026": {
+          "maxdd_pct": 23.89,
+          "ret_pct": 46.57
+        }
+      }
+    },
+    "conditional_2018": {
+      "cagr_pct": 29.056302140245194,
+      "days": 2243,
+      "dropped": 0,
+      "end": "2026-12-03",
+      "entries": 241,
+      "final_equity": 97928.666478762,
+      "held_checks": 72,
+      "max_sector": 9,
+      "max_swaps": 5,
+      "maxdd_pct": 23.89116051125831,
+      "maxuw_months": 19.6,
+      "min_ranked": 86,
+      "quarters": 36,
+      "ret_pct": 868.3290300728819,
+      "sha256": {
+        "_dates": "56f8b9e5c6732c61b32464d546036e85077348938dca33cbd0dbb5feed602980",
+        "_entries": "e41b3f6c33499d5ebeb2a4528024ff9b259c32915db0b8cdc06b6df50c8e4e0b",
+        "_eq": "85f95ef750750e6300ba0c2f993b7f6e3fc8b5faea494c0ea3f0b4cb6820b143",
+        "_idle_frac": "60d2a0911fc57a77e8958fffd01ecd9553c232fc1b8ad68ab8d2e7aefdcfeb88",
+        "_members": "8a748fcf629fd78e0afdafce1f4b1cc0aaa49c7e3187171a014ce22b0dbc7dec",
+        "_trade_log": "00e71118c44b3fef3d2c60db2f49ea1663cd82b76330cd6708077008d3e1e779",
+        "events": "e7181d3fe26e5809553061f513d56d6089a8bc775e65713538761c3d9414e974"
+      },
+      "sharpe": 1.22,
+      "start": "2018-01-02",
+      "swaps": 121,
+      "swaps_per_year": 13.594293357111011,
+      "trades": 239,
+      "trips": 0,
+      "turnover_pct": 12.346938775510205,
+      "yearly": {
+        "2018": {
+          "maxdd_pct": 15.26,
+          "ret_pct": 4.1
+        },
+        "2019": {
+          "maxdd_pct": 14.79,
+          "ret_pct": 20.54
+        },
+        "2020": {
+          "maxdd_pct": 22.6,
+          "ret_pct": 152.21
+        },
+        "2021": {
+          "maxdd_pct": 18.29,
+          "ret_pct": 14.91
+        },
+        "2022": {
+          "maxdd_pct": 15.44,
+          "ret_pct": -13.63
+        },
+        "2023": {
+          "maxdd_pct": 9.2,
+          "ret_pct": 35.05
+        },
+        "2024": {
+          "maxdd_pct": 17.74,
+          "ret_pct": 30.35
+        },
+        "2025": {
+          "maxdd_pct": 20.63,
+          "ret_pct": 18.72
+        },
+        "2026": {
+          "maxdd_pct": 23.89,
+          "ret_pct": 47.51
+        }
+      }
+    },
+    "conditional_2021": {
+      "cagr_pct": 23.132626552226633,
+      "days": 1487,
+      "dropped": 0,
+      "end": "2026-12-03",
+      "entries": 168,
+      "final_equity": 33478.87668508366,
+      "held_checks": 52,
+      "max_sector": 9,
+      "max_swaps": 5,
+      "maxdd_pct": 23.891160511258285,
+      "maxuw_months": 19.5,
+      "min_ranked": 96,
+      "quarters": 24,
+      "ret_pct": 241.4076683876655,
+      "sha256": {
+        "_dates": "e3c61b9b1a18ce3184820ac793c8b990a27b8e2e8f47ea7cc698c9e291c5509b",
+        "_entries": "bc972ff7c5a656b9cc2a56654b802b7a650455a69d5d163909486c416ff9b593",
+        "_eq": "f2af549fdb313127b5665e6c2063b85d10f62972be12e77924d4dea6b61995b9",
+        "_idle_frac": "13869b713954727591e7c5d8371342dbc698df3171dc7319077d1c6a26a29748",
+        "_members": "dc591e856626eb2ba0eb8bc7b7230a6ee326ac00aebd809b3df35c9cda73d67f",
+        "_trade_log": "fe485860926f4f0b38c2cb57f48a3f43fe644a9ca003eda7827e84cc15f75b1d",
+        "events": "b406bfd6cb1352e108994ae0216b046f1d2d39384944eb5634dad51d4e70b9db"
+      },
+      "sharpe": 1.03,
+      "start": "2021-01-04",
+      "swaps": 84,
+      "swaps_per_year": 14.23537323470074,
+      "trades": 166,
+      "trips": 0,
+      "turnover_pct": 13.043478260869565,
+      "yearly": {
+        "2021": {
+          "maxdd_pct": 14.24,
+          "ret_pct": 28.94
+        },
+        "2022": {
+          "maxdd_pct": 15.91,
+          "ret_pct": -14.11
+        },
+        "2023": {
+          "maxdd_pct": 9.2,
+          "ret_pct": 35.05
+        },
+        "2024": {
+          "maxdd_pct": 17.74,
+          "ret_pct": 30.35
+        },
+        "2025": {
+          "maxdd_pct": 20.63,
+          "ret_pct": 18.72
+        },
+        "2026": {
+          "maxdd_pct": 23.89,
+          "ret_pct": 47.51
+        }
+      }
+    },
+    "conditional_99": {
+      "cagr_pct": 14.208154942235595,
+      "days": 6773,
+      "dropped": 0,
+      "end": "2026-12-07",
+      "entries": 517,
+      "final_equity": 349744.466601354,
+      "held_checks": 170,
+      "max_sector": 9,
+      "max_swaps": 5,
+      "maxdd_pct": 31.64920923834683,
+      "maxuw_months": 87.2,
+      "min_ranked": 63,
+      "quarters": 108,
+      "ret_pct": 3454.0575553942404,
+      "sha256": {
+        "_dates": "633951da93ae77097ed7a90297db30f9b2b352fac0c27182cc977d72a924ba3b",
+        "_entries": "bd76d036a3b4f1fc8e4209bf8cc39c18f810efdd326c5c2e0952dece34ab60df",
+        "_eq": "9faa958286eeac934a934107d0f3d1ed1d2b58cab73183153f338686160e7b2a",
+        "_idle_frac": "1bf147e94f12ebd8535485b34e5e90d54f9183105c9713df57c26e01366488ec",
+        "_members": "a40d5f5c7db2a542229b55daeec3b2a70eafc46ab6fe96e77fc6edf782f10b1b",
+        "_trade_log": "d72201c484b1e066993982b49368578c373b44f50b4fc045380c7c92f31162e8",
+        "events": "e7448a2c76191b9fa864ede012df612ebc4a81c7fd100e964a27bac773052e40"
+      },
+      "sharpe": 0.81,
+      "start": "2000-01-03",
+      "swaps": 238,
+      "swaps_per_year": 8.85516019489148,
+      "trades": 515,
+      "trips": 0,
+      "turnover_pct": 7.94392523364486,
+      "yearly": {
+        "2000": {
+          "maxdd_pct": 31.65,
+          "ret_pct": -10.38
+        },
+        "2001": {
+          "maxdd_pct": 0.0,
+          "ret_pct": 0.0
+        },
+        "2002": {
+          "maxdd_pct": 0.0,
+          "ret_pct": 0.0
+        },
+        "2003": {
+          "maxdd_pct": 6.29,
+          "ret_pct": 13.48
+        },
+        "2004": {
+          "maxdd_pct": 17.76,
+          "ret_pct": 0.89
+        },
+        "2005": {
+          "maxdd_pct": 10.34,
+          "ret_pct": -1.94
+        },
+        "2006": {
+          "maxdd_pct": 11.42,
+          "ret_pct": 4.59
+        },
+        "2007": {
+          "maxdd_pct": 13.43,
+          "ret_pct": 17.56
+        },
+        "2008": {
+          "maxdd_pct": 17.9,
+          "ret_pct": -17.43
+        },
+        "2009": {
+          "maxdd_pct": 8.36,
+          "ret_pct": 14.84
+        },
+        "2010": {
+          "maxdd_pct": 16.2,
+          "ret_pct": 9.24
+        },
+        "2011": {
+          "maxdd_pct": 21.83,
+          "ret_pct": -15.08
+        },
+        "2012": {
+          "maxdd_pct": 11.22,
+          "ret_pct": 8.47
+        },
+        "2013": {
+          "maxdd_pct": 7.22,
+          "ret_pct": 42.51
+        },
+        "2014": {
+          "maxdd_pct": 11.01,
+          "ret_pct": 16.05
+        },
+        "2015": {
+          "maxdd_pct": 9.64,
+          "ret_pct": 26.7
+        },
+        "2016": {
+          "maxdd_pct": 9.39,
+          "ret_pct": 4.91
+        },
+        "2017": {
+          "maxdd_pct": 12.0,
+          "ret_pct": 50.34
+        },
+        "2018": {
+          "maxdd_pct": 19.0,
+          "ret_pct": 1.29
+        },
+        "2019": {
+          "maxdd_pct": 9.76,
+          "ret_pct": 12.24
+        },
+        "2020": {
+          "maxdd_pct": 23.87,
+          "ret_pct": 156.34
+        },
+        "2021": {
+          "maxdd_pct": 20.17,
+          "ret_pct": 13.74
+        },
+        "2022": {
+          "maxdd_pct": 15.13,
+          "ret_pct": -12.79
+        },
+        "2023": {
+          "maxdd_pct": 9.83,
+          "ret_pct": 37.01
+        },
+        "2024": {
+          "maxdd_pct": 18.05,
+          "ret_pct": 42.07
+        },
+        "2025": {
+          "maxdd_pct": 21.03,
+          "ret_pct": 10.43
+        },
+        "2026": {
+          "maxdd_pct": 23.89,
+          "ret_pct": 46.6
+        }
+      }
+    },
+    "conditional_early": {
+      "cagr_pct": 5.202460070682169,
+      "days": 4277,
+      "dropped": 0,
+      "end": "2016-12-30",
+      "entries": 275,
+      "final_equity": 23273.129675997567,
+      "held_checks": 96,
+      "max_sector": 9,
+      "max_swaps": 5,
+      "maxdd_pct": 31.658682528692538,
+      "maxuw_months": 87.3,
+      "min_ranked": 64,
+      "quarters": 68,
+      "ret_pct": 136.49850179596478,
+      "sha256": {
+        "_dates": "ac8b41abb848af25ba449b21c8dea975c3a51d4a1a23ee47281f30784d2adba0",
+        "_entries": "806f6e4a6be231550909fa2b8b782050be9a3612f3d4bc6c709ba495367403a6",
+        "_eq": "ab9c4b5ec9b2dec7c7182e3b5a7a48f9a9c3cff44e6ad5abe47ca0c0a62f8587",
+        "_idle_frac": "fa73439314ddb8ca32b795deaf3c2f6c8ae6d2fc7835e54e2e39d3f6a0c3f850",
+        "_members": "eb6945627798c968a478122b2adcc946a2aa439a0b3cfd9fa28bab7ad94c660c",
+        "_trade_log": "fb5f93a0a85714fa636f3a00720ec906671e19fd38ab67dc26d23513323b6595",
+        "events": "e23ad520a208153c9a51dee3d97c1a51421c5059b964022337d2802541ace05c"
+      },
+      "sharpe": 0.4,
+      "start": "2000-01-03",
+      "swaps": 136,
+      "swaps_per_year": 8.013093289689035,
+      "trades": 272,
+      "trips": 0,
+      "turnover_pct": 7.249466950959488,
+      "yearly": {
+        "2000": {
+          "maxdd_pct": 31.66,
+          "ret_pct": -11.95
+        },
+        "2001": {
+          "maxdd_pct": 0.0,
+          "ret_pct": 0.0
+        },
+        "2002": {
+          "maxdd_pct": 0.0,
+          "ret_pct": 0.0
+        },
+        "2003": {
+          "maxdd_pct": 6.28,
+          "ret_pct": 13.61
+        },
+        "2004": {
+          "maxdd_pct": 17.76,
+          "ret_pct": 0.89
+        },
+        "2005": {
+          "maxdd_pct": 10.34,
+          "ret_pct": -2.74
+        },
+        "2006": {
+          "maxdd_pct": 11.05,
+          "ret_pct": 3.54
+        },
+        "2007": {
+          "maxdd_pct": 13.43,
+          "ret_pct": 18.82
+        },
+        "2008": {
+          "maxdd_pct": 17.9,
+          "ret_pct": -17.43
+        },
+        "2009": {
+          "maxdd_pct": 8.42,
+          "ret_pct": 16.97
+        },
+        "2010": {
+          "maxdd_pct": 16.93,
+          "ret_pct": 3.8
+        },
+        "2011": {
+          "maxdd_pct": 21.86,
+          "ret_pct": -15.05
+        },
+        "2012": {
+          "maxdd_pct": 11.94,
+          "ret_pct": 10.1
+        },
+        "2013": {
+          "maxdd_pct": 6.8,
+          "ret_pct": 42.99
+        },
+        "2014": {
+          "maxdd_pct": 11.01,
+          "ret_pct": 16.35
+        },
+        "2015": {
+          "maxdd_pct": 9.64,
+          "ret_pct": 24.4
+        },
+        "2016": {
+          "maxdd_pct": 9.39,
+          "ret_pct": 0.91
+        }
+      }
+    },
+    "conditional_full_history": {
+      "cagr_pct": 14.313239486787,
+      "days": 6773,
+      "dropped": 0,
+      "end": "2026-12-07",
+      "entries": 541,
+      "final_equity": 358497.3674707332,
+      "held_checks": 181,
+      "max_sector": 9,
+      "max_swaps": 5,
+      "maxdd_pct": 31.658682528692538,
+      "maxuw_months": 120.2,
+      "min_ranked": 64,
+      "quarters": 108,
+      "ret_pct": 3543.0033899594855,
+      "sha256": {
+        "_dates": "633951da93ae77097ed7a90297db30f9b2b352fac0c27182cc977d72a924ba3b",
+        "_entries": "ab7be4fa0e55e317e7a43bc8af3d2cc32815edf21bc83cef6466d70271f65331",
+        "_eq": "da6899d574c7ce9f805d5b00029018f5168825b041d42a9dfd7a62f821674c5c",
+        "_idle_frac": "e89e93b44e1149275e93175559d116597fed8916fb22e9d969e16fa7575697ca",
+        "_members": "996095520a3dbb7845dc05cea42509677a37e329cb01b5b9feacb0502ae50f0a",
+        "_trade_log": "fdfccac313aebd3bb175b9d97c72738cb4c5615a8d4bff39bd8db62cc88c2181",
+        "events": "6209dd2c052799aaa35371ebbda89aad1b902cff87a9a0da888310066e1334eb"
+      },
+      "sharpe": 0.82,
+      "start": "2000-01-03",
+      "swaps": 264,
+      "swaps_per_year": 9.822530636350214,
+      "trades": 538,
+      "trips": 0,
+      "turnover_pct": 8.811748998664887,
+      "yearly": {
+        "2000": {
+          "maxdd_pct": 31.66,
+          "ret_pct": -11.95
+        },
+        "2001": {
+          "maxdd_pct": 0.0,
+          "ret_pct": 0.0
+        },
+        "2002": {
+          "maxdd_pct": 0.0,
+          "ret_pct": 0.0
+        },
+        "2003": {
+          "maxdd_pct": 6.23,
+          "ret_pct": 10.19
+        },
+        "2004": {
+          "maxdd_pct": 17.19,
+          "ret_pct": -0.87
+        },
+        "2005": {
+          "maxdd_pct": 8.74,
+          "ret_pct": -1.07
+        },
+        "2006": {
+          "maxdd_pct": 9.41,
+          "ret_pct": 5.63
+        },
+        "2007": {
+          "maxdd_pct": 13.43,
+          "ret_pct": 17.68
+        },
+        "2008": {
+          "maxdd_pct": 18.4,
+          "ret_pct": -17.94
+        },
+        "2009": {
+          "maxdd_pct": 7.03,
+          "ret_pct": 17.75
+        },
+        "2010": {
+          "maxdd_pct": 16.93,
+          "ret_pct": -4.39
+        },
+        "2011": {
+          "maxdd_pct": 22.22,
+          "ret_pct": -5.45
+        },
+        "2012": {
+          "maxdd_pct": 11.17,
+          "ret_pct": 14.9
+        },
+        "2013": {
+          "maxdd_pct": 6.8,
+          "ret_pct": 42.99
+        },
+        "2014": {
+          "maxdd_pct": 11.01,
+          "ret_pct": 16.35
+        },
+        "2015": {
+          "maxdd_pct": 9.64,
+          "ret_pct": 24.4
+        },
+        "2016": {
+          "maxdd_pct": 9.39,
+          "ret_pct": 0.91
+        },
+        "2017": {
+          "maxdd_pct": 11.08,
+          "ret_pct": 49.41
+        },
+        "2018": {
+          "maxdd_pct": 20.39,
+          "ret_pct": -1.85
+        },
+        "2019": {
+          "maxdd_pct": 12.98,
+          "ret_pct": 21.75
+        },
+        "2020": {
+          "maxdd_pct": 23.32,
+          "ret_pct": 153.38
+        },
+        "2021": {
+          "maxdd_pct": 18.29,
+          "ret_pct": 14.91
+        },
+        "2022": {
+          "maxdd_pct": 15.44,
+          "ret_pct": -13.63
+        },
+        "2023": {
+          "maxdd_pct": 8.72,
+          "ret_pct": 35.78
+        },
+        "2024": {
+          "maxdd_pct": 17.74,
+          "ret_pct": 30.35
+        },
+        "2025": {
+          "maxdd_pct": 19.71,
+          "ret_pct": 26.16
+        },
+        "2026": {
+          "maxdd_pct": 23.89,
+          "ret_pct": 46.57
+        }
+      }
+    },
+    "conditional_slip10": {
+      "cagr_pct": 12.357293560094519,
+      "days": 6773,
+      "dropped": 0,
+      "end": "2026-12-07",
+      "entries": 543,
+      "final_equity": 225329.95347198058,
+      "held_checks": 180,
+      "max_sector": 9,
+      "max_swaps": 5,
+      "maxdd_pct": 31.967307327933447,
+      "maxuw_months": 157.1,
+      "min_ranked": 64,
+      "quarters": 108,
+      "ret_pct": 2190.917849487911,
+      "sha256": {
+        "_dates": "633951da93ae77097ed7a90297db30f9b2b352fac0c27182cc977d72a924ba3b",
+        "_entries": "c9499b37ec54330dd5b29bdcf93d9da8101a26a761850bd4c229ef24ffd9e59f",
+        "_eq": "72c218d02dda81fc987f369f2f95d2f54f71a4c8e50370c2e5403ea92b60533c",
+        "_idle_frac": "46124c924ba531ca9d7f7a69d2b3f36b9ba852ffea198a1e7e9132aab13e4c8c",
+        "_members": "32c63fd4ddf9dc5b7108620e40cbd81734dcfff120a5d391f23363e1312f0108",
+        "_trade_log": "1fd9092f95843048f33bd910c2fd5cebb604bc71c66dda9f1cf370e13f0b28a6",
+        "events": "58bbeca591c0038e178b7b068c4c225efdc671cc0cdde31c0baa67e733d06e74"
+      },
+      "sharpe": 0.74,
+      "start": "2000-01-03",
+      "swaps": 259,
+      "swaps_per_year": 9.636497859146612,
+      "trades": 540,
+      "trips": 0,
+      "turnover_pct": 8.644859813084112,
+      "yearly": {
+        "2000": {
+          "maxdd_pct": 31.97,
+          "ret_pct": -12.67
+        },
+        "2001": {
+          "maxdd_pct": 0.0,
+          "ret_pct": 0.0
+        },
+        "2002": {
+          "maxdd_pct": 0.0,
+          "ret_pct": 0.0
+        },
+        "2003": {
+          "maxdd_pct": 6.12,
+          "ret_pct": 10.83
+        },
+        "2004": {
+          "maxdd_pct": 17.48,
+          "ret_pct": -1.27
+        },
+        "2005": {
+          "maxdd_pct": 8.95,
+          "ret_pct": -1.2
+        },
+        "2006": {
+          "maxdd_pct": 10.2,
+          "ret_pct": 2.29
+        },
+        "2007": {
+          "maxdd_pct": 12.27,
+          "ret_pct": 13.99
+        },
+        "2008": {
+          "maxdd_pct": 16.59,
+          "ret_pct": -16.06
+        },
+        "2009": {
+          "maxdd_pct": 5.76,
+          "ret_pct": 11.78
+        },
+        "2010": {
+          "maxdd_pct": 15.58,
+          "ret_pct": 3.15
+        },
+        "2011": {
+          "maxdd_pct": 20.38,
+          "ret_pct": -12.89
+        },
+        "2012": {
+          "maxdd_pct": 10.13,
+          "ret_pct": 6.39
+        },
+        "2013": {
+          "maxdd_pct": 6.95,
+          "ret_pct": 41.4
+        },
+        "2014": {
+          "maxdd_pct": 11.17,
+          "ret_pct": 15.15
+        },
+        "2015": {
+          "maxdd_pct": 9.78,
+          "ret_pct": 22.98
+        },
+        "2016": {
+          "maxdd_pct": 9.55,
+          "ret_pct": -0.1
+        },
+        "2017": {
+          "maxdd_pct": 11.37,
+          "ret_pct": 48.13
+        },
+        "2018": {
+          "maxdd_pct": 20.51,
+          "ret_pct": -2.95
+        },
+        "2019": {
+          "maxdd_pct": 13.18,
+          "ret_pct": 20.8
+        },
+        "2020": {
+          "maxdd_pct": 23.44,
+          "ret_pct": 150.48
+        },
+        "2021": {
+          "maxdd_pct": 17.96,
+          "ret_pct": 14.18
+        },
+        "2022": {
+          "maxdd_pct": 15.66,
+          "ret_pct": -13.88
+        },
+        "2023": {
+          "maxdd_pct": 9.55,
+          "ret_pct": 34.0
+        },
+        "2024": {
+          "maxdd_pct": 17.97,
+          "ret_pct": 28.52
+        },
+        "2025": {
+          "maxdd_pct": 20.63,
+          "ret_pct": 17.51
+        },
+        "2026": {
+          "maxdd_pct": 24.67,
+          "ret_pct": 34.01
+        }
+      }
+    },
+    "current_2017": {
+      "cagr_pct": 23.88202002155655,
+      "days": 2496,
+      "dropped": 0,
+      "end": "2026-12-07",
+      "entries": 273,
+      "final_equity": 83516.5823890903,
+      "maxdd_pct": 23.2909609962441,
+      "maxuw_months": 18.6,
+      "ret_pct": 734.1129276876917,
+      "sha256": {
+        "_dates": "9ce2acc664a10854c8f137ebe2f2bbf1a2ec83d4517cd1bf5de1ffed65936702",
+        "_entries": "03b29ea409d79544d98cb60e35f26bb55063a52bd70ee6fa934b9a5b8422ffd4",
+        "_eq": "d65088aec4a16c3a2e6710698c62e397257e821566bddbbc593958d5ef72e303",
+        "_idle_frac": "eb6998aece2b8f75df7d49269668296957d53c252037466ea9515c2e1e3cf30b",
+        "_members": "a46c41e80b2462a40cd0b3e1602b0deee26bf20e967c9a6e2208139ba711496b",
+        "_trade_log": "dbd8f79ba512d77285cb509d5c629ba3fcec6aaa9f1db4f6ae2659af5825025c"
+      },
+      "sharpe": 1.09,
+      "start": "2017-01-03",
+      "trades": 270,
+      "trips": 0,
+      "yearly": {
+        "2017": {
+          "maxdd_pct": 7.58,
+          "ret_pct": 36.25
+        },
+        "2018": {
+          "maxdd_pct": 18.52,
+          "ret_pct": -3.78
+        },
+        "2019": {
+          "maxdd_pct": 10.51,
+          "ret_pct": 21.33
+        },
+        "2020": {
+          "maxdd_pct": 21.86,
+          "ret_pct": 120.13
+        },
+        "2021": {
+          "maxdd_pct": 13.92,
+          "ret_pct": 43.63
+        },
+        "2022": {
+          "maxdd_pct": 14.37,
+          "ret_pct": -13.45
+        },
+        "2023": {
+          "maxdd_pct": 17.69,
+          "ret_pct": 21.34
+        },
+        "2024": {
+          "maxdd_pct": 19.78,
+          "ret_pct": 9.08
+        },
+        "2025": {
+          "maxdd_pct": 18.73,
+          "ret_pct": 8.54
+        },
+        "2026": {
+          "maxdd_pct": 23.09,
+          "ret_pct": 33.39
+        }
+      }
+    },
+    "current_2018": {
+      "cagr_pct": 22.45395250265334,
+      "days": 2243,
+      "dropped": 0,
+      "end": "2026-12-03",
+      "entries": 252,
+      "final_equity": 61364.146212148975,
+      "maxdd_pct": 23.290960996244074,
+      "maxuw_months": 18.6,
+      "ret_pct": 506.77517952056894,
+      "sha256": {
+        "_dates": "56f8b9e5c6732c61b32464d546036e85077348938dca33cbd0dbb5feed602980",
+        "_entries": "41100720b9c0b0b9d3e9f8d1d4f7ad6b8d3afeba0ded4165aab24a8ea3dac1eb",
+        "_eq": "7b633978a3a99c42c9008b785c6f374c79726d04f01df9899b3402b2987132a1",
+        "_idle_frac": "24a31f6fe9f5f201078adfecd37f77c1084a34d8f6ffe3973a09fad056c674f7",
+        "_members": "a63c594e2f1845569415eeccbfe37f5771f50cac322ae6cd049ce4da9b80e70c",
+        "_trade_log": "f2e1dcf5e40b7a8075d7a9aca6067fdc801ad21dfc9b5fe918173e2aaafb3c12"
+      },
+      "sharpe": 1.01,
+      "start": "2018-01-02",
+      "trades": 250,
+      "trips": 0,
+      "yearly": {
+        "2018": {
+          "maxdd_pct": 18.52,
+          "ret_pct": -5.44
+        },
+        "2019": {
+          "maxdd_pct": 10.51,
+          "ret_pct": 21.33
+        },
+        "2020": {
+          "maxdd_pct": 21.86,
+          "ret_pct": 120.13
+        },
+        "2021": {
+          "maxdd_pct": 13.92,
+          "ret_pct": 43.63
+        },
+        "2022": {
+          "maxdd_pct": 14.37,
+          "ret_pct": -13.45
+        },
+        "2023": {
+          "maxdd_pct": 17.69,
+          "ret_pct": 21.34
+        },
+        "2024": {
+          "maxdd_pct": 19.78,
+          "ret_pct": 9.08
+        },
+        "2025": {
+          "maxdd_pct": 18.73,
+          "ret_pct": 8.54
+        },
+        "2026": {
+          "maxdd_pct": 23.09,
+          "ret_pct": 34.53
+        }
+      }
+    },
+    "current_2021": {
+      "cagr_pct": 14.531202264753261,
+      "days": 1487,
+      "dropped": 0,
+      "end": "2026-12-03",
+      "entries": 174,
+      "final_equity": 21837.09718714016,
+      "maxdd_pct": 23.290960996244127,
+      "maxuw_months": 18.6,
+      "ret_pct": 122.68824922486314,
+      "sha256": {
+        "_dates": "e3c61b9b1a18ce3184820ac793c8b990a27b8e2e8f47ea7cc698c9e291c5509b",
+        "_entries": "fbca8af82fb6a2eadd08ba06ca21e73e8a6d66036e8dfe417c5d684924d27318",
+        "_eq": "288382de0f63efaa2b54ba6bd045c567fdb9ee9807960807cdf528b75191578e",
+        "_idle_frac": "bf54cf8ed1de6563e7c0e9a8eb9e2694a45ccb8e08d5460c0f04bbfb2e635b47",
+        "_members": "a6c773d41f469b2a699c2aa4405f99702f4005269ee6155dcc72fc077f819b38",
+        "_trade_log": "41419bd7f8670b9033446f8fa0000525cf276187c915ebae510f0c13cbe72c34"
+      },
+      "sharpe": 0.73,
+      "start": "2021-01-04",
+      "trades": 172,
+      "trips": 0,
+      "yearly": {
+        "2021": {
+          "maxdd_pct": 17.21,
+          "ret_pct": 33.13
+        },
+        "2022": {
+          "maxdd_pct": 14.37,
+          "ret_pct": -13.45
+        },
+        "2023": {
+          "maxdd_pct": 17.69,
+          "ret_pct": 21.34
+        },
+        "2024": {
+          "maxdd_pct": 19.78,
+          "ret_pct": 9.08
+        },
+        "2025": {
+          "maxdd_pct": 18.73,
+          "ret_pct": 8.54
+        },
+        "2026": {
+          "maxdd_pct": 23.09,
+          "ret_pct": 34.53
+        }
+      }
+    },
+    "joint_conditional_2018": {
+      "cagr_pct": 41.15418904831849,
+      "days": 3258,
+      "end": "2026-12-03",
+      "final_equity": 216399.44601288263,
+      "maxdd_pct": 17.46593779041385,
+      "maxuw_months": 19.0,
+      "rebal_count": 9,
+      "ret_pct": 2063.994460128826,
+      "sha256": {
+        "_dates": "2071622adf1148f06e069683864b57b78d30989ad4bbf201a25d305416ad804f",
+        "_eq": "46ff8a68e5e7fa85d2aa12382d219fba9867fb7520698d72848859b54e2af9d7"
+      },
+      "sharpe": 1.82,
+      "start": "2018-01-02",
+      "yearly": {
+        "2018": {
+          "maxdd_pct": 9.25,
+          "ret_pct": 24.48
+        },
+        "2019": {
+          "maxdd_pct": 8.78,
+          "ret_pct": 29.26
+        },
+        "2020": {
+          "maxdd_pct": 13.55,
+          "ret_pct": 186.03
+        },
+        "2021": {
+          "maxdd_pct": 13.62,
+          "ret_pct": 13.85
+        },
+        "2022": {
+          "maxdd_pct": 9.51,
+          "ret_pct": -2.36
+        },
+        "2023": {
+          "maxdd_pct": 5.93,
+          "ret_pct": 51.09
+        },
+        "2024": {
+          "maxdd_pct": 12.3,
+          "ret_pct": 44.98
+        },
+        "2025": {
+          "maxdd_pct": 14.49,
+          "ret_pct": 26.52
+        },
+        "2026": {
+          "maxdd_pct": 11.7,
+          "ret_pct": 52.62
+        }
+      }
+    },
+    "joint_conditional_2021": {
+      "cagr_pct": 30.883791045693542,
+      "days": 2160,
+      "end": "2026-12-03",
+      "final_equity": 49117.32303989233,
+      "maxdd_pct": 17.465937830949834,
+      "maxuw_months": 19.0,
+      "rebal_count": 4,
+      "ret_pct": 391.17323039892335,
+      "sha256": {
+        "_dates": "b426482c7ecbfa8177130af2b4eebac253905e9f4349f4dc06d676e195e7d935",
+        "_eq": "aa303744e52c455e23c20d112a9baa9860f2c5b6be5eedda5fe70534c01af546"
+      },
+      "sharpe": 1.48,
+      "start": "2021-01-04",
+      "yearly": {
+        "2021": {
+          "maxdd_pct": 10.48,
+          "ret_pct": 22.87
+        },
+        "2022": {
+          "maxdd_pct": 9.67,
+          "ret_pct": -2.73
+        },
+        "2023": {
+          "maxdd_pct": 6.06,
+          "ret_pct": 46.5
+        },
+        "2024": {
+          "maxdd_pct": 12.3,
+          "ret_pct": 45.29
+        },
+        "2025": {
+          "maxdd_pct": 14.49,
+          "ret_pct": 26.52
+        },
+        "2026": {
+          "maxdd_pct": 11.7,
+          "ret_pct": 52.62
+        }
+      }
+    },
+    "joint_current_2018": {
+      "cagr_pct": 36.42549357828069,
+      "days": 3258,
+      "end": "2026-12-03",
+      "final_equity": 159682.41087554372,
+      "maxdd_pct": 16.848266499936283,
+      "maxuw_months": 18.8,
+      "rebal_count": 8,
+      "ret_pct": 1496.8241087554372,
+      "sha256": {
+        "_dates": "2071622adf1148f06e069683864b57b78d30989ad4bbf201a25d305416ad804f",
+        "_eq": "41ca7efb4bca959aabe4bc47185db6e070dd7439cf6fbfbecaff7109f001a3e6"
+      },
+      "sharpe": 1.69,
+      "start": "2018-01-02",
+      "yearly": {
+        "2018": {
+          "maxdd_pct": 9.2,
+          "ret_pct": 17.66
+        },
+        "2019": {
+          "maxdd_pct": 9.9,
+          "ret_pct": 29.83
+        },
+        "2020": {
+          "maxdd_pct": 13.44,
+          "ret_pct": 161.65
+        },
+        "2021": {
+          "maxdd_pct": 10.63,
+          "ret_pct": 32.38
+        },
+        "2022": {
+          "maxdd_pct": 10.69,
+          "ret_pct": -4.24
+        },
+        "2023": {
+          "maxdd_pct": 9.6,
+          "ret_pct": 38.99
+        },
+        "2024": {
+          "maxdd_pct": 10.78,
+          "ret_pct": 29.58
+        },
+        "2025": {
+          "maxdd_pct": 12.32,
+          "ret_pct": 20.5
+        },
+        "2026": {
+          "maxdd_pct": 10.82,
+          "ret_pct": 45.23
+        }
+      }
+    },
+    "joint_current_2021": {
+      "cagr_pct": 26.6728839067081,
+      "days": 2160,
+      "end": "2026-12-03",
+      "final_equity": 40480.53778779041,
+      "maxdd_pct": 15.022028614540272,
+      "maxuw_months": 18.5,
+      "rebal_count": 9,
+      "ret_pct": 304.80537787790405,
+      "sha256": {
+        "_dates": "b426482c7ecbfa8177130af2b4eebac253905e9f4349f4dc06d676e195e7d935",
+        "_eq": "b76b7146f1b75d5d5b3d43d01090e6f517fdb99c1bfaf735ba93512a71cd0481"
+      },
+      "sharpe": 1.35,
+      "start": "2021-01-04",
+      "yearly": {
+        "2021": {
+          "maxdd_pct": 12.32,
+          "ret_pct": 25.59
+        },
+        "2022": {
+          "maxdd_pct": 9.3,
+          "ret_pct": -2.12
+        },
+        "2023": {
+          "maxdd_pct": 9.29,
+          "ret_pct": 41.06
+        },
+        "2024": {
+          "maxdd_pct": 10.59,
+          "ret_pct": 31.47
+        },
+        "2025": {
+          "maxdd_pct": 11.87,
+          "ret_pct": 22.95
+        },
+        "2026": {
+          "maxdd_pct": 10.92,
+          "ret_pct": 44.42
+        }
+      }
+    },
+    "joint_pit_2018": {
+      "cagr_pct": 41.72132019127594,
+      "days": 3258,
+      "end": "2026-12-03",
+      "final_equity": 224279.4334812516,
+      "maxdd_pct": 15.98759909097765,
+      "maxuw_months": 18.5,
+      "rebal_count": 7,
+      "ret_pct": 2142.794334812516,
+      "sha256": {
+        "_dates": "2071622adf1148f06e069683864b57b78d30989ad4bbf201a25d305416ad804f",
+        "_eq": "a51db769066e0acbd346f9d1a26bc1e842b00de7af8ede8ca591e9bd62ae9219"
+      },
+      "sharpe": 1.93,
+      "start": "2018-01-02",
+      "yearly": {
+        "2018": {
+          "maxdd_pct": 8.02,
+          "ret_pct": 28.02
+        },
+        "2019": {
+          "maxdd_pct": 8.48,
+          "ret_pct": 21.69
+        },
+        "2020": {
+          "maxdd_pct": 13.52,
+          "ret_pct": 153.66
+        },
+        "2021": {
+          "maxdd_pct": 8.47,
+          "ret_pct": 39.45
+        },
+        "2022": {
+          "maxdd_pct": 10.57,
+          "ret_pct": -3.81
+        },
+        "2023": {
+          "maxdd_pct": 9.73,
+          "ret_pct": 42.36
+        },
+        "2024": {
+          "maxdd_pct": 9.4,
+          "ret_pct": 71.24
+        },
+        "2025": {
+          "maxdd_pct": 12.21,
+          "ret_pct": 30.35
+        },
+        "2026": {
+          "maxdd_pct": 10.11,
+          "ret_pct": 33.14
+        }
+      }
+    },
+    "joint_pit_2021": {
+      "cagr_pct": 33.588868946901314,
+      "days": 2160,
+      "end": "2026-12-03",
+      "final_equity": 55433.834316173066,
+      "maxdd_pct": 15.987585319488035,
+      "maxuw_months": 18.5,
+      "rebal_count": 4,
+      "ret_pct": 454.3383431617307,
+      "sha256": {
+        "_dates": "b426482c7ecbfa8177130af2b4eebac253905e9f4349f4dc06d676e195e7d935",
+        "_eq": "ede6b4b89280bbb67644c143e6c78ec778f62a81ab055432408ef310fbe655ca"
+      },
+      "sharpe": 1.69,
+      "start": "2021-01-04",
+      "yearly": {
+        "2021": {
+          "maxdd_pct": 8.5,
+          "ret_pct": 36.97
+        },
+        "2022": {
+          "maxdd_pct": 10.37,
+          "ret_pct": -4.04
+        },
+        "2023": {
+          "maxdd_pct": 9.89,
+          "ret_pct": 42.03
+        },
+        "2024": {
+          "maxdd_pct": 9.48,
+          "ret_pct": 71.1
+        },
+        "2025": {
+          "maxdd_pct": 12.21,
+          "ret_pct": 30.35
+        },
+        "2026": {
+          "maxdd_pct": 10.11,
+          "ret_pct": 33.14
+        }
+      }
+    },
+    "joint_q4_2018": {
+      "cagr_pct": 38.88608700292924,
+      "days": 3258,
+      "end": "2026-12-03",
+      "final_equity": 187285.54672887523,
+      "maxdd_pct": 19.038508560651504,
+      "maxuw_months": 19.0,
+      "rebal_count": 7,
+      "ret_pct": 1772.8554672887522,
+      "sha256": {
+        "_dates": "2071622adf1148f06e069683864b57b78d30989ad4bbf201a25d305416ad804f",
+        "_eq": "112ea66c4ff73b3cc0a0406a6f376ef413ddf00fd358339aa0374be59c63fc1b"
+      },
+      "sharpe": 1.8,
+      "start": "2018-01-02",
+      "yearly": {
+        "2018": {
+          "maxdd_pct": 9.2,
+          "ret_pct": 22.74
+        },
+        "2019": {
+          "maxdd_pct": 10.23,
+          "ret_pct": 23.14
+        },
+        "2020": {
+          "maxdd_pct": 13.37,
+          "ret_pct": 150.11
+        },
+        "2021": {
+          "maxdd_pct": 9.51,
+          "ret_pct": 40.02
+        },
+        "2022": {
+          "maxdd_pct": 10.74,
+          "ret_pct": -3.09
+        },
+        "2023": {
+          "maxdd_pct": 8.42,
+          "ret_pct": 42.77
+        },
+        "2024": {
+          "maxdd_pct": 10.52,
+          "ret_pct": 47.32
+        },
+        "2025": {
+          "maxdd_pct": 14.13,
+          "ret_pct": 17.92
+        },
+        "2026": {
+          "maxdd_pct": 10.91,
+          "ret_pct": 47.21
+        }
+      }
+    },
+    "joint_q4_2021": {
+      "cagr_pct": 31.381559865134044,
+      "days": 2160,
+      "end": "2026-12-03",
+      "final_equity": 50232.38545933474,
+      "maxdd_pct": 17.607709638654068,
+      "maxuw_months": 19.0,
+      "rebal_count": 6,
+      "ret_pct": 402.32385459334745,
+      "sha256": {
+        "_dates": "b426482c7ecbfa8177130af2b4eebac253905e9f4349f4dc06d676e195e7d935",
+        "_eq": "86b111e23563b67eacce59004b4b2452f072d0ac879ed14fc1915a52641092cc"
+      },
+      "sharpe": 1.55,
+      "start": "2021-01-04",
+      "yearly": {
+        "2021": {
+          "maxdd_pct": 9.43,
+          "ret_pct": 38.61
+        },
+        "2022": {
+          "maxdd_pct": 10.25,
+          "ret_pct": -3.67
+        },
+        "2023": {
+          "maxdd_pct": 8.67,
+          "ret_pct": 42.11
+        },
+        "2024": {
+          "maxdd_pct": 9.96,
+          "ret_pct": 48.77
+        },
+        "2025": {
+          "maxdd_pct": 12.61,
+          "ret_pct": 20.89
+        },
+        "2026": {
+          "maxdd_pct": 10.8,
+          "ret_pct": 47.2
+        }
+      }
+    },
+    "joint_strict_2018": {
+      "cagr_pct": 36.27627288656803,
+      "days": 3258,
+      "end": "2026-12-03",
+      "final_equity": 158131.19929153778,
+      "maxdd_pct": 15.747568618349922,
+      "maxuw_months": 11.2,
+      "rebal_count": 8,
+      "ret_pct": 1481.311992915378,
+      "sha256": {
+        "_dates": "2071622adf1148f06e069683864b57b78d30989ad4bbf201a25d305416ad804f",
+        "_eq": "d5a3400658ecacdf02d1e2afe8185a7987789d0e49114032e8a54bf84775b6a1"
+      },
+      "sharpe": 1.73,
+      "start": "2018-01-02",
+      "yearly": {
+        "2018": {
+          "maxdd_pct": 7.62,
+          "ret_pct": 19.88
+        },
+        "2019": {
+          "maxdd_pct": 7.89,
+          "ret_pct": 22.74
+        },
+        "2020": {
+          "maxdd_pct": 12.46,
+          "ret_pct": 136.57
+        },
+        "2021": {
+          "maxdd_pct": 11.23,
+          "ret_pct": 30.72
+        },
+        "2022": {
+          "maxdd_pct": 10.31,
+          "ret_pct": -5.13
+        },
+        "2023": {
+          "maxdd_pct": 9.16,
+          "ret_pct": 42.83
+        },
+        "2024": {
+          "maxdd_pct": 10.39,
+          "ret_pct": 46.36
+        },
+        "2025": {
+          "maxdd_pct": 10.65,
+          "ret_pct": 34.8
+        },
+        "2026": {
+          "maxdd_pct": 12.77,
+          "ret_pct": 30.0
+        }
+      }
+    },
+    "joint_strict_2021": {
+      "cagr_pct": 27.25553410517092,
+      "days": 2160,
+      "end": "2026-12-03",
+      "final_equity": 41594.17464485556,
+      "maxdd_pct": 20.013002527336642,
+      "maxuw_months": 11.2,
+      "rebal_count": 5,
+      "ret_pct": 315.94174644855553,
+      "sha256": {
+        "_dates": "b426482c7ecbfa8177130af2b4eebac253905e9f4349f4dc06d676e195e7d935",
+        "_eq": "f066fa53d444269cbbb03aa6463ce0ed91af5ae17798ce4860d2b3e2ee06f94b"
+      },
+      "sharpe": 1.39,
+      "start": "2021-01-04",
+      "yearly": {
+        "2021": {
+          "maxdd_pct": 10.48,
+          "ret_pct": 23.85
+        },
+        "2022": {
+          "maxdd_pct": 9.4,
+          "ret_pct": -1.78
+        },
+        "2023": {
+          "maxdd_pct": 7.89,
+          "ret_pct": 55.59
+        },
+        "2024": {
+          "maxdd_pct": 11.01,
+          "ret_pct": 44.57
+        },
+        "2025": {
+          "maxdd_pct": 15.68,
+          "ret_pct": 27.62
+        },
+        "2026": {
+          "maxdd_pct": 12.31,
+          "ret_pct": 19.1
+        }
+      }
+    },
+    "original_s7": {
+      "cagr_pct": 17.306907292451967,
+      "days": 6773,
+      "end": "2026-12-07",
+      "final_equity": 718542.3744089741,
+      "maxdd_pct": 30.70836214710382,
+      "maxuw_months": 86.3,
+      "ret_pct": 7198.084647575982,
+      "sha256": {
+        "_dates": "633951da93ae77097ed7a90297db30f9b2b352fac0c27182cc977d72a924ba3b",
+        "_eq": "e3abec8120e5323158e0a333cb8ea1f05c293f3378e4ee63ceab9ff8821ec253",
+        "_idle_frac": "c7d002a7fa1cf59497c4d5e91057cf297a6be4941cca82b52e6ded099597aafa"
+      },
+      "sharpe": 0.92,
+      "start": "2000-01-03",
+      "trades": 499,
+      "yearly": {
+        "2000": {
+          "maxdd_pct": 30.71,
+          "ret_pct": -1.73
+        },
+        "2001": {
+          "maxdd_pct": 0.0,
+          "ret_pct": 0.0
+        },
+        "2002": {
+          "maxdd_pct": 0.0,
+          "ret_pct": 0.0
+        },
+        "2003": {
+          "maxdd_pct": 8.18,
+          "ret_pct": 18.26
+        },
+        "2004": {
+          "maxdd_pct": 20.19,
+          "ret_pct": -2.23
+        },
+        "2005": {
+          "maxdd_pct": 9.85,
+          "ret_pct": 2.22
+        },
+        "2006": {
+          "maxdd_pct": 13.12,
+          "ret_pct": 8.14
+        },
+        "2007": {
+          "maxdd_pct": 12.91,
+          "ret_pct": 16.93
+        },
+        "2008": {
+          "maxdd_pct": 18.24,
+          "ret_pct": -17.75
+        },
+        "2009": {
+          "maxdd_pct": 7.81,
+          "ret_pct": 24.92
+        },
+        "2010": {
+          "maxdd_pct": 19.69,
+          "ret_pct": 23.28
+        },
+        "2011": {
+          "maxdd_pct": 21.25,
+          "ret_pct": -14.4
+        },
+        "2012": {
+          "maxdd_pct": 11.16,
+          "ret_pct": 15.6
+        },
+        "2013": {
+          "maxdd_pct": 8.26,
+          "ret_pct": 43.88
+        },
+        "2014": {
+          "maxdd_pct": 11.43,
+          "ret_pct": 12.63
+        },
+        "2015": {
+          "maxdd_pct": 10.93,
+          "ret_pct": 26.45
+        },
+        "2016": {
+          "maxdd_pct": 6.96,
+          "ret_pct": 19.34
+        },
+        "2017": {
+          "maxdd_pct": 11.57,
+          "ret_pct": 58.6
+        },
+        "2018": {
+          "maxdd_pct": 16.14,
+          "ret_pct": 15.95
+        },
+        "2019": {
+          "maxdd_pct": 11.51,
+          "ret_pct": 7.86
+        },
+        "2020": {
+          "maxdd_pct": 22.7,
+          "ret_pct": 98.1
+        },
+        "2021": {
+          "maxdd_pct": 15.29,
+          "ret_pct": 37.06
+        },
+        "2022": {
+          "maxdd_pct": 14.73,
+          "ret_pct": -11.35
+        },
+        "2023": {
+          "maxdd_pct": 14.75,
+          "ret_pct": 35.14
+        },
+        "2024": {
+          "maxdd_pct": 17.11,
+          "ret_pct": 34.65
+        },
+        "2025": {
+          "maxdd_pct": 19.88,
+          "ret_pct": 28.94
+        },
+        "2026": {
+          "maxdd_pct": 25.71,
+          "ret_pct": 44.69
+        }
+      }
+    },
+    "pit_2000": {
+      "cagr_pct": 13.136302995487469,
+      "days": 6773,
+      "dropped": 0,
+      "end": "2026-12-07",
+      "entries": 356,
+      "final_equity": 271447.62233127456,
+      "maxdd_pct": 32.272651135177256,
+      "maxuw_months": 128.5,
+      "ret_pct": 2658.41525790285,
+      "sha256": {
+        "_dates": "633951da93ae77097ed7a90297db30f9b2b352fac0c27182cc977d72a924ba3b",
+        "_entries": "10e2ec920d7fe227143a3d097da3f5bd3e88fcae9c1718642748d030ee530029",
+        "_eq": "245fbd718c421324049339b6eb1c2fa424a090a80e78e3f2bbde3fd951dc77e4",
+        "_idle_frac": "0c4b7819405d7425ebabe4f6f49ced5f1db10a46cb5a14d765c1c1d8b6a3c78f",
+        "_members": "16da980af022582248a346ba4772a3a8cb680b49977e1a4e29235c44c5bc9aa0",
+        "_trade_log": "231fd906f9efc327a868e922f36ce98db2e793c98e95ba627ebf0c35f8291599"
+      },
+      "sharpe": 0.83,
+      "start": "2000-01-03",
+      "trades": 355,
+      "trips": 0,
+      "yearly": {
+        "2000": {
+          "maxdd_pct": 32.27,
+          "ret_pct": -11.06
+        },
+        "2001": {
+          "maxdd_pct": 0.0,
+          "ret_pct": 0.0
+        },
+        "2002": {
+          "maxdd_pct": 0.0,
+          "ret_pct": 0.0
+        },
+        "2003": {
+          "maxdd_pct": 5.09,
+          "ret_pct": 12.02
+        },
+        "2004": {
+          "maxdd_pct": 15.09,
+          "ret_pct": -4.21
+        },
+        "2005": {
+          "maxdd_pct": 6.62,
+          "ret_pct": 0.24
+        },
+        "2006": {
+          "maxdd_pct": 7.27,
+          "ret_pct": 2.13
+        },
+        "2007": {
+          "maxdd_pct": 9.55,
+          "ret_pct": 3.75
+        },
+        "2008": {
+          "maxdd_pct": 11.4,
+          "ret_pct": -10.82
+        },
+        "2009": {
+          "maxdd_pct": 5.65,
+          "ret_pct": 16.32
+        },
+        "2010": {
+          "maxdd_pct": 13.77,
+          "ret_pct": 24.7
+        },
+        "2011": {
+          "maxdd_pct": 20.77,
+          "ret_pct": -14.23
+        },
+        "2012": {
+          "maxdd_pct": 12.93,
+          "ret_pct": 12.33
+        },
+        "2013": {
+          "maxdd_pct": 7.21,
+          "ret_pct": 40.6
+        },
+        "2014": {
+          "maxdd_pct": 11.5,
+          "ret_pct": 8.36
+        },
+        "2015": {
+          "maxdd_pct": 11.03,
+          "ret_pct": 11.22
+        },
+        "2016": {
+          "maxdd_pct": 12.93,
+          "ret_pct": -5.26
+        },
+        "2017": {
+          "maxdd_pct": 10.02,
+          "ret_pct": 27.49
+        },
+        "2018": {
+          "maxdd_pct": 12.51,
+          "ret_pct": 10.1
+        },
+        "2019": {
+          "maxdd_pct": 12.93,
+          "ret_pct": 9.91
+        },
+        "2020": {
+          "maxdd_pct": 22.33,
+          "ret_pct": 110.03
+        },
+        "2021": {
+          "maxdd_pct": 10.99,
+          "ret_pct": 55.54
+        },
+        "2022": {
+          "maxdd_pct": 12.99,
+          "ret_pct": -12.7
+        },
+        "2023": {
+          "maxdd_pct": 18.16,
+          "ret_pct": 26.1
+        },
+        "2024": {
+          "maxdd_pct": 13.76,
+          "ret_pct": 63.24
+        },
+        "2025": {
+          "maxdd_pct": 18.24,
+          "ret_pct": 24.04
+        },
+        "2026": {
+          "maxdd_pct": 17.98,
+          "ret_pct": 21.06
+        }
+      }
+    },
+    "pit_2017": {
+      "cagr_pct": 29.927846631045462,
+      "days": 2496,
+      "dropped": 0,
+      "end": "2026-12-07",
+      "entries": 180,
+      "final_equity": 133887.94753239554,
+      "maxdd_pct": 22.325749561458405,
+      "maxuw_months": 18.6,
+      "ret_pct": 1237.1915457226714,
+      "sha256": {
+        "_dates": "9ce2acc664a10854c8f137ebe2f2bbf1a2ec83d4517cd1bf5de1ffed65936702",
+        "_entries": "0e414c806ced8a3394907b36b72173951d0f8c2cfa2c0daf5e21d17c6be36cc2",
+        "_eq": "187890c2a59820538cdff1ba1e4e5f469d9a6dab597eb1cc0b297f78e01a290f",
+        "_idle_frac": "99d771f938ca64c17d3501b3014b4ca68bdeeb23097d2c79223961a0f5f4774b",
+        "_members": "ccb0b6b5a9fdb5c36c3c57e90387382379acd55f3b3def61f66578f902522d23",
+        "_trade_log": "c1985e2273f6f430a2b4e525eac0c81d2d5af80f1018b9096f7d445d54bcb8b2"
+      },
+      "sharpe": 1.38,
+      "start": "2017-01-03",
+      "trades": 179,
+      "trips": 0,
+      "yearly": {
+        "2017": {
+          "maxdd_pct": 10.02,
+          "ret_pct": 25.34
+        },
+        "2018": {
+          "maxdd_pct": 12.51,
+          "ret_pct": 10.1
+        },
+        "2019": {
+          "maxdd_pct": 12.93,
+          "ret_pct": 9.91
+        },
+        "2020": {
+          "maxdd_pct": 22.33,
+          "ret_pct": 110.03
+        },
+        "2021": {
+          "maxdd_pct": 10.99,
+          "ret_pct": 55.54
+        },
+        "2022": {
+          "maxdd_pct": 12.99,
+          "ret_pct": -12.7
+        },
+        "2023": {
+          "maxdd_pct": 18.16,
+          "ret_pct": 26.1
+        },
+        "2024": {
+          "maxdd_pct": 13.76,
+          "ret_pct": 63.24
+        },
+        "2025": {
+          "maxdd_pct": 18.24,
+          "ret_pct": 24.04
+        },
+        "2026": {
+          "maxdd_pct": 17.98,
+          "ret_pct": 21.06
+        }
+      }
+    },
+    "pit_2018": {
+      "cagr_pct": 30.41599343510604,
+      "days": 2243,
+      "dropped": 0,
+      "end": "2026-12-03",
+      "entries": 172,
+      "final_equity": 107503.60327527302,
+      "maxdd_pct": 22.325749561458395,
+      "maxuw_months": 18.6,
+      "ret_pct": 963.0070196193387,
+      "sha256": {
+        "_dates": "56f8b9e5c6732c61b32464d546036e85077348938dca33cbd0dbb5feed602980",
+        "_entries": "5d75baa041f1adcf4f5519339bf02b14fea9a259e941e9900f36429cf41927c8",
+        "_eq": "5e74a8aaaf5608a87fddc9b22be3feafd065ece484a5b137bdd079c1ef54a777",
+        "_idle_frac": "3afc556dbf2e75976e1eedf8e168489517b7657a96026acacbf1028b57f3a194",
+        "_members": "2b2ca5903b2977749bb8f1f371dbb071fe5faccd9665398bd0d59c8629a65d1a",
+        "_trade_log": "93efe2961049fb84f00d6e650c93249497d6b423114f01ad773c02705e785142"
+      },
+      "sharpe": 1.36,
+      "start": "2018-01-02",
+      "trades": 171,
+      "trips": 0,
+      "yearly": {
+        "2018": {
+          "maxdd_pct": 12.51,
+          "ret_pct": 8.21
+        },
+        "2019": {
+          "maxdd_pct": 12.93,
+          "ret_pct": 9.91
+        },
+        "2020": {
+          "maxdd_pct": 22.33,
+          "ret_pct": 110.03
+        },
+        "2021": {
+          "maxdd_pct": 10.99,
+          "ret_pct": 55.54
+        },
+        "2022": {
+          "maxdd_pct": 12.99,
+          "ret_pct": -12.7
+        },
+        "2023": {
+          "maxdd_pct": 18.16,
+          "ret_pct": 26.1
+        },
+        "2024": {
+          "maxdd_pct": 13.76,
+          "ret_pct": 63.24
+        },
+        "2025": {
+          "maxdd_pct": 18.24,
+          "ret_pct": 24.04
+        },
+        "2026": {
+          "maxdd_pct": 17.98,
+          "ret_pct": 22.74
+        }
+      }
+    },
+    "pit_2021": {
+      "cagr_pct": 27.125249899769322,
+      "days": 1487,
+      "dropped": 0,
+      "end": "2026-12-03",
+      "entries": 120,
+      "final_equity": 40415.5102085441,
+      "maxdd_pct": 22.23338150630919,
+      "maxuw_months": 18.6,
+      "ret_pct": 312.145402511209,
+      "sha256": {
+        "_dates": "e3c61b9b1a18ce3184820ac793c8b990a27b8e2e8f47ea7cc698c9e291c5509b",
+        "_entries": "5c6b7cecd47438f0ab08fdd18d6730c8a22dfa3ab5900f16b423c2d31b419ac8",
+        "_eq": "381505dea60784d696e2a669ca0dda7f0cb914b1dccde517aa09f88d50546da1",
+        "_idle_frac": "0d15c71aa9875e82d65f02d8a8d87c1464df0456ce74a5038c76e1ccb251ae83",
+        "_members": "4826fe5e9b42183649e6f13f53fafc2a6793f1748ce80bb82bafddab2f56ef77",
+        "_trade_log": "e8cde3033c5dd2d9b0883f3fec92954b6c924d273ea1c2a1af9def8e099a74c6"
+      },
+      "sharpe": 1.28,
+      "start": "2021-01-04",
+      "trades": 119,
+      "trips": 0,
+      "yearly": {
+        "2021": {
+          "maxdd_pct": 11.24,
+          "ret_pct": 50.64
+        },
+        "2022": {
+          "maxdd_pct": 12.99,
+          "ret_pct": -12.7
+        },
+        "2023": {
+          "maxdd_pct": 18.16,
+          "ret_pct": 26.1
+        },
+        "2024": {
+          "maxdd_pct": 13.76,
+          "ret_pct": 63.24
+        },
+        "2025": {
+          "maxdd_pct": 18.24,
+          "ret_pct": 24.04
+        },
+        "2026": {
+          "maxdd_pct": 17.98,
+          "ret_pct": 22.74
+        }
+      }
+    },
+    "pit_early": {
+      "cagr_pct": 4.254085736206581,
+      "days": 4277,
+      "dropped": 0,
+      "end": "2016-12-30",
+      "entries": 177,
+      "final_equity": 19957.50463610028,
+      "maxdd_pct": 32.272651135177256,
+      "maxuw_months": 128.5,
+      "ret_pct": 102.80555351743534,
+      "sha256": {
+        "_dates": "ac8b41abb848af25ba449b21c8dea975c3a51d4a1a23ee47281f30784d2adba0",
+        "_entries": "5a7fa0dedc580681796eb8e4953b88404fdd43553d8652c3aae5075b436a6ae7",
+        "_eq": "2085faf6af274ae01aab5d57c70ca91c42e82f1abe55a9d9df00c820d7dbfbaa",
+        "_idle_frac": "adc9a2f3bdd6357087366c5aa8980232e9ac2bbe77d08392e97c819982561f3e",
+        "_members": "ad7cd505f9ad7e45cec4dda96a8b8777cda1138c6e0330140e6c71bf473a1ab9",
+        "_trade_log": "f4baefecc010970ac5f2ee7a5aae796cdf93810fda62e7fd6acb2c67ecf8c5ac"
+      },
+      "sharpe": 0.38,
+      "start": "2000-01-03",
+      "trades": 176,
+      "trips": 0,
+      "yearly": {
+        "2000": {
+          "maxdd_pct": 32.27,
+          "ret_pct": -11.06
+        },
+        "2001": {
+          "maxdd_pct": 0.0,
+          "ret_pct": 0.0
+        },
+        "2002": {
+          "maxdd_pct": 0.0,
+          "ret_pct": 0.0
+        },
+        "2003": {
+          "maxdd_pct": 5.09,
+          "ret_pct": 12.02
+        },
+        "2004": {
+          "maxdd_pct": 15.09,
+          "ret_pct": -4.21
+        },
+        "2005": {
+          "maxdd_pct": 6.62,
+          "ret_pct": 0.24
+        },
+        "2006": {
+          "maxdd_pct": 7.27,
+          "ret_pct": 2.13
+        },
+        "2007": {
+          "maxdd_pct": 9.55,
+          "ret_pct": 3.75
+        },
+        "2008": {
+          "maxdd_pct": 11.4,
+          "ret_pct": -10.82
+        },
+        "2009": {
+          "maxdd_pct": 5.65,
+          "ret_pct": 16.32
+        },
+        "2010": {
+          "maxdd_pct": 13.77,
+          "ret_pct": 24.7
+        },
+        "2011": {
+          "maxdd_pct": 20.77,
+          "ret_pct": -14.23
+        },
+        "2012": {
+          "maxdd_pct": 12.93,
+          "ret_pct": 12.33
+        },
+        "2013": {
+          "maxdd_pct": 7.21,
+          "ret_pct": 40.6
+        },
+        "2014": {
+          "maxdd_pct": 11.5,
+          "ret_pct": 8.36
+        },
+        "2015": {
+          "maxdd_pct": 11.03,
+          "ret_pct": 11.22
+        },
+        "2016": {
+          "maxdd_pct": 12.93,
+          "ret_pct": -5.26
+        }
+      }
+    },
+    "q4_2017": {
+      "cagr_pct": 26.677932954390716,
+      "days": 2496,
+      "dropped": 0,
+      "end": "2026-12-07",
+      "entries": 243,
+      "final_equity": 104178.11608692675,
+      "maxdd_pct": 24.265594076462026,
+      "maxuw_months": 19.5,
+      "ret_pct": 940.4677840553719,
+      "sha256": {
+        "_dates": "9ce2acc664a10854c8f137ebe2f2bbf1a2ec83d4517cd1bf5de1ffed65936702",
+        "_entries": "3a3b2ae39f65055f3b04cdcfe1dc5ba668e9a50a91dc2f3c017e59cb230e10c8",
+        "_eq": "d9d46225d4a89851e4052af79e1a4c50f654a82021d20ff23e509a379da9253b",
+        "_idle_frac": "b9642fed1e6977aeafdceab67af4bce7d6e46568c1fc375d1094d2583e56e5ba",
+        "_members": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+        "_trade_log": "1ad1a5dadd423b08f6c151f8ebecbfe74ef17b80a80f172e3a3e9e38c9f1facd"
+      },
+      "sharpe": 1.21,
+      "start": "2017-01-03",
+      "trades": 242,
+      "trips": 0,
+      "yearly": {
+        "2017": {
+          "maxdd_pct": 8.94,
+          "ret_pct": 29.92
+        },
+        "2018": {
+          "maxdd_pct": 17.23,
+          "ret_pct": 3.79
+        },
+        "2019": {
+          "maxdd_pct": 10.55,
+          "ret_pct": 11.61
+        },
+        "2020": {
+          "maxdd_pct": 22.49,
+          "ret_pct": 104.05
+        },
+        "2021": {
+          "maxdd_pct": 11.05,
+          "ret_pct": 57.31
+        },
+        "2022": {
+          "maxdd_pct": 13.03,
+          "ret_pct": -12.04
+        },
+        "2023": {
+          "maxdd_pct": 15.32,
+          "ret_pct": 26.6
+        },
+        "2024": {
+          "maxdd_pct": 14.72,
+          "ret_pct": 32.97
+        },
+        "2025": {
+          "maxdd_pct": 18.53,
+          "ret_pct": 6.36
+        },
+        "2026": {
+          "maxdd_pct": 20.85,
+          "ret_pct": 36.76
+        }
+      }
+    },
+    "q4_2018": {
+      "cagr_pct": 26.280888940787506,
+      "days": 2243,
+      "dropped": 0,
+      "end": "2026-12-03",
+      "entries": 227,
+      "final_equity": 80699.75679527252,
+      "maxdd_pct": 24.265594076462055,
+      "maxuw_months": 19.5,
+      "ret_pct": 697.9677456511771,
+      "sha256": {
+        "_dates": "56f8b9e5c6732c61b32464d546036e85077348938dca33cbd0dbb5feed602980",
+        "_entries": "72f61ecc931b26b5955becf2b8573dc6f0cd5f594ff345c42a3a9c13b69552fc",
+        "_eq": "099c7943fc810bab08f90bd41b758006d26d6ecc40673194f66b5132f4b4b857",
+        "_idle_frac": "d17dd447fe520d138f0fdd8a89a960362af2203f75d717e5e46b62db3d7950b7",
+        "_members": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+        "_trade_log": "ce0c705a2aef313a159a762f0c193775a0f3f08c46ad7cfc42e5bdfcc827655c"
+      },
+      "sharpe": 1.17,
+      "start": "2018-01-02",
+      "trades": 226,
+      "trips": 0,
+      "yearly": {
+        "2018": {
+          "maxdd_pct": 17.23,
+          "ret_pct": 2.0
+        },
+        "2019": {
+          "maxdd_pct": 10.55,
+          "ret_pct": 11.61
+        },
+        "2020": {
+          "maxdd_pct": 22.49,
+          "ret_pct": 104.05
+        },
+        "2021": {
+          "maxdd_pct": 11.05,
+          "ret_pct": 57.31
+        },
+        "2022": {
+          "maxdd_pct": 13.03,
+          "ret_pct": -12.04
+        },
+        "2023": {
+          "maxdd_pct": 15.32,
+          "ret_pct": 26.6
+        },
+        "2024": {
+          "maxdd_pct": 14.72,
+          "ret_pct": 32.97
+        },
+        "2025": {
+          "maxdd_pct": 18.53,
+          "ret_pct": 6.36
+        },
+        "2026": {
+          "maxdd_pct": 20.85,
+          "ret_pct": 38.66
+        }
+      }
+    },
+    "q4_2021": {
+      "cagr_pct": 22.704431575076466,
+      "days": 1487,
+      "dropped": 0,
+      "end": "2026-12-03",
+      "entries": 157,
+      "final_equity": 32797.715390182006,
+      "maxdd_pct": 24.265594076462058,
+      "maxuw_months": 19.5,
+      "ret_pct": 234.46138725416765,
+      "sha256": {
+        "_dates": "e3c61b9b1a18ce3184820ac793c8b990a27b8e2e8f47ea7cc698c9e291c5509b",
+        "_entries": "b51c86d8ce029669f0872e18cd78afce0d6ca5c8d62bbc6c9043259c1f203ebd",
+        "_eq": "d913fb365844a02cd832afbe142edfa77fa7ecf7ba22038a26fc47afb9e0dc53",
+        "_idle_frac": "706d4190988d9c4139ddd9804e015fa47817821eb98f49e112d4c00ab92c4a6a",
+        "_members": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+        "_trade_log": "ba9ade633014fd01b824629e92da73482be6aa1c888508e86fabfc152495e269"
+      },
+      "sharpe": 1.05,
+      "start": "2021-01-04",
+      "trades": 156,
+      "trips": 0,
+      "yearly": {
+        "2021": {
+          "maxdd_pct": 11.05,
+          "ret_pct": 53.16
+        },
+        "2022": {
+          "maxdd_pct": 13.03,
+          "ret_pct": -12.04
+        },
+        "2023": {
+          "maxdd_pct": 15.32,
+          "ret_pct": 26.6
+        },
+        "2024": {
+          "maxdd_pct": 14.72,
+          "ret_pct": 32.97
+        },
+        "2025": {
+          "maxdd_pct": 18.53,
+          "ret_pct": 6.36
+        },
+        "2026": {
+          "maxdd_pct": 20.85,
+          "ret_pct": 38.66
+        }
+      }
+    },
+    "strict_2000": {
+      "cagr_pct": 6.0610456806781565,
+      "days": 6773,
+      "dropped": 0,
+      "end": "2026-12-07",
+      "entries": 368,
+      "final_equity": 47851.11238641778,
+      "held_checks": 121,
+      "max_sector": 9,
+      "max_swaps": 0,
+      "maxdd_pct": 33.925768901062966,
+      "maxuw_months": 157.2,
+      "min_ranked": 64,
+      "quarters": 108,
+      "ret_pct": 386.2567495737148,
+      "sha256": {
+        "_dates": "633951da93ae77097ed7a90297db30f9b2b352fac0c27182cc977d72a924ba3b",
+        "_entries": "40561c2c0c566e1589a6f5a3973285134a074fa357689cba50a68a6cfe8382b7",
+        "_eq": "d89e342ec7198e30c800491f0a44d954ed298849858e592fa7e085b97732449e",
+        "_idle_frac": "70fff636eb19c880028b080bca5d8973448efc94aba3abaa9be0379bb3deae74",
+        "_members": "724c96b8883a24e7eae99002570bdd91e19f805567ee38c30d32253f1eeb0cf5",
+        "_trade_log": "e7f2de1231f87b0feafda2909c804153020be842b0a3c6c0a31988f4a78b75da",
+        "events": "04d6886c02b803918b24e842d5f1d58cd7b2f965640e327ea067fe7309bf4734"
+      },
+      "sharpe": 0.45,
+      "start": "2000-01-03",
+      "swaps": 0,
+      "swaps_per_year": 0.0,
+      "trades": 365,
+      "trips": 0,
+      "turnover_pct": 0.0,
+      "yearly": {
+        "2000": {
+          "maxdd_pct": 30.74,
+          "ret_pct": -11.95
+        },
+        "2001": {
+          "maxdd_pct": 0.0,
+          "ret_pct": 0.0
+        },
+        "2002": {
+          "maxdd_pct": 0.0,
+          "ret_pct": 0.0
+        },
+        "2003": {
+          "maxdd_pct": 6.77,
+          "ret_pct": 15.91
+        },
+        "2004": {
+          "maxdd_pct": 15.1,
+          "ret_pct": -1.17
+        },
+        "2005": {
+          "maxdd_pct": 9.26,
+          "ret_pct": -3.58
+        },
+        "2006": {
+          "maxdd_pct": 10.89,
+          "ret_pct": 0.06
+        },
+        "2007": {
+          "maxdd_pct": 12.63,
+          "ret_pct": -1.02
+        },
+        "2008": {
+          "maxdd_pct": 11.53,
+          "ret_pct": -11.1
+        },
+        "2009": {
+          "maxdd_pct": 5.94,
+          "ret_pct": 17.85
+        },
+        "2010": {
+          "maxdd_pct": 13.29,
+          "ret_pct": 4.33
+        },
+        "2011": {
+          "maxdd_pct": 19.55,
+          "ret_pct": -11.74
+        },
+        "2012": {
+          "maxdd_pct": 12.73,
+          "ret_pct": 6.51
+        },
+        "2013": {
+          "maxdd_pct": 5.49,
+          "ret_pct": 45.13
+        },
+        "2014": {
+          "maxdd_pct": 9.18,
+          "ret_pct": 3.11
+        },
+        "2015": {
+          "maxdd_pct": 11.03,
+          "ret_pct": 4.19
+        },
+        "2016": {
+          "maxdd_pct": 12.21,
+          "ret_pct": -6.25
+        },
+        "2017": {
+          "maxdd_pct": 5.29,
+          "ret_pct": 38.57
+        },
+        "2018": {
+          "maxdd_pct": 12.44,
+          "ret_pct": -3.91
+        },
+        "2019": {
+          "maxdd_pct": 11.53,
+          "ret_pct": 12.19
+        },
+        "2020": {
+          "maxdd_pct": 21.39,
+          "ret_pct": 10.5
+        },
+        "2021": {
+          "maxdd_pct": 10.64,
+          "ret_pct": 21.19
+        },
+        "2022": {
+          "maxdd_pct": 13.06,
+          "ret_pct": -11.69
+        },
+        "2023": {
+          "maxdd_pct": 14.06,
+          "ret_pct": 17.38
+        },
+        "2024": {
+          "maxdd_pct": 14.77,
+          "ret_pct": 10.36
+        },
+        "2025": {
+          "maxdd_pct": 16.02,
+          "ret_pct": 23.07
+        },
+        "2026": {
+          "maxdd_pct": 22.06,
+          "ret_pct": 19.31
+        }
+      }
+    },
+    "strict_2017": {
+      "cagr_pct": 32.973663686582725,
+      "days": 2496,
+      "dropped": 0,
+      "end": "2026-12-07",
+      "entries": 216,
+      "final_equity": 168429.05208402907,
+      "held_checks": 68,
+      "max_sector": 8,
+      "max_swaps": 0,
+      "maxdd_pct": 23.31715158704294,
+      "maxuw_months": 18.6,
+      "min_ranked": 84,
+      "quarters": 40,
+      "ret_pct": 1582.1671304383276,
+      "sha256": {
+        "_dates": "9ce2acc664a10854c8f137ebe2f2bbf1a2ec83d4517cd1bf5de1ffed65936702",
+        "_entries": "0a3e5a30a0884ad5fbb3bdcf3f9aee8beb61d262d5d2aab6da39d02096044d89",
+        "_eq": "17d7fca829e8934eff7c71af2c49e37f64341ffaa3ce72a5667a248f696cd7c8",
+        "_idle_frac": "4e05c93d3454bd1ca50fb3dbf92b8a327456a2af4a9d601aff77bbe6d8cd622b",
+        "_members": "30e8afc87233248521c58f25b70d725e1f1d1fa298c93bf1a88fc57a8a254b3f",
+        "_trade_log": "e1e7cc9f030f456f54111f82e2b666a9445c28654dea05427b1c8227d4fe6690",
+        "events": "ced698ed73de5e636654a422f2c4f5a2ff71203ff2051eaba53909cf34f5036d"
+      },
+      "sharpe": 1.42,
+      "start": "2017-01-03",
+      "swaps": 0,
+      "swaps_per_year": 0.0,
+      "trades": 216,
+      "trips": 0,
+      "turnover_pct": 0.0,
+      "yearly": {
+        "2017": {
+          "maxdd_pct": 13.54,
+          "ret_pct": 50.2
+        },
+        "2018": {
+          "maxdd_pct": 15.16,
+          "ret_pct": 9.88
+        },
+        "2019": {
+          "maxdd_pct": 13.29,
+          "ret_pct": 10.44
+        },
+        "2020": {
+          "maxdd_pct": 23.16,
+          "ret_pct": 128.73
+        },
+        "2021": {
+          "maxdd_pct": 12.74,
+          "ret_pct": 40.63
+        },
+        "2022": {
+          "maxdd_pct": 13.06,
+          "ret_pct": -11.94
+        },
+        "2023": {
+          "maxdd_pct": 14.47,
+          "ret_pct": 32.61
+        },
+        "2024": {
+          "maxdd_pct": 14.98,
+          "ret_pct": 41.77
+        },
+        "2025": {
+          "maxdd_pct": 12.99,
+          "ret_pct": 25.52
+        },
+        "2026": {
+          "maxdd_pct": 23.32,
+          "ret_pct": 38.07
+        }
+      }
+    },
+    "strict_2018": {
+      "cagr_pct": 22.37854023627952,
+      "days": 2243,
+      "dropped": 0,
+      "end": "2026-12-03",
+      "entries": 189,
+      "final_equity": 61028.59696735235,
+      "held_checks": 60,
+      "max_sector": 7,
+      "max_swaps": 0,
+      "maxdd_pct": 23.33765835721374,
+      "maxuw_months": 21.4,
+      "min_ranked": 86,
+      "quarters": 36,
+      "ret_pct": 503.4572330352456,
+      "sha256": {
+        "_dates": "56f8b9e5c6732c61b32464d546036e85077348938dca33cbd0dbb5feed602980",
+        "_entries": "4605e0db887bf132d2bac7de420a72b2d316b5541367eeb04e1a7efb98884cb2",
+        "_eq": "bca2cdfbfe9509efc46a7e906690c85c7c03f9d4d325a79cf46565991e1e4f0a",
+        "_idle_frac": "2e4dfa6c2447a6664fcaf4242a8dab5722c09836109a90c5fe81da52929672d2",
+        "_members": "101e3b2ad17ddb199b68812015949e4085ee490c8d49b1dd6fb157abd80ec0b7",
+        "_trade_log": "ee48584609566b011e1a3abc9982cf82d104ebad2ea172fd6ae4050f2124bb88",
+        "events": "21d6976fb5e9cb92f2ab2aa355c3a09640f430ebaa0578cf79d3e13fbdeb54e6"
+      },
+      "sharpe": 1.05,
+      "start": "2018-01-02",
+      "swaps": 0,
+      "swaps_per_year": 0.0,
+      "trades": 189,
+      "trips": 0,
+      "turnover_pct": 0.0,
+      "yearly": {
+        "2018": {
+          "maxdd_pct": 13.52,
+          "ret_pct": -2.78
+        },
+        "2019": {
+          "maxdd_pct": 12.15,
+          "ret_pct": 11.41
+        },
+        "2020": {
+          "maxdd_pct": 20.59,
+          "ret_pct": 86.93
+        },
+        "2021": {
+          "maxdd_pct": 13.97,
+          "ret_pct": 38.04
+        },
+        "2022": {
+          "maxdd_pct": 14.92,
+          "ret_pct": -13.99
+        },
+        "2023": {
+          "maxdd_pct": 17.37,
+          "ret_pct": 27.51
+        },
+        "2024": {
+          "maxdd_pct": 15.28,
+          "ret_pct": 30.14
+        },
+        "2025": {
+          "maxdd_pct": 14.26,
+          "ret_pct": 31.74
+        },
+        "2026": {
+          "maxdd_pct": 23.34,
+          "ret_pct": 14.85
+        }
+      }
+    },
+    "strict_2021": {
+      "cagr_pct": 17.4980868757296,
+      "days": 1487,
+      "dropped": 0,
+      "end": "2026-12-03",
+      "entries": 151,
+      "final_equity": 25394.22007357942,
+      "held_checks": 48,
+      "max_sector": 6,
+      "max_swaps": 0,
+      "maxdd_pct": 23.31759129332832,
+      "maxuw_months": 18.7,
+      "min_ranked": 96,
+      "quarters": 24,
+      "ret_pct": 158.96273484309518,
+      "sha256": {
+        "_dates": "e3c61b9b1a18ce3184820ac793c8b990a27b8e2e8f47ea7cc698c9e291c5509b",
+        "_entries": "e92222db7645015c54658f23ef9cd2365532806495b1c46789edd1839424a5f8",
+        "_eq": "00403337124283a3731dafff9cb39ccdf12f43e4d6c6cb7691af80ab2a59c15f",
+        "_idle_frac": "8c512535b4db63bc1ab0be33120d9225eeea2a085cc2e12c862cbc0304244f0a",
+        "_members": "5857dbe93699be116bba4e28c0617729a4e0ca74925cb13111aff24810942706",
+        "_trade_log": "3e74b7a5675e0b62f7d74250461c4d0f1b2ceda6b9672fb81cb24d80be90f1ae",
+        "events": "c6ea05117ca1e0e6174c4859f6fcff583d8e64feac83f6b22e0cc27e264aa3f5"
+      },
+      "sharpe": 0.87,
+      "start": "2021-01-04",
+      "swaps": 0,
+      "swaps_per_year": 0.0,
+      "trades": 150,
+      "trips": 0,
+      "turnover_pct": 0.0,
+      "yearly": {
+        "2021": {
+          "maxdd_pct": 14.24,
+          "ret_pct": 30.46
+        },
+        "2022": {
+          "maxdd_pct": 14.11,
+          "ret_pct": -12.89
+        },
+        "2023": {
+          "maxdd_pct": 12.18,
+          "ret_pct": 41.88
+        },
+        "2024": {
+          "maxdd_pct": 15.33,
+          "ret_pct": 29.08
+        },
+        "2025": {
+          "maxdd_pct": 20.87,
+          "ret_pct": 20.68
+        },
+        "2026": {
+          "maxdd_pct": 23.32,
+          "ret_pct": 3.11
+        }
+      }
+    },
+    "strict_early": {
+      "cagr_pct": 2.2002436391273195,
+      "days": 4277,
+      "dropped": 0,
+      "end": "2016-12-30",
+      "entries": 217,
+      "final_equity": 14237.924023143485,
+      "held_checks": 73,
+      "max_sector": 9,
+      "max_swaps": 0,
+      "maxdd_pct": 33.925768901062966,
+      "maxuw_months": 157.2,
+      "min_ranked": 64,
+      "quarters": 68,
+      "ret_pct": 44.683922920387275,
+      "sha256": {
+        "_dates": "ac8b41abb848af25ba449b21c8dea975c3a51d4a1a23ee47281f30784d2adba0",
+        "_entries": "25c819924f83061c7b2b2fed6a6f28940afb4b902726809780d8751b5bcc3627",
+        "_eq": "706364712e3eb043ca55260f6fd7ff20d0afac66ede64082a7a5a674d786f849",
+        "_idle_frac": "95682149f1e73d169898ab7f96d85be6f7bd826c4839a837d46355629bc0ec82",
+        "_members": "590839c8f80ec9c2d22f63cedaeacf69f8fcd4576623b527d55d40b1c886a0cc",
+        "_trade_log": "cb6c01c7cd57c3a841aebf405521dcad8bfe6eac1bc78e2e3eb1ec96829e1bc1",
+        "events": "85fbde70ca51cd8a2d97b7ff3d01d7ddf724452e453592a5361905a232431f42"
+      },
+      "sharpe": 0.22,
+      "start": "2000-01-03",
+      "swaps": 0,
+      "swaps_per_year": 0.0,
+      "trades": 216,
+      "trips": 0,
+      "turnover_pct": 0.0,
+      "yearly": {
+        "2000": {
+          "maxdd_pct": 30.74,
+          "ret_pct": -11.95
+        },
+        "2001": {
+          "maxdd_pct": 0.0,
+          "ret_pct": 0.0
+        },
+        "2002": {
+          "maxdd_pct": 0.0,
+          "ret_pct": 0.0
+        },
+        "2003": {
+          "maxdd_pct": 6.77,
+          "ret_pct": 15.91
+        },
+        "2004": {
+          "maxdd_pct": 15.1,
+          "ret_pct": -1.17
+        },
+        "2005": {
+          "maxdd_pct": 9.26,
+          "ret_pct": -3.58
+        },
+        "2006": {
+          "maxdd_pct": 10.89,
+          "ret_pct": 0.06
+        },
+        "2007": {
+          "maxdd_pct": 12.63,
+          "ret_pct": -1.02
+        },
+        "2008": {
+          "maxdd_pct": 11.53,
+          "ret_pct": -11.1
+        },
+        "2009": {
+          "maxdd_pct": 5.94,
+          "ret_pct": 17.85
+        },
+        "2010": {
+          "maxdd_pct": 13.29,
+          "ret_pct": 4.33
+        },
+        "2011": {
+          "maxdd_pct": 19.55,
+          "ret_pct": -11.74
+        },
+        "2012": {
+          "maxdd_pct": 12.73,
+          "ret_pct": 6.51
+        },
+        "2013": {
+          "maxdd_pct": 5.49,
+          "ret_pct": 45.13
+        },
+        "2014": {
+          "maxdd_pct": 9.18,
+          "ret_pct": 3.11
+        },
+        "2015": {
+          "maxdd_pct": 11.03,
+          "ret_pct": 4.19
+        },
+        "2016": {
+          "maxdd_pct": 12.21,
+          "ret_pct": -6.25
+        }
+      }
+    },
+    "strict_slip10": {
+      "cagr_pct": 5.443716528063991,
+      "days": 6773,
+      "dropped": 0,
+      "end": "2026-12-07",
+      "entries": 368,
+      "final_equity": 40882.413953342555,
+      "held_checks": 121,
+      "max_sector": 9,
+      "max_swaps": 0,
+      "maxdd_pct": 34.589991179875334,
+      "maxuw_months": 158.0,
+      "min_ranked": 64,
+      "quarters": 108,
+      "ret_pct": 315.6493640225793,
+      "sha256": {
+        "_dates": "633951da93ae77097ed7a90297db30f9b2b352fac0c27182cc977d72a924ba3b",
+        "_entries": "873e0e406f975b5db2739a2b6321e024a71b273a0e8e27df897d7aab8af94cdb",
+        "_eq": "a246186cf4450312b120dfe7664737de4f91e5f45706ddc6967284eba563e9d1",
+        "_idle_frac": "879cab6cd7eae0b539446295cc875365880783437724f9c945b28119b20f4673",
+        "_members": "724c96b8883a24e7eae99002570bdd91e19f805567ee38c30d32253f1eeb0cf5",
+        "_trade_log": "8f578c875a4e094dd3739089b60bf45c887bc6ea5abba8cb5be0fcc14e8a08cc",
+        "events": "04d6886c02b803918b24e842d5f1d58cd7b2f965640e327ea067fe7309bf4734"
+      },
+      "sharpe": 0.42,
+      "start": "2000-01-03",
+      "swaps": 0,
+      "swaps_per_year": 0.0,
+      "trades": 365,
+      "trips": 0,
+      "turnover_pct": 0.0,
+      "yearly": {
+        "2000": {
+          "maxdd_pct": 31.07,
+          "ret_pct": -12.68
+        },
+        "2001": {
+          "maxdd_pct": 0.0,
+          "ret_pct": 0.0
+        },
+        "2002": {
+          "maxdd_pct": 0.0,
+          "ret_pct": 0.0
+        },
+        "2003": {
+          "maxdd_pct": 6.66,
+          "ret_pct": 15.49
+        },
+        "2004": {
+          "maxdd_pct": 14.73,
+          "ret_pct": -0.73
+        },
+        "2005": {
+          "maxdd_pct": 9.17,
+          "ret_pct": -4.05
+        },
+        "2006": {
+          "maxdd_pct": 10.02,
+          "ret_pct": 0.85
+        },
+        "2007": {
+          "maxdd_pct": 12.88,
+          "ret_pct": -1.45
+        },
+        "2008": {
+          "maxdd_pct": 11.77,
+          "ret_pct": -11.36
+        },
+        "2009": {
+          "maxdd_pct": 6.07,
+          "ret_pct": 16.88
+        },
+        "2010": {
+          "maxdd_pct": 12.59,
+          "ret_pct": 5.39
+        },
+        "2011": {
+          "maxdd_pct": 19.36,
+          "ret_pct": -11.58
+        },
+        "2012": {
+          "maxdd_pct": 13.12,
+          "ret_pct": 6.03
+        },
+        "2013": {
+          "maxdd_pct": 5.59,
+          "ret_pct": 43.15
+        },
+        "2014": {
+          "maxdd_pct": 9.33,
+          "ret_pct": 2.34
+        },
+        "2015": {
+          "maxdd_pct": 11.3,
+          "ret_pct": 3.12
+        },
+        "2016": {
+          "maxdd_pct": 12.54,
+          "ret_pct": -6.99
+        },
+        "2017": {
+          "maxdd_pct": 5.3,
+          "ret_pct": 37.74
+        },
+        "2018": {
+          "maxdd_pct": 12.93,
+          "ret_pct": -4.45
+        },
+        "2019": {
+          "maxdd_pct": 11.92,
+          "ret_pct": 11.16
+        },
+        "2020": {
+          "maxdd_pct": 21.46,
+          "ret_pct": 9.22
+        },
+        "2021": {
+          "maxdd_pct": 10.82,
+          "ret_pct": 19.68
+        },
+        "2022": {
+          "maxdd_pct": 13.25,
+          "ret_pct": -11.89
+        },
+        "2023": {
+          "maxdd_pct": 14.32,
+          "ret_pct": 15.67
+        },
+        "2024": {
+          "maxdd_pct": 14.91,
+          "ret_pct": 9.31
+        },
+        "2025": {
+          "maxdd_pct": 16.54,
+          "ret_pct": 21.37
+        },
+        "2026": {
+          "maxdd_pct": 22.98,
+          "ret_pct": 17.06
+        }
+      }
+    }
+  },
+  "crypto": {
+    "CORE6": {
+      "bars_4h": 12973,
+      "cagr_pct": 42.19772158825346,
+      "days": 2163,
+      "diff_by_field": {
+        "_4h_eq": 0.0,
+        "_dates": 0.0,
+        "_eq": 0.0,
+        "_free_frac": 0.0,
+        "_times": 0.0
+      },
+      "end": "2026-12-03",
+      "final_equity": 80431.4329147321,
+      "max_abs_diff": 0.0,
+      "maxdd_pct": 23.820496731728767,
+      "ret_pct": 704.3143291473209,
+      "sha256": {
+        "_4h_eq": "f0bef316cefc38a0aa06559952a41d0b45f0bcd6c22cd7db31d1cd2db60ca60d",
+        "_dates": "d0ccba92c5dc80eb3b425a4c936e8b520da7ac5c4fe3dc8c5aa6c3c49f6c1d96",
+        "_eq": "15fe7e8d80162ed65898d351beba9a71899532d1a7782acd5a935e2e06b6e039",
+        "_free_frac": "e857044531966d44291e096931c42717196173ce299dbc2e1439fe2446facdc3",
+        "_times": "9734afe99b4db26e8afa4e6c47a6e71f3202b67ea4358675a53fd364fbc8463d"
+      },
+      "start": "2021-01-01",
+      "trades": 862,
+      "trips": 0
+    },
+    "OOS6": {
+      "bars_4h": 6560,
+      "cagr_pct": 100.7670153703616,
+      "days": 1096,
+      "diff_by_field": {
+        "_4h_eq": 0.0,
+        "_dates": 0.0,
+        "_eq": 0.0,
+        "_free_frac": 0.0,
+        "_times": 0.0
+      },
+      "end": "2020-12-31",
+      "final_equity": 80962.56708371837,
+      "max_abs_diff": 0.0,
+      "maxdd_pct": 19.367830079055405,
+      "ret_pct": 709.6256708371837,
+      "sha256": {
+        "_4h_eq": "51ebf28003ca45b88a302ca80b0e2c48a688a92f11d48be0d32e1304817cf5c1",
+        "_dates": "4e43c534675300f32cb4b8bb29660d6d32fbf259445a2fa325bf391b3b1337ef",
+        "_eq": "7ff519c1931a65f02be53ff8fe4346c6bd4f32774305e149eb0ce42dc209b29d",
+        "_free_frac": "0ff5621d29bcc048970bc8f45d70c54ee6e76c76d22abd924a24a0894e6b829e",
+        "_times": "1354473a009e7bc9c8c1a334dd31a4c1600479e2b94f4ec3e6c31b2ea1b12399"
+      },
+      "start": "2018-01-01",
+      "trades": 403,
+      "trips": 0
+    },
+    "OOS6+CORE6": {
+      "cagr_pct": 59.6872372313491,
+      "days": 3259,
+      "diff_by_field": {
+        "_dates": 0.0,
+        "_eq": 0.0,
+        "_free_frac": 0.0
+      },
+      "end": "2026-12-03",
+      "final_equity": 651193.5282998591,
+      "max_abs_diff": 0.0,
+      "maxdd_pct": 23.820496731728763,
+      "ret_pct": 6411.935282998591,
+      "sha256": {
+        "_dates": "57c8d4dd6319a7dace2e6e3fccb4a4db93d4d9713b6a66c23d7981f1b9bfea53",
+        "_eq": "2adffa4b0b4a9e957a27ea7612d4e4670c7cb67796ad86624c06837c21d84c88",
+        "_free_frac": "52ed0e4120269fcf7a6fcdc569f8b313ac9f8500095d68f8529a2cfa5481d176"
+      },
+      "start": "2018-01-01"
+    }
+  },
+  "current": [
+    "AAPLUSDT",
+    "ACNUSDT",
+    "AMDUSDT",
+    "AMZNUSDT",
+    "ARMUSDT",
+    "AVGOUSDT",
+    "CATUSDT",
+    "CCLUSDT",
+    "CRWDUSDT",
+    "DELLUSDT",
+    "GOOGLUSDT",
+    "LLYUSDT",
+    "METAUSDT",
+    "MRNAUSDT",
+    "MRVLUSDT",
+    "MSFTUSDT",
+    "MUUSDT",
+    "NVDAUSDT",
+    "PANWUSDT",
+    "PDDUSDT",
+    "PLTRUSDT",
+    "REGNUSDT",
+    "RKTUSDT",
+    "SHOPUSDT",
+    "SPOTUSDT",
+    "TSLAUSDT",
+    "TSMUSDT",
+    "WMTUSDT"
+  ],
+  "etfs": [
+    "QQQUSDT",
+    "SPYUSDT",
+    "IWMUSDT",
+    "SMHUSDT",
+    "SOXLUSDT",
+    "TQQQUSDT"
+  ],
+  "inputs": {
+    "manifest.json": "99e74342d6ed81e38e29c5c771bb244cfeda09602c8168a16f0adadfce300ae2",
+    "neutral.yaml": "07ef7ef2361bba955fdf6086d1f6d5f52a28e82c565d3cfee6ba96b7f89e1108",
+    "universe_34.yaml": "38e68c52f806717dfab88503a9d8fb089bdb3eb0add24096f94e277b599815b8"
+  },
+  "old_q4": [
+    "AAPLUSDT",
+    "AMDUSDT",
+    "AMZNUSDT",
+    "ARMUSDT",
+    "AVGOUSDT",
+    "CATUSDT",
+    "CCLUSDT",
+    "CRWDUSDT",
+    "DELLUSDT",
+    "GOOGLUSDT",
+    "GSUSDT",
+    "JPMUSDT",
+    "LLYUSDT",
+    "METAUSDT",
+    "MRNAUSDT",
+    "MRVLUSDT",
+    "MSFTUSDT",
+    "MUUSDT",
+    "NFLXUSDT",
+    "NVDAUSDT",
+    "PDDUSDT",
+    "PLTRUSDT",
+    "QCOMUSDT",
+    "RKTUSDT",
+    "TSLAUSDT",
+    "TSMUSDT",
+    "WMTUSDT",
+    "XOMUSDT"
+  ],
+  "outputs": {
+    "daily.csv": "afb90a82b07d5cd9d03cd4745417572bafa0e6c78934400a17742d64a3e35d95",
+    "entries.csv": "96b8aa8265a9e5945d58a2fa5ce61bcfa0e5b4d806ce6b3dd39114a7740cf2db",
+    "quarters.jsonl": "b9da6e9339e6dcc14883b3e87acff469cf4fd2d347ef102908a030a5d7a28ab9",
+    "rankings.csv": "6a9d8d201db8153f51b5107fc4da415ff65292479a2fdb2a969f76075b570a6f"
+  },
+  "reproduced": [
+    "original_s7",
+    "pit_2000",
+    "q4_2017"
+  ],
+  "screen": {
+    "checked_fields": [
+      "s7_quant_score",
+      "s7_rank",
+      "final_score",
+      "sector",
+      "buffer_status",
+      "verdict",
+      "med_dollar_vol_126d_m",
+      "atr_pct_med126",
+      "rs126_excess",
+      "smoothness_pct"
+    ],
+    "configured": 34,
+    "differences": 0,
+    "ranked": 104,
+    "session": "2026-12-07",
+    "swaps": 0
+  },
+  "sectors": {
+    "AAPLUSDT": "大型科技与云计算",
+    "ABBVUSDT": "医药与医疗",
+    "ACNUSDT": "大型科技与云计算",
+    "ADBEUSDT": "软件与网络安全",
+    "AIGUSDT": "金融与投行",
+    "AMATUSDT": "半导体与AI算力",
+    "AMDUSDT": "半导体与AI算力",
+    "AMZNUSDT": "大型科技与云计算",
+    "ARMUSDT": "半导体与AI算力",
+    "AVGOUSDT": "半导体与AI算力",
+    "AXPUSDT": "金融与投行",
+    "BABAUSDT": "消费与零售",
+    "BACUSDT": "金融与投行",
+    "BA_USDT": "工业与能源电力",
+    "BLKUSDT": "金融与投行",
+    "BRKBUSDT": "金融与投行",
+    "BYNDUSDT": "消费与零售",
+    "CATUSDT": "工业与能源电力",
+    "CCLUSDT": "消费与零售",
+    "CHWYUSDT": "消费与零售",
+    "COINUSDT": "金融与投行",
+    "COPUSDT": "工业与能源电力",
+    "COSTUSDT": "消费与零售",
+    "CRWDUSDT": "软件与网络安全",
+    "CSCOUSDT": "半导体与AI算力",
+    "CVXUSDT": "工业与能源电力",
+    "C_USDT": "金融与投行",
+    "DELLUSDT": "半导体与AI算力",
+    "DE_USDT": "工业与能源电力",
+    "DHRUSDT": "医药与医疗",
+    "DISUSDT": "通信与媒体",
+    "DOCUUSDT": "软件与网络安全",
+    "ETSYUSDT": "消费与零售",
+    "F_USDT": "消费与零售",
+    "GE_USDT": "工业与能源电力",
+    "GILDUSDT": "医药与医疗",
+    "GOOGLUSDT": "大型科技与云计算",
+    "GSUSDT": "金融与投行",
+    "HD_USDT": "消费与零售",
+    "HONUSDT": "工业与能源电力",
+    "HOODUSDT": "金融与投行",
+    "HPQUSDT": "半导体与AI算力",
+    "IBM_USDT": "大型科技与云计算",
+    "INTCUSDT": "半导体与AI算力",
+    "JNJUSDT": "医药与医疗",
+    "JPMUSDT": "金融与投行",
+    "KLACUSDT": "半导体与AI算力",
+    "KO_USDT": "消费与零售",
+    "LCIDUSDT": "消费与零售",
+    "LLYUSDT": "医药与医疗",
+    "LOWUSDT": "消费与零售",
+    "LRCXUSDT": "半导体与AI算力",
+    "MA_USDT": "金融与投行",
+    "MCDUSDT": "消费与零售",
+    "MDTUSDT": "医药与医疗",
+    "METAUSDT": "大型科技与云计算",
+    "MMMUSDT": "工业与能源电力",
+    "MRKUSDT": "医药与医疗",
+    "MRNAUSDT": "医药与医疗",
+    "MRVLUSDT": "半导体与AI算力",
+    "MSFTUSDT": "大型科技与云计算",
+    "MUUSDT": "半导体与AI算力",
+    "NFLXUSDT": "通信与媒体",
+    "NIOUSDT": "消费与零售",
+    "NKEUSDT": "消费与零售",
+    "NOKUSDT": "半导体与AI算力",
+    "NVDAUSDT": "半导体与AI算力",
+    "ORCLUSDT": "大型科技与云计算",
+    "PANWUSDT": "软件与网络安全",
+    "PDDUSDT": "消费与零售",
+    "PEPUSDT": "消费与零售",
+    "PFEUSDT": "医药与医疗",
+    "PG_USDT": "消费与零售",
+    "PLTRUSDT": "软件与网络安全",
+    "PTONUSDT": "消费与零售",
+    "PYPLUSDT": "金融与投行",
+    "QCOMUSDT": "半导体与AI算力",
+    "REGNUSDT": "医药与医疗",
+    "RIVNUSDT": "消费与零售",
+    "RKTUSDT": "金融与投行",
+    "RTXUSDT": "工业与能源电力",
+    "SBUXUSDT": "消费与零售",
+    "SHOPUSDT": "消费与零售",
+    "SLBUSDT": "工业与能源电力",
+    "SNAPUSDT": "通信与媒体",
+    "SPOTUSDT": "通信与媒体",
+    "TDOCUSDT": "医药与医疗",
+    "TMOUSDT": "医药与医疗",
+    "TSLAUSDT": "消费与零售",
+    "TSMUSDT": "半导体与AI算力",
+    "TXNUSDT": "半导体与AI算力",
+    "T_USDT": "通信与媒体",
+    "UNHUSDT": "医药与医疗",
+    "UNPUSDT": "工业与能源电力",
+    "UPSUSDT": "工业与能源电力",
+    "U_USDT": "软件与网络安全",
+    "VZ_USDT": "通信与媒体",
+    "V_USDT": "金融与投行",
+    "WFCUSDT": "金融与投行",
+    "WMTUSDT": "消费与零售",
+    "XOMUSDT": "工业与能源电力",
+    "XRXUSDT": "半导体与AI算力",
+    "XYZUSDT": "金融与投行",
+    "ZM_USDT": "软件与网络安全"
+  },
+  "source_count": 127,
+  "source_digest": "4b45f4d4a5cf0729df4d277afcea8716ff0b35b0cda7ed9409ef192bce207a11"
+}

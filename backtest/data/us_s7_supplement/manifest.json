@@ -1,0 +1,74 @@
+{
+  "as_of": "2026-12-07",
+  "downloaded_utc": "2026-12-29T15:30:05.432644+00:00",
+  "source": "Yahoo Finance chart / indicators.quote / regular hours",
+  "items": [
+    {
+      "ticker": "ACN",
+      "csv": "us27y_ACN_1d.csv",
+      "url": "https://query1.finance.yahoo.com/v8/finance/chart/ACN?period1=915148800&period2=1796688000&interval=1d&includePrePost=false&events=div,splits",
+      "rows": 6384,
+      "start": "2001-07-19",
+      "end": "2026-12-07",
+      "sha256": "44b26239de8bc79c81affad6ec7093d03e8d3b2ba309ccb75c1dd57fd35c5f11",
+      "leading_zero_volume": [],
+      "response_sha256": "4ec838584811f2bfaaf017a1c87f33457decd694703b5fb0352ae4e2d639c329",
+      "splits": []
+    },
+    {
+      "ticker": "PANW",
+      "csv": "us27y_PANW_1d.csv",
+      "url": "https://query1.finance.yahoo.com/v8/finance/chart/PANW?period1=915148800&period2=1796688000&interval=1d&includePrePost=false&events=div,splits",
+      "rows": 3616,
+      "start": "2012-07-20",
+      "end": "2026-12-07",
+      "sha256": "67899228b73f2107bcd43a3c419bad48e9004262361e4e94d2650ebd458fcf98",
+      "leading_zero_volume": [],
+      "response_sha256": "e05352865dc965a6705f3c166fb2bae124d8b5b59046dc4ce289023b3f44cccd",
+      "splits": [
+        "2022-09-14",
+        "2024-12-16"
+      ]
+    },
+    {
+      "ticker": "REGN",
+      "csv": "us27y_REGN_1d.csv",
+      "url": "https://query1.finance.yahoo.com/v8/finance/chart/REGN?period1=915148800&period2=1796688000&interval=1d&includePrePost=false&events=div,splits",
+      "rows": 7025,
+      "start": "1999-01-04",
+      "end": "2026-12-07",
+      "sha256": "2a309e693e8fe7649dcc9fee0e7c1af2203650408369b2181dde85842a748e7b",
+      "leading_zero_volume": [],
+      "response_sha256": "293d5d2813263d87a3c40cd336e87185586bbe5becca45fd395b9a9f10f8c794",
+      "splits": []
+    },
+    {
+      "ticker": "SHOP",
+      "csv": "us27y_SHOP_1d.csv",
+      "url": "https://query1.finance.yahoo.com/v8/finance/chart/SHOP?period1=915148800&period2=1796688000&interval=1d&includePrePost=false&events=div,splits",
+      "rows": 2904,
+      "start": "2015-05-21",
+      "end": "2026-12-07",
+      "sha256": "5829cc89403385cf4280a1a75778924c4150b966aae34cc2fab54eb9b063dd76",
+      "leading_zero_volume": [
+        "2015-05-20"
+      ],
+      "response_sha256": "1bb87b36a60504879c3c3a2f701ed1dec9078750e95c995eb0fefc7e7125da05",
+      "splits": [
+        "2022-06-29"
+      ]
+    },
+    {
+      "ticker": "SPOT",
+      "csv": "us27y_SPOT_1d.csv",
+      "url": "https://query1.finance.yahoo.com/v8/finance/chart/SPOT?period1=915148800&period2=1796688000&interval=1d&includePrePost=false&events=div,splits",
+      "rows": 2183,
+      "start": "2018-04-03",
+      "end": "2026-12-07",
+      "sha256": "f7eb8a90d028ab9f109605936badc1bf660f0fa76ea86c52c1e7473b37a0b128",
+      "leading_zero_volume": [],
+      "response_sha256": "3134380c4fe1ec96a679a5602253e391a2b756a8ec3980f25ee87a6788bbdb17",
+      "splits": []
+    }
+  ]
+}
