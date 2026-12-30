@@ -1,0 +1,158 @@
+{
+  "source": "https://investors.delltechnologies.com/sec-filings/all-sec-filings/content/0001193125-18-360943/d673794d8k.htm",
+  "raw_start": "2016-08-17",
+  "start": "2018-12-28",
+  "day210": "2019-10-28",
+  "scenarios": {
+    "strict_2000": {
+      "original": {
+        "cagr_pct": 6.0610456806781565,
+        "maxdd_pct": 33.925768901062966,
+        "final_equity": 47851.11238641778,
+        "trades": 365,
+        "swaps": 0
+      },
+      "corrected": {
+        "cagr_pct": 6.0610456806781565,
+        "maxdd_pct": 33.925768901062966,
+        "final_equity": 47851.11238641778,
+        "trades": 365,
+        "swaps": 0
+      },
+      "digest": {
+        "_dates": "633951da93ae77097ed7a90297db30f9b2b352fac0c27182cc977d72a924ba3b",
+        "_eq": "d89e342ec7198e30c800491f0a44d954ed298849858e592fa7e085b97732449e",
+        "_idle_frac": "70fff636eb19c880028b080bca5d8973448efc94aba3abaa9be0379bb3deae74",
+        "_entries": "40561c2c0c566e1589a6f5a3973285134a074fa357689cba50a68a6cfe8382b7",
+        "_members": "724c96b8883a24e7eae99002570bdd91e19f805567ee38c30d32253f1eeb0cf5",
+        "_trade_log": "e7f2de1231f87b0feafda2909c804153020be842b0a3c6c0a31988f4a78b75da"
+      }
+    },
+    "conditional_2000": {
+      "original": {
+        "cagr_pct": 13.832136758236647,
+        "maxdd_pct": 31.658682528692538,
+        "final_equity": 320078.79294538294,
+        "trades": 540,
+        "swaps": 259
+      },
+      "corrected": {
+        "cagr_pct": 14.257048131429361,
+        "maxdd_pct": 31.658682528692538,
+        "final_equity": 353791.0648677823,
+        "trades": 538,
+        "swaps": 258
+      },
+      "digest": {
+        "_dates": "633951da93ae77097ed7a90297db30f9b2b352fac0c27182cc977d72a924ba3b",
+        "_eq": "daf7098953d97063e0cfea87de68c17bbeceb7082c56272f59331ae422e476ed",
+        "_idle_frac": "eff7cd0256d44ce67488aa79e0d49bfb9f999a3775074082f70cc0b800d5b3e8",
+        "_entries": "068f0c463871533dabf28ddb520d12fadd3262cc88bbf4666d045d98dae47460",
+        "_members": "53e7042d89847e18a18e51330aa466c85f848acdaaa979b2cae79b374c154d14",
+        "_trade_log": "a79f7940bea324df665e8ecad74ea64c51871350cd1d7ef02628eb9270e5b9d5"
+      }
+    },
+    "strict_2017": {
+      "original": {
+        "cagr_pct": 32.973663686582725,
+        "maxdd_pct": 23.31715158704294,
+        "final_equity": 168429.05208402907,
+        "trades": 216,
+        "swaps": 0
+      },
+      "corrected": {
+        "cagr_pct": 32.973663686582725,
+        "maxdd_pct": 23.31715158704294,
+        "final_equity": 168429.05208402907,
+        "trades": 216,
+        "swaps": 0
+      },
+      "digest": {
+        "_dates": "9ce2acc664a10854c8f137ebe2f2bbf1a2ec83d4517cd1bf5de1ffed65936702",
+        "_eq": "17d7fca829e8934eff7c71af2c49e37f64341ffaa3ce72a5667a248f696cd7c8",
+        "_idle_frac": "4e05c93d3454bd1ca50fb3dbf92b8a327456a2af4a9d601aff77bbe6d8cd622b",
+        "_entries": "0a3e5a30a0884ad5fbb3bdcf3f9aee8beb61d262d5d2aab6da39d02096044d89",
+        "_members": "30e8afc87233248521c58f25b70d725e1f1d1fa298c93bf1a88fc57a8a254b3f",
+        "_trade_log": "e1e7cc9f030f456f54111f82e2b666a9445c28654dea05427b1c8227d4fe6690"
+      }
+    },
+    "conditional_2017": {
+      "original": {
+        "cagr_pct": 31.464263983385976,
+        "maxdd_pct": 23.89116051125832,
+        "final_equity": 150421.52405794198,
+        "trades": 264,
+        "swaps": 122
+      },
+      "corrected": {
+        "cagr_pct": 31.464263983385976,
+        "maxdd_pct": 23.89116051125832,
+        "final_equity": 150421.52405794198,
+        "trades": 264,
+        "swaps": 122
+      },
+      "digest": {
+        "_dates": "9ce2acc664a10854c8f137ebe2f2bbf1a2ec83d4517cd1bf5de1ffed65936702",
+        "_eq": "8ce8d67f74c9e7b45bd3f9e4797a97e326e4a20518f5f169b319735f7a401051",
+        "_idle_frac": "3808419e46986406c2da799a3a5d6e5223610ae7ad000385e16dc3178f77f841",
+        "_entries": "9c843a80ba11b40895e5c7a52be59c9f7f6fa50fc06076b82752decb7423d295",
+        "_members": "1ca2160ef8c21ab4762a9cb22a0fca460dece0e7f45378d1097160d52855efce",
+        "_trade_log": "b8fb85b27435173a7aea96f2924072dcf77149813ae8c07799e0fc5a38460c48"
+      }
+    }
+  },
+  "membership_differences": [
+    {
+      "day": "2018-07-02",
+      "removed": [
+        "DELLUSDT"
+      ],
+      "added": [
+        "V_USDT"
+      ]
+    },
+    {
+      "day": "2018-10-01",
+      "removed": [
+        "DELLUSDT"
+      ],
+      "added": [
+        "V_USDT"
+      ]
+    }
+  ],
+  "first_nav_difference": "2018-07-05",
+  "q3_2018": {
+    "original_pct": 9.436969091761993,
+    "corrected_pct": 17.420817614069108,
+    "new_pairs": [
+      [
+        "GE",
+        "ETSY"
+      ]
+    ]
+  },
+  "当季增量基点": {
+    "对数": 258,
+    "正": 32,
+    "负": 39,
+    "零": 187,
+    "均值": 12.580226576153596,
+    "中位数": 0.0,
+    "最低": -325.85383178165944,
+    "最高": 888.0876202722815,
+    "去掉最高三对均值": 2.885805883334961
+  },
+  "四季增量基点": {
+    "对数": 239,
+    "正": 67,
+    "负": 73,
+    "零": 99,
+    "均值": 48.04402418985819,
+    "中位数": 0.0,
+    "最低": -1378.6608793392825,
+    "最高": 4571.830485706064,
+    "去掉最高三对均值": 8.414070185853962
+  },
+  "pairs_sha256": "228a76a95fe66ad40c8ecb4722faed8b963e44336247f0edfc487bcbbeab3a19"
+}
