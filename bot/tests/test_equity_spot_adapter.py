@@ -296,7 +296,7 @@ def test_equity_spot_poll_retries_486218_and_history_fallback(monkeypatch) -> No
     def fake_signed_disc(method: str, path: str, params=None) -> Any:
         place_seq.append(path)
         if path == "/sapi/v1/equity/order/place" and place_seq.count(path) == 1:
-            raise BinanceAPIError(486213, "Stock trading account not found.")
+            raise BinanceAPIError(486213, "Stock trading account not found.", http_status=400)
         if path == "/sapi/v1/equity/account/disclaimer":
             return {"success": True}
         if path == "/sapi/v1/equity/order/place":
@@ -329,7 +329,7 @@ def test_equity_spot_close_ignores_sub_notional_dust_remainder(monkeypatch) -> N
         if path == "/sapi/v1/equity/order/detail":
             return {"status": "FILLED", "filledQty": "0.01551329", "avgFilledPrice": "644.5917"}
         if path == "/sapi/v1/asset/get-funding-asset":
-            return [{"asset": "EQ_NVDA", "stockTicker": "NVDA", "free": "0.000000003", "locked": "0"}]
+            return [{"asset": "EQ_NVDA", "stockTicker": "NVDA", "free": "0.000000003" if place_calls else "0.015513293", "locked": "0"}]
         if path == "/sapi/v3/asset/getUserAsset":
             return []
         return {}

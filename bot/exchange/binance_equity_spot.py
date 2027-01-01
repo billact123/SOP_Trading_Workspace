@@ -20,12 +20,48 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Union
 import requests
 
 from bot.core.models import AccountSnapshot, ContractSpec, ExecutionResult, SymbolConfig
-from bot.core.portfolio import floor_to_step
 from bot.data.calendar_us import is_nyse_rth_now, is_us_equity_23x5_open
 from bot.exchange.base import BrokerAdapter
 from bot.exchange.binance_futures import BinanceAPIError, SecurityViolation
 
 logger = logging.getLogger(__name__)
+
+
+_ORDER_GRID = Decimal("0.00000001")
+
+
+def _common_step(step: Decimal, grid: Decimal) -> Decimal:
+    """两个有理步长的最小公倍数，兼容 1.5e-8 等非十进制整倍步长。"""
+    if not step.is_finite() or step <= 0:
+        raise ValueError(f"无效美股委托步长 {step}")
+    n, d = step.as_integer_ratio()
+    g, h = grid.as_integer_ratio()
+    return grid * (n * h // math.gcd(n * h, g * d))
+
+
+def _effective_order_step(spec: ContractSpec) -> Decimal:
+    return _common_step(Decimal(str(spec.step_size)), _ORDER_GRID)
+
+
+def _floor_decimal(value: Decimal, step: Decimal) -> Decimal:
+    return (value / step).to_integral_value(rounding=ROUND_DOWN) * step
+
+
+def _normalize_buy_fill(symbol: str, fq: float, leg_rem: float) -> float:
+    """即时与重启对账共用，仅处理本档九位转八位的半步进位。"""
+    return float(_normalize_buy_fill_decimal(symbol, Decimal(str(fq)), Decimal(str(leg_rem))))
+
+
+def _normalize_buy_fill_decimal(symbol: str, fq: Decimal, leg_d: Decimal) -> Decimal:
+    if not fq.is_finite() or not leg_d.is_finite() or leg_d <= 0:
+        return fq
+    over_d = fq - leg_d
+    if 0 < over_d <= Decimal("5e-9"):
+        logger.warning("%s 买单回报进位，原始成交 %s 股截断为本档委托 %s 股", symbol, fq, leg_d)
+        return leg_d
+    if over_d > Decimal("5e-9"):
+        logger.warning("%s 买单异常超额成交 %s 股，本档委托 %s 股，保留原始回报待核查", symbol, fq, leg_d)
+    return fq
 
 
 def _invalid_terminal_qty(status: str, qty: float, observed: float) -> bool:
@@ -343,8 +379,9 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         return None
 
     @staticmethod
-    def _fmt_qty(val: float) -> str:
-        txt = f"{val:.9f}".rstrip("0").rstrip(".")
+    def _fmt_qty(val: Union[float, Decimal]) -> str:
+        qty = Decimal(str(val)).quantize(_ORDER_GRID, rounding=ROUND_DOWN)
+        txt = format(qty, "f").rstrip("0").rstrip(".")
         return txt if txt else "0"
 
     @staticmethod
@@ -480,8 +517,9 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             info = by_eq.get(eq_t)
             if not info:
                 continue
-            step_size = float(info.get("stepSize") or 1e-9)
-            min_qty = float(info.get("minQty") or step_size)
+            raw_step = info.get("stepSize")
+            step = _common_step(Decimal(str(raw_step)) if raw_step not in (None, "") else _ORDER_GRID, _ORDER_GRID)
+            min_qty = max(Decimal(str(info.get("minQty") or step)), step)
             min_notional = float(info.get("minNotional") or 5.0)
             tradability = str(info.get("tradability", "")).upper()
             spec = ContractSpec(
@@ -489,11 +527,11 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 status="TRADING" if tradability in ("BUY_SELL", "TRADING", "") else tradability,
                 contract_type="US_EQUITY_SPOT",
                 tick_size=0.01,
-                step_size=step_size,
-                min_qty=min_qty,
+                step_size=float(step),
+                min_qty=float(min_qty),
                 min_notional=min_notional,
                 price_precision=2,
-                quantity_precision=9,
+                quantity_precision=8,
                 fractionable_eh=capability(info.get("fractionableEh")),
                 overnight_supported=capability(info.get("overnightSupported")),
             )
@@ -608,34 +646,46 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         }
 
     def get_exchange_positions(self) -> Dict[str, Dict]:
+        def wallet_decimal(value: Any) -> Decimal:
+            return Decimal(0) if value in (None, "") else Decimal(str(value))
+
         rows = self._fetch_wallet_rows()
-        qty_by_sym: Dict[str, float] = {}
+        qty_by_sym: Dict[str, Decimal] = {}
+        locked_by_sym: Dict[str, Decimal] = {}
         for r in rows:
             asset = str(r.get("asset", "")).upper()
             stock_ticker = str(r.get("stockTicker", "")).upper()
             if not asset or asset in self.USD_CASH_ASSETS or asset in self.NON_EQUITY_CRYPTO_ASSETS:
                 continue
-            qty = float(r.get("free", 0.0) or 0.0) + float(r.get("locked", 0.0) or 0.0) + float(r.get("freeze", 0.0) or 0.0)
-            if qty <= 1e-8:
+            free_d = wallet_decimal(r.get("free"))
+            locked_d = wallet_decimal(r.get("locked"))
+            freeze_d = wallet_decimal(r.get("freeze"))
+            if not (free_d.is_finite() and locked_d.is_finite() and freeze_d.is_finite()):
+                continue
+            locked_freeze_d = locked_d + freeze_d
+            qty_d = free_d + locked_freeze_d
+            if qty_d <= 0:
                 continue
             internal = self._resolve_wallet_equity_symbol(asset, stock_ticker, strict_unverified=False)
             if not internal:
                 continue
-            qty_by_sym[internal] = qty_by_sym.get(internal, 0.0) + qty
+            qty_by_sym[internal] = qty_by_sym.get(internal, Decimal(0)) + qty_d
+            locked_by_sym[internal] = locked_by_sym.get(internal, Decimal(0)) + locked_freeze_d
 
         self.last_position_quote_degraded = False
         out: Dict[str, Dict] = {}
-        for sym, qty in qty_by_sym.items():
-            if qty <= 1e-7:
+        for sym, qty_d in qty_by_sym.items():
+            if qty_d <= Decimal("1e-7"):
                 continue
+            qty = float(qty_d)
             try:
                 px = self.get_last_price(sym)
             except Exception as exc:
                 px = 0.0
                 self.last_position_quote_degraded = True
                 logger.warning("获取美股现货持仓最新价失败(%s)，市值估值已降级为0: %s", sym, exc)
-            if px > 0 and qty * px < 0.50:
-                # 忽略 8~9 位碎股精度残尘（如 3e-9 股），防止看门狗误判为活跃持仓
+            if px > 0 and qty * px < 0.50 and locked_by_sym.get(sym, Decimal(0)) <= Decimal("1e-7"):
+                # 真实锁仓仍需参与看门狗对账，即使市值低于残尘门槛。
                 continue
             out[sym] = {
                 "qty": qty,
@@ -2041,17 +2091,24 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         symbol: str,
         side: str,
         order_type: str,
-        qty: float,
+        qty: Union[float, Decimal],
         price: Optional[float] = None,
         time_in_force: str = "DAY",
         trading_session: str = "RTH",
         client_order_id: Optional[str] = None,
+        order_step: Optional[Decimal] = None,
     ) -> str:
+        cached = self._spec_cache.get(symbol)
+        step = order_step or (_effective_order_step(cached) if cached else _ORDER_GRID)
+        quantity = self._fmt_qty(qty)
+        serialized = Decimal(quantity)
+        if not serialized.is_finite() or serialized <= 0 or serialized > Decimal(str(qty)) or serialized % step:
+            raise BinanceAPIError(-1013, f"无效委托数量 {quantity}，有效步长 {step}", http_status=400)
         params: Dict[str, Any] = {
             "symbol": self._equity_ticker(symbol),
             "side": side.upper(),
             "orderType": order_type.upper(),
-            "quantity": self._fmt_qty(qty),
+            "quantity": quantity,
             "timeInForce": time_in_force,
             "tradingSession": trading_session,
             "tokenize": "true" if self.tokenize else "false",
@@ -2063,14 +2120,19 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         try:
             resp = self._signed_request("POST", "/sapi/v1/equity/order/place", params)
         except BinanceAPIError as e:
-            if e.code in (486213, 486410) and not self._is_unknown_outcome_api_error(e):
+            if (e.code in (486213, 486410) and 400 <= int(e.http_status or 0) < 500
+                    and not self._is_unknown_outcome_api_error(e)):
                 with self._disclaimer_lock:
                     now = time.monotonic()
                     if now < self._disclaimer_next_ts:
                         raise
                     self._disclaimer_next_ts = now + 60.0
                 logger.warning("检测到美股现货协议/账户未激活(%s)，自动调用 disclaimer 后重试一次", e.code)
-                self._signed_request("POST", "/sapi/v1/equity/account/disclaimer")
+                try:
+                    self._signed_request("POST", "/sapi/v1/equity/account/disclaimer")
+                except Exception as exc:
+                    exc._from_disclaimer = True
+                    raise
                 time.sleep(0.5)
                 resp = self._signed_request("POST", "/sapi/v1/equity/order/place", params)
             else:
@@ -2127,6 +2189,8 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
     def _poll_order_detail(self, order_id: str, timeout_sec: float = 10.0) -> Tuple[str, float, float]:
         deadline = time.time() + timeout_sec
         status, filled_qty, avg_px = "NEW", 0.0, 0.0
+        cache = self.__dict__.setdefault("_last_polled_fill_decimal", {})
+        key = str(order_id)
         saw_partial_without_qty = False
         while time.time() <= deadline:
             detail: Optional[Dict[str, Any]] = None
@@ -2149,10 +2213,8 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 raw_qty = detail.get("filledQty")
                 if raw_qty in (None, ""):
                     raw_qty = detail.get("executedQty")
-                if raw_qty in (None, ""):
-                    seen_qty = 0.0
-                else:
-                    seen_qty = float(raw_qty or 0.0)
+                seen_qty_d = Decimal(str(raw_qty or 0))
+                seen_qty = float(seen_qty_d)
                 if status == "PARTIALLY_FILLED" and seen_qty <= 1e-8:
                     saw_partial_without_qty = True
                 seen_px = float(detail.get("avgFilledPrice") or detail.get("avgPrice") or detail.get("limitPrice") or 0.0)
@@ -2169,6 +2231,11 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 if seen_qty >= filled_qty and seen_px > 0:
                     avg_px = seen_px
                 filled_qty = max(filled_qty, seen_qty)
+                # 撤单复查也沿用同一订单的最大原始成交量，外部接口仍返回浮点数。
+                if seen_qty_d.is_finite():
+                    cache[key] = max(cache.get(key, Decimal(0)), seen_qty_d)
+                    while len(cache) > 64:
+                        cache.pop(next(iter(cache)), None)
                 if status in ("FILLED", "CANCELED", "REJECTED", "EXPIRED"):
                     break
             time.sleep(0.4)
@@ -2269,26 +2336,55 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             "is_estimated": False,
         }
 
-    def _get_funding_symbol_qty(self, symbol: str) -> Optional[float]:
-        """读取资金钱包（Funding）当前指定美股持仓股数，用于异步索引延迟时的差额防重买核对。"""
+    def _get_funding_symbol_balance(
+        self, symbol: str, *, fast: bool = False,
+    ) -> Optional[Tuple[Decimal, Decimal, bool]]:
+        """仅匹配行的明确零余额可阻止卖出。缺行或查询失败不能阻断紧急退出。"""
         try:
-            data = self._signed_request("POST", "/sapi/v1/asset/get-funding-asset")
+            args = ("POST", "/sapi/v1/asset/get-funding-asset")
+            kwargs = {}
+            if fast:
+                kwargs = {"timeout_override": 3.0, "max_attempts_override": 1}
+                try:
+                    inspect.signature(self._signed_request).bind(*args, **kwargs)
+                except TypeError:  # 旧签名替身，在调用前判定，禁止因请求内部 TypeError 重发。
+                    kwargs = {}
+            rows = self._signed_request(*args, **kwargs)
+            if not isinstance(rows, list):
+                raise ValueError("资金钱包响应非列表")
+            free = locked = Decimal("0")
+            found = False
+            for row in rows:
+                if not isinstance(row, dict):
+                    continue
+                asset = str(row.get("asset") or "").strip().upper()
+                ticker = str(row.get("stockTicker") or "").strip().upper()
+                # 快查只识别目标股，避免为钱包中其他裸代码额外拉取 exchangeInfo。
+                if fast and not ticker and not asset.startswith("EQ_"):
+                    if (self._internal_symbol(asset) != symbol.upper()
+                            and asset.replace("-", ".") != self._equity_ticker(symbol)):
+                        continue
+                elif self._resolve_wallet_equity_symbol(asset, ticker, strict_unverified=False) != symbol.upper():
+                    continue
+                found = True
+                for field in ("free", "locked", "freeze"):
+                    value = Decimal(str(row[field] if field == "free" else row.get(field, 0)))
+                    if not value.is_finite() or value < 0:
+                        raise ValueError(f"资金钱包 {field} 非有限值或负数")
+                    if field == "free":
+                        free += value
+                    else:
+                        locked += value
+            if locked > 0:
+                logger.warning("%s 资金钱包仍有锁定股数 %.9f，不能视为已全部解锁", symbol, locked)
+            return free, locked, found
         except Exception as exc:
-            logger.debug("读取资金钱包持仓对账跳过 (%s): %s", symbol, exc)
+            logger.warning("%s 资金钱包余额不可用，跳过余额核对 (%s)", symbol, type(exc).__name__)
             return None
-        if not isinstance(data, list):
-            return None
-        total = 0.0
-        target_sym = symbol.upper()
-        for r in data:
-            if not isinstance(r, dict):
-                continue
-            asset = str(r.get("asset", "")).upper()
-            stock_ticker = str(r.get("stockTicker", "")).upper()
-            internal = self._resolve_wallet_equity_symbol(asset, stock_ticker, strict_unverified=False)
-            if internal == target_sym:
-                total += sum(float(r.get(k) or 0.0) for k in ("free", "locked", "freeze"))
-        return total
+
+    def _get_funding_symbol_qty(self, symbol: str) -> Optional[float]:
+        bal = self._get_funding_symbol_balance(symbol, fast=False)
+        return float(bal[0] + bal[1]) if bal is not None else None
 
     def _cancel_order(self, order_id: str) -> bool:
         try:
@@ -2301,9 +2397,9 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
     @staticmethod
     def _is_tradable_rem(rem: float, price: float, spec: ContractSpec) -> bool:
         """判断剩余股数是否仍达到最小可下单量与最小名义金额（过滤 8~9 位碎股残尘防 486419）。"""
-        if rem < spec.min_qty:
+        if Decimal(str(rem)) < Decimal(str(spec.min_qty)):
             return False
-        if price > 0 and rem * price < spec.min_notional:
+        if price > 0 and Decimal(str(rem)) * Decimal(str(price)) < Decimal(str(spec.min_notional)):
             return False
         return True
 
@@ -2328,9 +2424,12 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
     ) -> ExecutionResult:
         rth = is_nyse_rth_now()
         session = "RTH" if rth else "24H"
-        target_qty = floor_to_step(qty, spec.step_size)
+        step_d = _effective_order_step(spec)
+        target_d = _floor_decimal(Decimal(str(qty)), step_d)
+        target_qty = float(target_d)
+        filled_total_d = Decimal("0")
         filled_total = 0.0
-        weighted_notional = 0.0
+        weighted_notional = Decimal("0")
         last_oid = ""
         last_cid = ""
         unresolved_qty = 0.0
@@ -2338,26 +2437,31 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         unresolved_status = ""
         unresolved_cid = ""
         prev_settled_cid: Optional[str] = None
-        pre_wallet_qty = self._get_funding_symbol_qty(symbol)
+        pre_bal = self._get_funding_symbol_balance(symbol, fast=True)
+
+        def wallet_increase() -> Decimal:
+            if pre_bal is None or not pre_bal[2]:
+                logger.warning("%s 买前钱包缺行或不可用，跳过钱包差额补记", symbol)
+                return Decimal(0)
+            cur_bal = self._get_funding_symbol_balance(symbol, fast=True)
+            if cur_bal is None or not cur_bal[2]:
+                return Decimal(0)
+            return cur_bal[0] + cur_bal[1] - pre_bal[0] - pre_bal[1]
 
         for idx, slip in enumerate((entry_slippage_pct, retry_slippage_pct)):
             try:
-                if idx > 0 and pre_wallet_qty is not None:
-                    cur_wq = self._get_funding_symbol_qty(symbol)
-                    if cur_wq is not None:
-                        wallet_delta = max(0.0, cur_wq - pre_wallet_qty)
-                        if wallet_delta > filled_total + 1e-8:
-                            extra = floor_to_step(min(target_qty, wallet_delta) - filled_total, spec.step_size)
-                            if extra >= spec.min_qty:
-                                _, ask_ref = self.get_book_ticker(symbol)
-                                filled_total += extra
-                                weighted_notional += extra * ask_ref
-                                logger.warning(
-                                    "第二档买入前检测到资金钱包已新增 %s %.4f 股，跳过重复下单",
-                                    symbol, extra,
-                                )
-                rem = floor_to_step(target_qty - filled_total, spec.step_size)
-                if rem < spec.min_qty:
+                # 明确撤销且零成交的首档不能通过换档前再次查钱包补成成交。
+                if idx > 0 and filled_total_d > 0 and filled_total_d < target_d:
+                    wallet_delta = wallet_increase()
+                    extra = _floor_decimal(min(target_d, leg_rem, wallet_delta) - filled_total_d, step_d)
+                    if extra >= Decimal(str(spec.min_qty)):
+                        _, ask_ref = self.get_book_ticker(symbol)
+                        filled_total_d += extra
+                        filled_total = float(filled_total_d)
+                        weighted_notional += extra * Decimal(str(ask_ref))
+                        logger.warning("第二档买入前检测到资金钱包已新增 %s %.9f 股，跳过重复下单", symbol, extra)
+                rem = _floor_decimal(target_d - filled_total_d, step_d)
+                if rem < Decimal(str(spec.min_qty)):
                     break
                 _, ask1 = self.get_book_ticker(symbol)
                 if filled_total > 0 and not self._is_tradable_rem(rem, ask1, spec):
@@ -2366,29 +2470,25 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 if limit_px <= 0:
                     break
                 # B09: 每档委托前严格按剩余名义额与剩余可用现金（扣已成交与手续费）以本档限价重新向下取整股数，杜绝二档重报价越界
-                step_d = Decimal(str(spec.step_size)) if spec.step_size > 0 else Decimal("0.00000001")
                 lpx_d = Decimal(str(limit_px))
+                spent_d = weighted_notional
                 if max_notional_budget is not None and math.isfinite(float(max_notional_budget)):
-                    rem_not_d = max(Decimal("0"), Decimal(str(max_notional_budget)) - Decimal(str(weighted_notional)))
-                    max_q_not = floor_to_step(float(rem_not_d / lpx_d), spec.step_size)
-                    while max_q_not > 0 and (Decimal(str(max_q_not)) * lpx_d) > rem_not_d:
-                        max_q_not = floor_to_step(max(0.0, max_q_not - float(step_d)), spec.step_size)
+                    rem_not_d = max(Decimal("0"), Decimal(str(max_notional_budget)) - spent_d)
+                    max_q_not = _floor_decimal(rem_not_d / lpx_d, step_d)
                     rem = min(rem, max_q_not)
                 if max_cash_budget is not None and math.isfinite(float(max_cash_budget)):
-                    spent_fee = max(0.17, weighted_notional * 0.0005) if weighted_notional > 0 else 0.0
-                    rem_cash = max(0.0, float(max_cash_budget) - weighted_notional - spent_fee)
-                    tier_fee_res = max(0.17, rem_cash * 0.0005)
-                    avail_for_notional = max(0.0, rem_cash - tier_fee_res)
-                    avail_d = Decimal(str(avail_for_notional))
-                    max_q_cash = floor_to_step(float(avail_d / lpx_d), spec.step_size)
-                    while max_q_cash > 0 and (Decimal(str(max_q_cash)) * lpx_d) > avail_d:
-                        max_q_cash = floor_to_step(max(0.0, max_q_cash - float(step_d)), spec.step_size)
+                    fee_min, fee_rate = Decimal("0.17"), Decimal("0.0005")
+                    spent_fee = max(fee_min, spent_d * fee_rate) if spent_d > 0 else Decimal("0")
+                    rem_cash = max(Decimal("0"), Decimal(str(max_cash_budget)) - spent_d - spent_fee)
+                    avail_d = max(Decimal("0"), rem_cash - max(fee_min, rem_cash * fee_rate))
+                    max_q_cash = _floor_decimal(avail_d / lpx_d, step_d)
                     rem = min(rem, max_q_cash)
-                if rem < spec.min_qty or (rem * limit_px) < spec.min_notional:
+                if rem < Decimal(str(spec.min_qty)) or rem * lpx_d < Decimal(str(spec.min_notional)):
                     break
                 if pre_submit_check is not None and not pre_submit_check():
                     logger.warning("下单前最终门禁检查未通过，中止买入 %s (tier=%d)", symbol, idx + 1)
                     break
+                leg_rem = rem
                 cid = uuid.uuid4().hex
                 place_kw: Dict[str, Any] = {
                     "symbol": symbol,
@@ -2401,18 +2501,20 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 }
                 try:
                     p_params = inspect.signature(self._place_equity_order).parameters
+                    if "order_step" in p_params:
+                        place_kw["order_step"] = step_d
                     if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in p_params.values()) or "client_order_id" in p_params:
                         place_kw["client_order_id"] = cid
                 except Exception:
                     pass
                 intent = {
                     "symbol": symbol, "engine": engine, "order_id": "", "client_order_id": cid,
-                    "qty": float(rem), "limit_price": float(limit_px),
+                    "qty": float(leg_rem), "leg_qty": float(leg_rem), "limit_price": float(limit_px),
                     "reserved_notional": round(float(rem) * float(limit_px), 6),
                     "status": "SUBMITTING", "recorded_filled_qty": 0.0,
                 }
-                if engine == "A" and filled_total > 0:
-                    intent.update(prior_filled_qty=float(filled_total), prior_fill_price=weighted_notional / filled_total)
+                if filled_total > 0:
+                    intent.update(prior_filled_qty=float(filled_total), prior_fill_price=float(weighted_notional / filled_total_d))
                 if prev_settled_cid:
                     intent["replace_key"] = prev_settled_cid
                 if on_order_submitted is not None:
@@ -2429,11 +2531,19 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             try:
                 oid = self._place_equity_order(**place_kw)
             except Exception as exc:
-                if (
+                if getattr(exc, "_from_disclaimer", False) or (
                     isinstance(exc, BinanceAPIError)
                     and 400 <= int(getattr(exc, "http_status", 0) or 0) < 500
                     and not self._is_unknown_outcome_api_error(exc)
                 ):
+                    if on_order_submitted is not None:
+                        try:
+                            on_order_submitted({
+                                **intent, "order_id": "", "qty": 0.0, "reserved_notional": 0.0,
+                                "status": "REJECTED", "rejected_unsubmitted": True,
+                            })
+                        except Exception as save_exc:
+                            logger.warning("%s 买单 %s 明确拒单证据写入失败: %s", symbol, cid, save_exc)
                     if on_order_settled is not None:
                         on_order_settled(cid)
                     if filled_total > 0:
@@ -2444,7 +2554,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                     order_id="", requested_qty=target_qty, order_status="SUBMIT_UNKNOWN",
                     unresolved_qty=float(rem), unresolved_notional=intent["reserved_notional"],
                     client_order_id=cid, filled_qty=filled_total, last_order_filled_qty=0.0,
-                    avg_price=weighted_notional / filled_total if filled_total else 0.0,
+                    avg_price=float(weighted_notional / filled_total_d) if filled_total else 0.0,
                     sl_order_id="CLIENT_GUARD" if filled_total else "",
                     message=f"[美股现货] 买单发送结果未知({symbol}, {cid})，保留预留等待核查: {exc}",
                 )
@@ -2486,28 +2596,32 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                             if apx_after > 0:
                                 apx = apx_after
                             fq = fq_after
-            if fq <= 0 and pre_wallet_qty is not None:
-                cur_wq = self._get_funding_symbol_qty(symbol)
-                if cur_wq is not None:
-                    delta_q = max(0.0, cur_wq - pre_wallet_qty - filled_total)
-                    if delta_q >= spec.min_qty:
-                        fq = floor_to_step(min(rem, delta_q), spec.step_size)
-                        apx = limit_px
-                        logger.warning(
-                            "订单详情未返回成交但资金钱包已到账 %s %.4f 股，按钱包差额登记防重买",
-                            symbol, fq,
-                        )
+            cached = self.__dict__.setdefault("_last_polled_fill_decimal", {}).pop(str(oid), None)
+            fq_d = Decimal(str(fq))
+            if cached is not None and float(cached) == fq:
+                fq_d = cached
+            elif fq_d.is_finite() and fq_d > leg_rem and float(leg_rem) == fq:
+                # 无原始回报的旧接口可能把精确委托量向上舍入到同一个浮点数。
+                fq_d = leg_rem
+            if fq <= 0 and st_final not in ("CANCELED", "REJECTED", "EXPIRED"):
+                delta_q = wallet_increase() - filled_total_d
+                if delta_q >= Decimal(str(spec.min_qty)):
+                    fq_d = _floor_decimal(min(leg_rem, delta_q), step_d)
+                    apx = limit_px
+                    logger.warning("订单详情未返回成交但资金钱包已到账 %s %.9f 股，按钱包差额登记防重买", symbol, fq_d)
+            fq_d = _normalize_buy_fill_decimal(symbol, fq_d, leg_rem)
+            fq = float(fq_d)
             if fq > 0:
-                filled_total += fq
-                weighted_notional += fq * (apx if apx > 0 else limit_px)
+                filled_total_d += fq_d
+                filled_total = float(filled_total_d)
+                weighted_notional += fq_d * Decimal(str(apx if apx > 0 else limit_px))
             # B09: 严禁在一档订单未确认终态（如撤单超时仍为 NEW/PARTIALLY_FILLED/UNKNOWN）时继续补发二档，且必须保留未决敞口
             if st_final not in ("FILLED", "CANCELED", "REJECTED", "EXPIRED"):
-                unfilled_on_order = max(0.0, float(rem) - float(fq))
-                if unfilled_on_order > 1e-9:
-                    unresolved_qty = unfilled_on_order
-                    unresolved_notional = round(unfilled_on_order * float(limit_px), 6)
-                    unresolved_status = st_final or "UNKNOWN"
-                    unresolved_cid = cid
+                # 数量已报满也必须等订单终态，不能用余量决定是否解除防重。
+                unresolved_qty = max(0.0, float(leg_rem - fq_d))
+                unresolved_notional = round(unresolved_qty * float(limit_px), 6)
+                unresolved_status = st_final or "UNKNOWN"
+                unresolved_cid = cid
                 logger.warning(
                     "美股现货买入 %s 订单 %s 撤单后仍非确定终态(status=%s, 未决=%.4f股/%.2fU)，中止二档并保留组合预算预留",
                     symbol,
@@ -2517,7 +2631,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                     unresolved_notional,
                 )
                 break
-            if engine == "A" and idx == 0 and filled_total < target_qty * 0.99 and on_order_submitted is not None:
+            if idx == 0 and filled_total < target_qty * 0.99 and on_order_submitted is not None:
                 # 首档成交随下一档意图原子交接。若预算或门禁阻止重试，循环后再清理。
                 prev_settled_cid = cid
             elif on_order_settled is not None:
@@ -2529,7 +2643,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             on_order_settled(prev_settled_cid)
 
         if filled_total < spec.min_qty:
-            if unresolved_qty > 0.0:
+            if unresolved_status:
                 return ExecutionResult(
                     success=False,
                     symbol=symbol,
@@ -2554,7 +2668,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 message=f"[美股现货] 保护性限价买单未成交 ({symbol})",
             )
 
-        avg_entry = weighted_notional / filled_total
+        avg_entry = float(weighted_notional / filled_total_d)
         tp_oid = ""
         if engine == "B":
             tp_px = round(avg_entry + pull_tp_r * (avg_entry - initial_sl), 2)
@@ -2563,7 +2677,8 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                     symbol=symbol,
                     side="SELL",
                     order_type="LIMIT",
-                    qty=filled_total,
+                    qty=_floor_decimal(filled_total_d, step_d),
+                    order_step=step_d,
                     price=tp_px,
                     time_in_force="GTC",
                     trading_session="24H",
@@ -2580,13 +2695,13 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             order_id=last_oid,
             sl_order_id="CLIENT_GUARD",
             tp_order_id=tp_oid,
-            is_partial=(unresolved_qty > 0.0),
+            is_partial=bool(unresolved_status),
             requested_qty=target_qty,
             order_status=unresolved_status or "FILLED",
             unresolved_qty=unresolved_qty,
             unresolved_notional=unresolved_notional,
             client_order_id=unresolved_cid or last_cid,
-            last_order_filled_qty=float(fq) if unresolved_qty > 0 else None,
+            last_order_filled_qty=float(fq) if unresolved_status else None,
             message=f"[美股现货] 成交 {filled_total:.4f} 股 @ {avg_entry:.2f}（tokenize=false，客户端止损守护 {initial_sl:.2f}）",
         )
 
@@ -2606,7 +2721,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             bid1 = 0.0
         if bid1 > 0 and bid1 <= new_sl:
             close_res = self.close_position_protective(symbol, pos_qty, spec)
-            return ExecutionResult(
+            res = ExecutionResult(
                 success=close_res.success,
                 symbol=symbol,
                 action="TRAIL_BREACHED_CLOSE",
@@ -2621,6 +2736,8 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 last_order_filled_qty=close_res.last_order_filled_qty,
                 message=f"[美股现货] 实时买一价 {bid1:.2f} 已破新止损 {new_sl:.2f}，立即平仓 ({close_res.message})",
             )
+            res._protect_remainder = getattr(close_res, "_protect_remainder", False)
+            return res
         return ExecutionResult(
             success=True,
             symbol=symbol,
@@ -2636,23 +2753,34 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
         spec: ContractSpec,
         exit_slippage_pct: float = 0.0015,
     ) -> ExecutionResult:
-        target_qty = floor_to_step(pos_qty, spec.step_size)
+        eff_step_d = _effective_order_step(spec)
+        orig_target_d = _floor_decimal(Decimal(str(pos_qty)), eff_step_d)
+        orig_target_qty = float(orig_target_d)
+        target_qty = orig_target_d
+        ext_locked_d = Decimal(0)
+        cancel_unconfirmed = False
         filled = cost = 0.0
         oid = cid = status = ""
         last_fill = 0.0
-        bid = 0.0
+        bid = submitted_qty = 0.0
+        balance_note = ""
 
         def result(action: str, message: str, unresolved: float = 0.0) -> ExecutionResult:
             pending = action in ("EQUITY_CLOSE_PENDING_CANCEL", "EQUITY_CLOSE_PENDING_UNKNOWN")
-            rem = float(Decimal(str(target_qty)) - Decimal(str(filled)))
-            return ExecutionResult(
+            orig_rem = max(0.0, float(orig_target_d - Decimal(str(filled))))
+            protect_remainder = bool(ext_locked_d > Decimal("1e-7") or (cancel_unconfirmed and orig_rem > 1e-7))
+            res = ExecutionResult(
                 success=filled > 0, symbol=symbol, action=action, filled_qty=filled,
-                avg_price=cost / filled if filled else 0.0, requested_qty=target_qty,
+                avg_price=cost / filled if filled else 0.0, requested_qty=orig_target_qty,
                 order_id=oid, client_order_id=cid, order_status=status,
-                is_partial=pending or (filled > 0 and self._is_tradable_rem(rem, bid, spec)),
-                unresolved_qty=max(0.0, unresolved), last_order_filled_qty=last_fill,
-                message=f"[美股现货] {message}，已成交 {filled:.6f}/{target_qty:.6f} 股",
+                is_partial=(pending or protect_remainder
+                            or (filled > 0 and self._is_tradable_rem(orig_rem, bid, spec))),
+                unresolved_qty=max(0.0, float(unresolved)), last_order_filled_qty=last_fill,
+                message=(f"[美股现货] {message}，已成交 {filled:.9f}/{orig_target_qty:.9f} 股"
+                         f"，当前目标 {target_qty:.9f} 股，本档委托 {submitted_qty:.9f} 股{balance_note}"),
             )
+            res._protect_remainder = protect_remainder
+            return res
 
         def rejected(reason: str) -> ExecutionResult:
             nonlocal status
@@ -2660,19 +2788,37 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             logger.warning("%s 卖出中止: %s", symbol, reason)
             return result("EQUITY_CLOSE_REJECTED", reason)
 
-        if target_qty < spec.min_qty:
+        if target_qty < Decimal(str(spec.min_qty)):
             return result("EQUITY_CLOSE_SKIP", "平仓数量低于最小下单量")
         try:
-            self.cancel_all_orders(symbol)
-            pre_wallet_qty = self._get_funding_symbol_qty(symbol)
+            cancel_unconfirmed = self.cancel_all_orders(symbol) is False
         except Exception as exc:
             return rejected(f"发单前核查失败: {exc}")
+        bal = self._get_funding_symbol_balance(symbol, fast=True)
+        baseline_found = bal is not None and bal[2]
+        baseline_qty = bal[0] + bal[1] if baseline_found else Decimal(0)
+        baseline_filled = Decimal("0")
+        if bal is not None and bal[2]:
+            free_d, locked_d, _ = bal
+            ext_locked_d = max(ext_locked_d, locked_d)
+            balance_note = f"，资金钱包可用 {free_d:.9f} 股，锁定 {locked_d:.9f} 股"
+            if free_d <= 0:
+                locked_note = f"，仍有锁定股数 {locked_d:.9f}" if locked_d > 0 else ""
+                return rejected("资金钱包可用股数为 0" + locked_note)
+            if free_d < target_qty:
+                clamped_d = _floor_decimal(free_d, eff_step_d)
+                logger.warning("%s 卖前缩量，原目标 %.9f，可用 %.9f，截断 %.9f，锁定 %.9f",
+                               symbol, orig_target_qty, free_d, clamped_d, locked_d)
+                target_qty = clamped_d
+                if target_qty < Decimal(str(spec.min_qty)):
+                    return rejected("资金钱包可用股数截断后低于最小下单量")
 
         terminal = ("FILLED", "CANCELED", "REJECTED", "EXPIRED")
         action = "EQUITY_CLOSE_LIMIT"
         for leg in range(2):
-            rem = floor_to_step(float(Decimal(str(target_qty)) - Decimal(str(filled))), spec.step_size)
-            if rem < spec.min_qty or (leg and not self._is_tradable_rem(rem, bid, spec)):
+            remaining_d = max(Decimal("0"), target_qty - Decimal(str(filled)))
+            rem = _floor_decimal(remaining_d, eff_step_d)
+            if rem < Decimal(str(spec.min_qty)) or (leg and not self._is_tradable_rem(rem, bid, spec)):
                 break
             try:
                 rth = is_nyse_rth_now()
@@ -2681,7 +2827,7 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                     if spec.overnight_supported is False:
                         return rejected("标的不支持夜盘，待正盘卖出")
                     if spec.fractionable_eh is False:
-                        rem = float(math.floor(rem))
+                        rem = _floor_decimal(Decimal(math.floor(rem)), _common_step(eff_step_d, Decimal(1)))
                         if rem < 1:
                             if filled > 0:
                                 break
@@ -2696,19 +2842,47 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
             except Exception as exc:
                 return rejected(f"发单前行情异常: {exc}")
 
-            cid, oid, last_fill = uuid.uuid4().hex, "", 0.0
-            try:
-                oid = self._place_equity_order(
-                    symbol=symbol, side="SELL", order_type="MARKET" if market else "LIMIT",
-                    qty=rem, price=None if market else limit_px, time_in_force="DAY",
-                    trading_session="RTH" if rth else "24H", client_order_id=cid,
-                )
-            except Exception as exc:
-                if (isinstance(exc, BinanceAPIError) and 400 <= int(exc.http_status or 0) < 500
-                        and not self._is_unknown_outcome_api_error(exc)):
-                    return rejected(str(exc))
-                status = "SUBMIT_UNKNOWN"
-                return result("EQUITY_CLOSE_PENDING_UNKNOWN", f"卖单发送结果未知({cid}): {exc}", rem)
+            leg_balance_retried = False
+            while True:
+                cid, oid, last_fill = uuid.uuid4().hex, "", 0.0
+                submitted_qty = rem
+                try:
+                    oid = self._place_equity_order(
+                        symbol=symbol, side="SELL", order_type="MARKET" if market else "LIMIT",
+                        qty=rem, order_step=eff_step_d, price=None if market else limit_px, time_in_force="DAY",
+                        trading_session="RTH" if rth else "24H", client_order_id=cid,
+                    )
+                    break
+                except Exception as exc:
+                    if getattr(exc, "_from_disclaimer", False):
+                        return rejected(f"协议签署失败，未再次下单: {exc}")
+                    definite = (isinstance(exc, BinanceAPIError) and 400 <= int(exc.http_status or 0) < 500
+                                and not self._is_unknown_outcome_api_error(exc))
+                    if not definite:
+                        status = "SUBMIT_UNKNOWN"
+                        return result("EQUITY_CLOSE_PENDING_UNKNOWN", f"卖单发送结果未知({cid}): {exc}", rem)
+                    if leg_balance_retried or int(exc.code) != 486405:
+                        return rejected(str(exc))
+                    retry_bal = self._get_funding_symbol_balance(symbol, fast=True)
+                    if retry_bal is not None:
+                        ext_locked_d = max(ext_locked_d, retry_bal[1])
+                    if retry_bal is None or not retry_bal[2] or retry_bal[0] <= 0:
+                        return rejected(str(exc))
+                    retry_d = _floor_decimal(min(rem, retry_bal[0]), eff_step_d)
+                    if not rth and spec.fractionable_eh is False:
+                        retry_d = _floor_decimal(Decimal(math.floor(retry_d)), _common_step(eff_step_d, Decimal(1)))
+                    if not self._is_tradable_rem(retry_d, bid, spec) or retry_d >= rem:
+                        return rejected(f"{exc}，重查后无合法缩量委托")
+                    # 仅补发后新发生的扣减可记入本档，保留前档成交和成本。
+                    baseline_found = True
+                    baseline_qty = retry_bal[0] + retry_bal[1]
+                    baseline_filled = Decimal(str(filled))
+                    balance_note = f"，重查可用 {retry_bal[0]:.9f} 股，锁定 {retry_bal[1]:.9f} 股"
+                    logger.warning("%s 第%d档 486405，委托 %.9f 缩至 %.9f 股%s",
+                                   symbol, leg + 1, rem, retry_d, balance_note)
+                    rem = retry_d
+                    target_qty = baseline_filled + rem
+                    leg_balance_retried = True
 
             action = ("EQUITY_CLOSE_MARKET_FALLBACK" if market else
                       "EQUITY_CLOSE_LIMIT" if rth else "EQUITY_CLOSE_EXTENDED")
@@ -2727,29 +2901,33 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 status = "UNKNOWN"
                 logger.warning("%s 卖单 %s 终态待查: %s", symbol, oid, exc)
 
-            # 钱包补记仅覆盖本档尚未登记的扣减，不能将前档混入本单累计成交。
-            if last_fill < rem * 0.999 and pre_wallet_qty is not None:
-                try:
-                    current = self._get_funding_symbol_qty(symbol)
-                except Exception as exc:
-                    logger.warning("%s 钱包复核失败，保留订单成交: %s", symbol, exc)
-                    current = None
-                if current is not None:
-                    sold = min(rem, pre_wallet_qty - current - filled)
-                    if sold - last_fill >= max(spec.min_qty, 1e-8):
-                        last_fill = sold
+            # 卖前缺行也要复核外部锁仓，只有基线可信时才能补记本档成交。
+            if (rem - Decimal(str(last_fill))) > _ORDER_GRID:
+                cur_bal = self._get_funding_symbol_balance(symbol, fast=True)
+                if cur_bal is not None and cur_bal[2]:
+                    order_locked = max(Decimal(0), rem - Decimal(str(last_fill))) if status not in terminal else Decimal(0)
+                    ext_locked_d = max(ext_locked_d, cur_bal[1] - order_locked)
+                    if baseline_found:
+                        current = cur_bal[0] + cur_bal[1]
+                        zero_terminal = status in ("CANCELED", "REJECTED", "EXPIRED") and last_fill == 0
+                        sold_d = Decimal(0) if zero_terminal else min(
+                            rem, max(Decimal("0"), baseline_qty - current - (Decimal(str(filled)) - baseline_filled)),
+                        )
+                        if sold_d - Decimal(str(last_fill)) >= max(Decimal(str(spec.min_qty)), _ORDER_GRID):
+                            last_fill = float(sold_d)
             filled = float(Decimal(str(filled)) + Decimal(str(last_fill)))
             cost += last_fill * (px if px > 0 else (bid if market else limit_px))
             if status not in terminal:
-                return result("EQUITY_CLOSE_PENDING_CANCEL", f"卖单 {oid} 终态未确认({status})", rem - last_fill)
+                return result("EQUITY_CLOSE_PENDING_CANCEL", f"卖单 {oid} 终态未确认({status})",
+                              float(Decimal(str(rem)) - Decimal(str(last_fill))))
         return result(action, "保护性平仓")
 
-    def cancel_all_orders(self, symbol: str) -> None:
+    def cancel_all_orders(self, symbol: str) -> bool:
         try:
             orders = self.get_open_orders(symbol)
         except Exception as exc:
             logger.warning("查询待撤挂单失败 %s: %s", symbol, exc)
-            return
+            return False
         pending = {str(o["orderId"]) for o in orders if o.get("orderId")}
         for oid in pending:
             self._cancel_order(oid)
@@ -2772,3 +2950,4 @@ class BinanceEquitySpotAdapter(BrokerAdapter):
                 time.sleep(max(0.0, min(0.2, deadline - time.monotonic())))
         if pending:
             logger.warning("%s 撤单未确认: %s", symbol, pending)
+        return not pending and all(o.get("orderId") for o in orders)

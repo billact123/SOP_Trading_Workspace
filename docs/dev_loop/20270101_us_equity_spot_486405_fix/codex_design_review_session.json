@@ -1,0 +1,31 @@
+{
+  "session_id": "01a2cfff-97b4-7750-8f6b-9a728a1d4f12",
+  "project_dir": "/home/antigravity/billact123/SOP_Trading_Workspace",
+  "task_dir": "/home/antigravity/billact123/SOP_Trading_Workspace/docs/dev_loop/20270101_us_equity_spot_486405_fix",
+  "updated_at": "2027-01-01T06:50:48+00:00",
+  "rounds": [
+    {
+      "stderr_log": "/home/antigravity/billact123/SOP_Trading_Workspace/docs/dev_loop/20270101_us_equity_spot_486405_fix/logs/design_review_r1.stderr.log",
+      "jsonl_log": "/home/antigravity/billact123/SOP_Trading_Workspace/docs/dev_loop/20270101_us_equity_spot_486405_fix/logs/design_review_r1.jsonl",
+      "pre_commit": "08341f2",
+      "duration_sec": 285.5,
+      "exit_code": 0,
+      "effort": "high",
+      "timestamp": "2027-01-01T06:50:48+00:00",
+      "round": 1,
+      "mode": "exec",
+      "last_message_file": "/home/antigravity/billact123/SOP_Trading_Workspace/docs/dev_loop/20270101_us_equity_spot_486405_fix/logs/design_review_r1.last_message.md",
+      "post_commit": "08341f2",
+      "usage": {
+        "input_tokens": 1824827,
+        "cached_input_tokens": 1676928,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 12554,
+        "reasoning_output_tokens": 651
+      },
+      "session_id": "01a2cfff-97b4-7750-8f6b-9a728a1d4f12",
+      "sandbox": "read-only",
+      "model": "gpt-6.3-astra"
+    }
+  ]
+}

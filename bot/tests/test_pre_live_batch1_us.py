@@ -34,6 +34,7 @@ class OfflineBroker:
 
     def __init__(self):
         self.get_book_ticker = Mock(return_value=(99.99, 100))
+        self._get_funding_symbol_balance = Mock(return_value=None)
         self._get_funding_symbol_qty = Mock(return_value=None)
         self._place_equity_order = Mock(side_effect=["one", "two"])
         self._poll_order_detail = Mock(return_value=("NEW", 0, 0))
@@ -92,7 +93,7 @@ def test_intent_precedes_send_and_unknown_blocks_next_candidate(eng, monkeypatch
     cid = kw["client_order_id"]
     assert orders[cid]["status"] == "SUBMITTING" and orders[cid]["order_id"] == ""
     assert orders[cid]["recorded_filled_qty"] == 0
-    assert orders[cid]["reserved_notional"] == pytest.approx(kw["price"] * kw["qty"])
+    assert orders[cid]["reserved_notional"] == pytest.approx(kw["price"] * float(kw["qty"]))
     assert eng._get_pending_buy_orders()[cid]["status"] == "SUBMIT_UNKNOWN"
     assert not eng._can_submit_new_buy()
     assert buy_core(eng) is None

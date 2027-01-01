@@ -366,6 +366,7 @@ def spot():
     ad.get_open_orders = Mock(return_value=[])
     ad.get_exchange_positions = Mock(return_value={})
     ad.get_contract_specs = Mock(side_effect=lambda syms: {s: spec(s) for s in syms})
+    ad._get_funding_symbol_balance = Mock(return_value=None)
     ad._get_funding_symbol_qty = Mock(return_value=None)
     return ad
 
@@ -477,6 +478,7 @@ def test_history_by_oid_uses_longer_window_and_wallet_freeze(spot):
     assert spot._lookup_order_in_history("old") == dict(orderId="old")
     params = spot._signed_request.call_args.args[2]
     assert params["endTime"] - params["startTime"] >= 31 * 60_000
+    del spot._get_funding_symbol_balance
     del spot._get_funding_symbol_qty
     spot._signed_request.return_value = [dict(asset="EQ_NVDA", stockTicker="NVDA", free="1", locked="2", freeze="3")]
     assert spot._get_funding_symbol_qty(STOCK) == 6
@@ -683,6 +685,7 @@ def test_exit_routes_share_pending_lock(eng, spot, db, route):
             db.set_state("last_macro_json", '{"regime":-1}')
             meta = spec(CORE)
             meta.status = "SELL_ONLY"
+            spot.get_account_snapshot = Mock()
             spot.get_contract_specs.return_value = {CORE: meta}
             spot.get_contract_specs.side_effect = None
             eng._rebalance_core_sweep(DAY, dry_run=False)

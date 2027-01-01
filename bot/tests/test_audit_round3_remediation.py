@@ -229,6 +229,7 @@ def test_r3_p1_4_sl_guard_isolation_and_wallet_delta_no_double_sell(tmp_path: Pa
     def fake_signed(method: str, path: str, params=None):
         if path == "/sapi/v1/asset/get-funding-asset":
             funding_reads["n"] += 1
+            assert funding_reads["n"] == 1 + len(place_calls)
             # 第1次(下单前) 10 股，第2次(Tier-1 查单后) 已减少为 0 股
             qty_str = "10.0" if funding_reads["n"] == 1 else "0.0"
             return [{"asset": "EQ_NVDA", "stockTicker": "NVDA", "free": qty_str, "locked": "0"}]
@@ -243,6 +244,7 @@ def test_r3_p1_4_sl_guard_isolation_and_wallet_delta_no_double_sell(tmp_path: Pa
     spec = ContractSpec("NVDAUSDT", "TRADING", "US_EQUITY_SPOT", 0.01, 0.001, 0.001, 5.0)
     close_res = adapter.close_position_protective("NVDAUSDT", 10.0, spec)
     assert close_res.success is True
+    assert funding_reads["n"] == 2
     assert abs(close_res.filled_qty - 10.0) < 1e-6
     assert len(place_calls) == 1  # 严禁发第二笔重复卖单
 

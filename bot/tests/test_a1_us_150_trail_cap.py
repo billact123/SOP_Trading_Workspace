@@ -5,6 +5,7 @@ import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import date, timedelta
+from decimal import Decimal
 from pathlib import Path
 from threading import Barrier, Event
 from unittest.mock import Mock
@@ -842,7 +843,7 @@ def test_wallet_closed_trail_clears_only_matching_terminal_sell(engine, status):
     broker = engine.broker
     broker.get_book_ticker.return_value = (98, 98.01)
     broker.cancel_all_orders = Mock()
-    broker._get_funding_symbol_qty.side_effect = [4, 0]
+    broker._get_funding_symbol_balance.side_effect = [(Decimal(q), Decimal(0), True) for q in (4, 0)]
     broker.close_position_protective = BinanceEquitySpotAdapter.close_position_protective.__get__(broker)
     post_close(engine, [bar(i) for i in range(220)])
     assert not engine.db.get_open_positions()
@@ -950,7 +951,9 @@ def test_fractional_wallet_sell_terminal_after_restart(engine, monkeypatch, tota
     broker.get_contract_specs = Mock(return_value={SYM: spec})
     broker.get_book_ticker.return_value = (98, 98.01)
     broker.cancel_all_orders = Mock()
-    broker._get_funding_symbol_qty.side_effect = [total, total - first, 0]
+    broker._get_funding_symbol_balance.side_effect = [
+        (Decimal(str(q)), Decimal(0), True) for q in (total, last, 0)
+    ]
     broker._poll_order_detail.side_effect = [
         ("CANCELED", first, 98), ("NEW", 0, 0), ("NEW", 0, 0),
     ]
@@ -959,8 +962,8 @@ def test_fractional_wallet_sell_terminal_after_restart(engine, monkeypatch, tota
     assert broker._place_equity_order.call_count == 2
     assert not engine.db.get_open_positions()
     rec = engine._get_pending_sell_orders()[SYM]
-    assert rec["recorded_filled_qty"] == total - first
-    assert 0 < last - rec["recorded_filled_qty"] < 1e-8
+    assert rec["recorded_filled_qty"] == last
+    assert Decimal(str(last)) == Decimal(str(total)) - Decimal(str(first))
     assert not engine._apply_trail_sell(rec, 2e-8, 98, DAY)
     assert not engine._can_submit_new_buy()
     restarted = make_engine(engine.db.db_path)
@@ -1250,6 +1253,7 @@ def test_flatten_during_buy_report_sells_once(engine, monkeypatch, wallet_qty, r
     broker._place_equity_order.side_effect = place
     broker._poll_order_detail.side_effect = poll
     broker.get_exchange_positions.side_effect = lambda: {SYM: {"qty": wallet}} if wallet else {}
+    broker._get_funding_symbol_balance.side_effect = lambda sym, *, fast=False: (Decimal(str(wallet)), Decimal(0), True)
     broker._get_funding_symbol_qty.side_effect = lambda sym: wallet
     broker.close_position_protective = BinanceEquitySpotAdapter.close_position_protective.__get__(broker)
     with ThreadPoolExecutor(max_workers=1) as pool:
@@ -1423,6 +1427,7 @@ def check_terminal_flatten_race(engine, monkeypatch, after_settled):
     broker._place_equity_order.side_effect = place
     broker._poll_order_detail.return_value = ("FILLED", 10, 100)
     broker.get_exchange_positions.side_effect = lambda: {SYM: {"qty": wallet}} if wallet else {}
+    broker._get_funding_symbol_balance.side_effect = lambda sym, *, fast=False: (Decimal(str(wallet)), Decimal(0), True)
     broker._get_funding_symbol_qty.side_effect = lambda sym: wallet
     broker.close_position_protective = BinanceEquitySpotAdapter.close_position_protective.__get__(broker)
     with ThreadPoolExecutor(max_workers=1) as pool:

@@ -9,6 +9,7 @@ import threading
 from contextlib import nullcontext
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -1379,13 +1380,14 @@ class StateDB:
         """人工全平超出本地仓位的成交按时间抵扣同标的未决买单。"""
         orders = self._orders_in_tx(conn, "pending_buy_orders_json")
         pending = sorted(
-            (rec for rec in orders.values() if isinstance(rec, dict) and rec.get("symbol") == symbol
-             and rec.get("engine") == "A"),
+            (rec for rec in orders.values() if isinstance(rec, dict) and rec.get("symbol") == symbol),
             key=lambda rec: rec.get("created_ms", 0),
         )
         for rec in pending:
             credited = float(rec.get("late_closed_qty") or 0.0)
-            capacity = float(rec.get("prior_filled_qty") or 0.0) + float(rec.get("qty") or 0.0)
+            capacity = float(rec.get("prior_filled_qty") or 0.0) + max(
+                float(rec.get("qty") or 0.0), float(rec.get("leg_qty") or 0.0),
+            )
             take = sold if rec is pending[-1] else min(sold, max(0.0, capacity - credited))
             rec["late_closed_qty"] = credited + take
             sold -= take
@@ -1399,6 +1401,7 @@ class StateDB:
         reason: str, order_id: str, estimate_fee: Callable[[float], float], *,
         terminal_sell: Optional[Dict] = None, sell_progress: Optional[float] = None,
         min_qty: float = 0.0, min_notional: float = 0.0,
+        protect_remainder: bool = False,
     ) -> Tuple[bool, float, float]:
         """人工全平按写锁内实仓结算。历史仅计本地仓，卖出流水按完整成交量登记。"""
         with self._lock, self._connect() as conn:
@@ -1419,8 +1422,9 @@ class StateDB:
             idem = f"US_FLATTEN:{symbol}:{order_id}:{phase}" if order_id else None
             closed, net_r, net_pct = True, 0.0, 0.0
             if pos and pos_covered > 0:
-                remaining = max(0.0, pos.qty - pos_covered)
-                closed = remaining <= 1e-8 or (sell_progress is None and (
+                protect = protect_remainder or (terminal_sell or {}).get("protect_remainder")
+                remaining = max(0.0, float(Decimal(str(pos.qty)) - Decimal(str(pos_covered))))
+                closed = remaining <= 1e-8 or (not protect and sell_progress is None and (
                     remaining < min_qty or remaining * price < min_notional
                 ))
                 fee = estimate_fee(pos.entry_price * pos_covered) + estimate_fee(price * pos_covered)
@@ -1453,9 +1457,22 @@ class StateDB:
             order["late_closed_qty"] = credited - used
         return qty - used
 
+    def _record_reverse_sell_in_tx(
+        self, conn: sqlite3.Connection, pos: PositionRecord, ref: str, rev: Optional[Dict[str, Any]],
+    ) -> None:
+        """首次入账和重启对账共用同一笔反手成交，失败时由买入事务整体回滚。"""
+        if rev and rev.get("qty", 0) > 0:
+            self.record_execution_fill(
+                rev.get("trade_date", pos.entry_date), pos.symbol, rev.get("engine", pos.engine), "CLOSE",
+                rev["expected_price"], rev["price"], rev["qty"], rev["fee"], rev["note"],
+                idempotency_key=rev.get("idempotency_key") or f"US_LATE_CLOSE:{pos.symbol}:{pos.entry_date}:{ref}",
+                category="MANUAL_EXIT", _conn=conn,
+            )
+
     def apply_initial_buy_fill_atomic(
         self, pos: PositionRecord, pending_key: str, tier_filled: Optional[float], order_ref: str,
         expected_px: float, fee: float, note: str, remaining: float, sell_progress: Optional[float] = None,
+        reverse_sell: Optional[Dict[str, Any]] = None,
     ) -> None:
         """首次买入、末档进度与流水同事务提交。未决买单失败后由终态对账接管。"""
         idem = f"US_INITIAL:{pos.symbol}:{pos.entry_date}:{pending_key or order_ref}"
@@ -1471,6 +1488,9 @@ class StateDB:
                 order = orders[pending_key]
                 if order.get("symbol") != pos.symbol or order.get("exec_date") != pos.entry_date:
                     raise ValueError("首次买入挂单批次不匹配")
+                saved_reverse = order.pop("pending_reverse_sell", None)
+                # 首次入账会同步登记末档卖出进度，优先采用包含该进度的完整成交。
+                reverse_sell = reverse_sell or saved_reverse
                 # remaining 已扣除本次保护性卖出，写锁内再以最新抵扣后的净量封顶。
                 remaining = min(remaining, self._consume_late_closed(order, qty))
                 if tier_filled is None:
@@ -1491,10 +1511,11 @@ class StateDB:
                 """INSERT INTO execution_fills(
                     ts, trade_date, symbol, engine, side, expected_price, filled_price,
                     slippage_bps, qty, notional_usdt, fee_usdt, note, idempotency_key, direction, category
-                ) VALUES (?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, ?, ?, ?, 1, 'ENTRY')""",
+                ) VALUES (?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)""",
                 (_utc_now(), pos.entry_date, pos.symbol, pos.engine, expected_px, px,
-                 slip, qty, px * qty, fee, note, idem),
+                 slip, qty, px * qty, fee, note, idem, "CORE" if pos.engine == "CORE" else "ENTRY"),
             )
+            self._record_reverse_sell_in_tx(conn, pos, pending_key or order_ref, reverse_sell)
 
     def apply_pending_buy_prior_fill_atomic(
         self, key: str, expected_order: Dict[str, Any], trade_date: str, fee_usdt: float, fallback_name: str,
@@ -1517,19 +1538,25 @@ class StateDB:
             if rec is None or rec != expected_order:
                 return False
             prior_qty = float(rec.get("prior_filled_qty") or 0.0)
+            threshold = Decimal("1e-12")
+            delta_d = Decimal(str(prior_qty))
             if prior_only:
-                qty = prior_qty
                 fill_price = _sanitize_positive_float(rec.get("prior_fill_price"))
             else:
-                recorded = float(rec.get("recorded_filled_qty") or 0.0)
-                if partial and cumulative_qty <= recorded + 1e-8:
+                recorded = Decimal(str(rec.get("recorded_filled_qty") or 0.0))
+                cumulative_d = Decimal(str(cumulative_qty))
+                if not recorded.is_finite() or not cumulative_d.is_finite():
                     return False
-                qty = prior_qty + cumulative_qty - recorded
-            if not math.isfinite(qty) or qty <= 1e-8 or not _sanitize_positive_float(fill_price):
+                if partial and cumulative_d - recorded <= threshold:
+                    return False
+                delta_d = delta_d + cumulative_d - recorded
+            if not delta_d.is_finite() or delta_d <= threshold or not _sanitize_positive_float(fill_price):
                 return False
+            qty = float(delta_d)
             if not math.isfinite(float(rec.get("late_closed_qty") or 0.0)):
                 return False
             net_qty = self._consume_late_closed(rec, qty)
+            rev = rec.pop("pending_reverse_sell", None)
 
             sym = rec["symbol"].strip().upper()
             eng = str(rec.get("engine") or "A")
@@ -1547,7 +1574,7 @@ class StateDB:
                 tp_order_id="", entry_date=rec.get("exec_date") or trade_date, entry_atr=entry_atr,
                 trail_date=str(rec.get("trail_date") or ""),
             )
-            if net_qty > 1e-8:
+            if Decimal(str(net_qty)) > threshold:
                 self._merge_buy_in_tx(conn, pos)
 
             if prior_only or partial:
@@ -1570,6 +1597,7 @@ class StateDB:
                 (now, trade_date, sym, eng, expected_px, fill_price, slip, qty, fill_price * qty,
                  fee_usdt, f"未决买单增量成交({oid})", idem, "CORE" if eng == "CORE" else "ENTRY"),
             )
+            self._record_reverse_sell_in_tx(conn, pos, key, rev)
             return True
 
     def mark_position_closed(self, symbol: str) -> None:
@@ -1688,6 +1716,7 @@ class StateDB:
         filled: float = 0.0, price: float = 0.0, trade_date: str = "",
         initial_sell: bool = False, pending: bool = False,
         estimate_fee: Optional[Callable[[float], float]] = None,
+        protect_remainder: bool = False,
     ) -> bool:
         """以写锁内的实仓为准，同步保护线、同批次买单、卖单进度及平仓账本。"""
         with self._lock, self._connect() as conn:
@@ -1730,11 +1759,12 @@ class StateDB:
                 (pos.cur_sl, pos.peak_fav, pos.trail_date, pos.sl_order_id, _utc_now(), symbol, entry_date, trail_date),
             )
             self._protect_pending_buys(conn, pos)
+            protect = protect_remainder or (sell or {}).get("protect_remainder")
             if filled > 1e-8:
                 if not sell or not estimate_fee or filled > pos.qty + 1e-8 or not _sanitize_positive_float(price):
                     raise ValueError("移损卖出回执与最新持仓不匹配")
-                remaining = max(0.0, pos.qty - filled)
-                closed = remaining <= 1e-8 or (not pending and (
+                remaining = max(0.0, float(Decimal(str(pos.qty)) - Decimal(str(filled))))
+                closed = remaining <= 1e-8 or (not protect and not pending and (
                     remaining < sell["min_qty"] or remaining * price < sell["min_notional"]
                 ))
                 fee = estimate_fee(price * filled)
@@ -1748,6 +1778,17 @@ class StateDB:
                 )
                 if not applied:
                     raise RuntimeError("移损卖出未入账")
+            elif sell is not None and not initial_sell and not pending and filled <= 1e-8 and (
+                pos.qty <= 1e-8 or (not protect and (
+                    pos.qty < sell["min_qty"] or (price > 0 and pos.qty * price < sell["min_notional"])
+                ))
+            ):
+                # 同批次末档已记账，核销遗留残尘不能再生成成交。
+                conn.execute(
+                    "UPDATE positions SET status='CLOSED', pending_exit=0, updated_at=? "
+                    "WHERE symbol=? AND status='OPEN' AND entry_date=?",
+                    (_utc_now(), symbol, entry_date),
+                )
             return True
 
     def apply_close_position_atomic(
@@ -1816,7 +1857,7 @@ class StateDB:
                     if row and row["engine"] == "A" and int(row["direction"] or 1) == 1:
                         if row["entry_date"] != pos.entry_date:
                             return False, 0.0
-                        remaining_qty = max(0.0, float(row["qty"]) - qty)
+                        remaining_qty = max(0.0, float(Decimal(str(row["qty"])) - Decimal(str(qty))))
                         update_pos = replace(
                             self._position_from_row(row),
                             cur_sl=max(float(row["cur_sl"]), pos.cur_sl),

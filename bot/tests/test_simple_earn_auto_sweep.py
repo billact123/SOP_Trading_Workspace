@@ -836,19 +836,19 @@ def test_b08_b09_sl_guard_executes_during_slow_market_open_and_tier2_respects_ha
     # 2) B09: 真实适配器两档限价（500.75 未成交 -> 501.25 成交），受 max_notional_budget=1000.0 约束，两档委托金额均 <= 1000.0
     adp = BinanceEquitySpotAdapter(universe=[SymbolConfig("QQQUSDT", "QQQ", "qqq.us", "QQQ", "etf_pos")], api_key="k", api_secret="s")
     placed_orders: List[Tuple[float, float]] = []
-    adp._get_funding_symbol_qty = lambda sym: 0.0  # type: ignore[method-assign]
+    adp._get_funding_symbol_balance = lambda sym, *, fast=False: (Decimal(0), Decimal(0), True)  # type: ignore[method-assign]
     adp.get_book_ticker = lambda sym: (499.95, 500.0)  # type: ignore[method-assign]
     adp._cancel_order = lambda oid: None  # type: ignore[method-assign]
 
     def fake_place(symbol, side, order_type, qty, price=None, **kw):
-        placed_orders.append((qty, price))
+        placed_orders.append((qty, Decimal(str(price))))
         return f"ORD_{len(placed_orders)}"
 
     def fake_poll(oid, timeout_sec=10.0):
         if oid == "ORD_1":
             return "CANCELED", 0.0, 0.0
         q2, p2 = placed_orders[-1]
-        return "FILLED", q2, p2
+        return "FILLED", float(q2), float(p2)
 
     adp._place_equity_order = fake_place  # type: ignore[method-assign]
     adp._poll_order_detail = fake_poll  # type: ignore[method-assign]
@@ -1185,9 +1185,9 @@ def test_r3_p0_b09_tier1_non_terminal_never_places_tier2_and_no_typeerror_retry(
     spec = ContractSpec("QQQUSDT", "TRADING", "US_EQUITY_SPOT", 0.01, 0.0001, 0.0001, 5.0, 2, 4)
     adp = BinanceEquitySpotAdapter(universe=uni, api_key="k", api_secret="s")
     placed: List[tuple] = []
-    monkeypatch.setattr(adp, "_get_funding_symbol_qty", lambda s: 0.0)
+    monkeypatch.setattr(adp, "_get_funding_symbol_balance", lambda s, *, fast=False: (Decimal(0), Decimal(0), True))
     monkeypatch.setattr(adp, "get_book_ticker", lambda s: (500.0, 500.0))
-    monkeypatch.setattr(adp, "_place_equity_order", lambda **kw: (placed.append((kw["qty"], kw["price"])), "ord1")[1])
+    monkeypatch.setattr(adp, "_place_equity_order", lambda **kw: (placed.append((kw["qty"], Decimal(str(kw["price"])))), "ord1")[1])
     monkeypatch.setattr(adp, "_poll_order_detail", lambda oid, timeout_sec=10.0: ("NEW", 0.0, 0.0))
     monkeypatch.setattr(adp, "_cancel_order", lambda oid: False)
 
@@ -1393,9 +1393,9 @@ def test_r4_p0_b01_late_flow_degrade_before_final_submit_blocks_buy(tmp_path: Pa
     br = FakeEquityEarnBroker(funding_cash=5000.0, earn_cash=0.0)
     adp = BinanceEquitySpotAdapter(universe=[], api_key="k", api_secret="s")
     placed: List[tuple] = []
-    adp._get_funding_symbol_qty = lambda sym: 0.0  # type: ignore[method-assign]
+    adp._get_funding_symbol_balance = lambda sym, *, fast=False: (Decimal(0), Decimal(0), True)  # type: ignore[method-assign]
     adp._cancel_order = lambda oid: False  # type: ignore[method-assign]
-    adp._place_equity_order = lambda **kw: (placed.append((kw["symbol"], kw["qty"], kw["price"])), "O1")[1]  # type: ignore[method-assign]
+    adp._place_equity_order = lambda **kw: (placed.append((kw["symbol"], kw["qty"], Decimal(str(kw["price"])))), "O1")[1]  # type: ignore[method-assign]
     adp._poll_order_detail = lambda oid, timeout_sec=10.0: ("FILLED", 1.0, 500.0)  # type: ignore[method-assign]
     br.open_position_with_protection = adp.open_position_with_protection  # type: ignore[method-assign]
 
@@ -1568,6 +1568,7 @@ def test_r4_p0_b08_stale_flatten_sell_pending_cancel_and_post_close_lock(tmp_pat
     for rth in (True, False):
         adp = BinanceEquitySpotAdapter(universe=[], api_key="k", api_secret="s")
         orders: List[tuple] = []
+        adp._get_funding_symbol_balance = lambda s, *, fast=False: (Decimal("5.0"), Decimal("0.0"), True)
         adp._get_funding_symbol_qty = lambda s: 5.0  # type: ignore[method-assign]
         adp.cancel_all_orders = lambda s: None  # type: ignore[method-assign]
         adp._cancel_order = lambda oid: False  # type: ignore[method-assign]
@@ -1645,10 +1646,10 @@ def test_r4_p0_b09_unresolved_buy_blocks_next_symbol_and_qqq_budget_exceed(tmp_p
     br = FakeEquityEarnBroker(funding_cash=5000.0, earn_cash=0.0)
     adp = BinanceEquitySpotAdapter(universe=[], api_key="k", api_secret="s")
     placed: List[tuple] = []
-    adp._get_funding_symbol_qty = lambda s: 0.0  # type: ignore[method-assign]
+    adp._get_funding_symbol_balance = lambda s, *, fast=False: (Decimal(0), Decimal(0), True)  # type: ignore[method-assign]
     adp._cancel_order = lambda oid: False  # type: ignore[method-assign]
     adp.get_book_ticker = br.get_book_ticker  # type: ignore[method-assign]
-    adp._place_equity_order = lambda **kw: (placed.append((kw["symbol"], kw["qty"], kw["price"])), str(len(placed)))[1]  # type: ignore[method-assign]
+    adp._place_equity_order = lambda **kw: (placed.append((kw["symbol"], kw["qty"], Decimal(str(kw["price"])))), str(len(placed)))[1]  # type: ignore[method-assign]
     adp._poll_order_detail = lambda oid, timeout_sec=10.0: ("NEW", 0.0, 0.0)  # type: ignore[method-assign]
     br.open_position_with_protection = adp.open_position_with_protection  # type: ignore[method-assign]
 
@@ -1675,10 +1676,10 @@ def test_r4_p0_b11_flatten_while_working_command_open_orders_and_pause_before_re
     adp = BinanceEquitySpotAdapter(universe=[], api_key="k", api_secret="s")
     placed: List[tuple] = []
     flatten_ret: List[Dict] = []
-    adp._get_funding_symbol_qty = lambda s: 0.0  # type: ignore[method-assign]
+    adp._get_funding_symbol_balance = lambda s, *, fast=False: (Decimal(0), Decimal(0), True)  # type: ignore[method-assign]
     adp._cancel_order = lambda oid: False  # type: ignore[method-assign]
     adp.get_book_ticker = br.get_book_ticker  # type: ignore[method-assign]
-    adp._place_equity_order = lambda **kw: (placed.append((kw["symbol"], kw["qty"], kw["price"])), "O_WORK")[1]  # type: ignore[method-assign]
+    adp._place_equity_order = lambda **kw: (placed.append((kw["symbol"], kw["qty"], Decimal(str(kw["price"])))), "O_WORK")[1]  # type: ignore[method-assign]
     br.open_position_with_protection = adp.open_position_with_protection  # type: ignore[method-assign]
     eng, db, _ = _make_engine(tmp_path / "r4_b11_work", br, mode="live", earn_enabled=False, capital_cap_usdt=1000.0)
     db.ensure_nav_initialized(5000.0, now_ms=1000)
@@ -1687,7 +1688,7 @@ def test_r4_p0_b11_flatten_while_working_command_open_orders_and_pause_before_re
     def poll_with_flatten(oid, timeout_sec=10.0):
         flatten_ret.append(eng.flatten_all_positions("mid_order_flatten"))
         # M01：撤单尚无终态，之后才真实记入模拟钱包，避免仅凭初始空仓假通过。
-        br.qqq_qty = placed[-1][1]
+        br.qqq_qty = float(placed[-1][1])
         return ("FILLED", br.qqq_qty, 500.0)
 
     adp._poll_order_detail = poll_with_flatten  # type: ignore[method-assign]
@@ -1697,7 +1698,7 @@ def test_r4_p0_b11_flatten_while_working_command_open_orders_and_pause_before_re
     assert flatten_ret[0]["pending_orders"][0]["order_id"] == "O_WORK"
     assert flatten_ret[0]["pending_orders"][0] in flatten_ret[0]["failed"]
     assert len(placed) == 1 and placed[0][1] > 0
-    assert br.core_sells == [pytest.approx(placed[0][1] * br.qqq_px)]
+    assert br.core_sells == [pytest.approx(float(placed[0][1]) * br.qqq_px)]
     assert br.qqq_qty == 0 and not eng._get_pending_buy_orders()
     assert db.is_paused() is True
     assert db.get_open_positions() == {}
